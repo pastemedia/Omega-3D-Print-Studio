@@ -23,3 +23,23 @@ The overall engineering assessment moves from 7.2 to 7.4 out of 10. This is a su
 The reference workflow is editing an earlier feature in Fusion or FreeCAD and recomputing subsequent geometry. Omega now replays up to 24 local Z operations after one base feature. Suppression, reorder, dimensions and project reload are covered. It still lacks arbitrary workplanes, cross-feature expressions and a general dependency graph. The overall subjective assessment moves from 7.4 to 7.5 out of 10.
 
 The 79-test suite checks analytic cut and boss volumes in both orders. It reopens a pocketed STEP through occt-import-js, checks for a single mesh and compares its tessellated volume with the original within 2 mm³. A linked instance test raises a boss by 3 mm, checks the stacked part moves by 3 mm and inspects four layers of the rebuilt part. The browser workflow separately saves a suppressed feature, reopens it, reorders and re-enables it, then exports STEP. The printer matrix remains at eight software checks.
+
+## 1.4 sculpting review
+
+The comparison uses Blender's voxel remesh and normal-based sculpting as workflow references. Omega now offers voxel spacing, Inflate, Deflate, three falloff curves and front-face protection. Mesh editing remains limited to 100,000 triangles and 50,000 vertices. This CPU implementation does not provide GPU sculpting, persistent masks or multiresolution levels. The overall subjective rating moves from 7.5 to 7.7 out of 10.
+
+The 84 tests include conversion of a dense 101,568-triangle STL to a sliceable editable mesh. At 2 mm spacing the default box, sphere and bushing retained 99.29%, 99.04% and 98.19% of their respective volumes. The remeshed bushing kept its bore at mid-height. The separate hollow-box test checks a closed floor, an internal void and a closed roof. Coarse remeshing visibly softens edges and can remove thin features. The result is intended for sculpting. Keep a CAD original for dimensional work.
+
+### Reproducing the brush comparison
+
+With dependencies installed, run these commands in a clean checkout using a POSIX shell.
+
+```sh
+git show d7814ce:tools.mjs > baseline-sculpt.mjs
+node sculpt-benchmark.mjs baseline-sculpt.mjs
+rm baseline-sculpt.mjs
+```
+
+The benchmark uses one warm-up and five measured Raise strokes per implementation, alternating execution order on the same 15,872-triangle sphere. Each stroke uses 128 samples spaced around the equator, radius 3 mm and strength 0.25. It checks the same oriented triangle coordinates after normalizing starting corners and triangle order. Timing excludes UI drawing, picking, worker messaging and the comparison itself. During concurrent packaging and browser testing the median fell from 597 ms to 193 ms. This measures one complete stroke calculation and does not establish a frame rate.
+
+After the build and browser tests finished, the repeat run measured 418, 454, 314, 375 and 337 ms for 1.3 and 108, 122, 105, 89 and 107 ms for 1.4. The median fell from 375 ms to 107 ms, a 71% reduction. The bundled Windows slicer under Wine produced 184 layers from a voxel-remeshed box with an Inflate stroke. No hardware was connected.

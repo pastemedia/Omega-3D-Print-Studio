@@ -80,3 +80,25 @@ const denseJob = await sliceNative(exe, ini, {
 });
 assert.ok(denseJob.report.grams[0] > 0);
 console.log("Dense 101568 triangle native slice passed");
+
+// Follow remeshing and a normal-based stroke through native FDM export.
+const { default: init } = await import("manifold-3d");
+const { changeShape } = await import("./tools.mjs");
+const kernel = await init();
+kernel.setup();
+const remeshed = changeShape(kernel, part("Box"), "Remesh", { spacing: 2 });
+const sculpt = changeShape(kernel, remeshed, "Inflate", {
+  point: [0, 0, 36],
+  normal: [0, 0, 1],
+  radius: 8,
+  strength: 0.8,
+  frontOnly: true,
+});
+const sculptJob = await sliceNative(exe, ini, {
+  ...job,
+  project: { ...job.project, parts: [sculpt] },
+  slots: { [sculpt.color]: 1 },
+});
+assert.ok(sculptJob.report.grams[0] > 0);
+assert.ok(sculptJob.report.layers > 180);
+console.log("Remeshed and inflated part", sculptJob.report.layers, "layers");

@@ -59,6 +59,20 @@ with sync_playwright() as p:
     assert '0 boundary edges' in page.inner_text('#report').split(' · ')
     page.click('#undo')
     assert parts()[0]['kind']=='Box'
+    page.click('#remesh')
+    page.wait_for_selector('#feedback:has-text("Remesh applied")')
+    assert len(parts()[0]['faces'])>1000
+    page.uncheck('#dynamic')
+    page.check('#frontOnly')
+    page.select_option('#brush','Inflate')
+    page.select_option('#falloff','Sharp')
+    page.fill('#strength','0.4')
+    page.locator('main canvas').click()
+    page.wait_for_selector('#feedback:has-text("Inflate applied")')
+    page.screenshot(path='dist/Remesh.png')
+    page.click('#undo')
+    page.click('#undo')
+    assert parts()[0]['kind']=='Box'
     page.click('#copy')
     page.click('#assembly')
     page.select_option('#relation','Stack')

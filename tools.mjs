@@ -1,5 +1,6 @@
+import { remesh } from "./voxel.mjs";
 import { refineLocal } from "./topology.mjs";
-import { mesh } from "./model.mjs";
+import { mesh, part, valid } from "./model.mjs";
 import { fromTriangles } from "./stl.mjs";
 import { Vector3, Box3 } from "three";
 
@@ -24,6 +25,8 @@ export function changeShape(kernel, o, action, options = {}) {
           p: p.clone().setX(2 * o.x - p.x),
           n: n.clone().setX(-n.x),
         });
+    if (o.packed && samples.length)
+      throw Error("Remesh or simplify this dense body before sculpting.");
     const raw = new kernel.Mesh({
       numProp: 3,
       ...(options.dynamic
@@ -45,7 +48,9 @@ export function changeShape(kernel, o, action, options = {}) {
     });
     const source = own(new kernel.Manifold(raw.merge()));
     let result;
-    if (action === "hollow") {
+    if (action === "Remesh")
+      result = own(remesh(kernel, source, options.spacing));
+    else if (action === "hollow") {
       const { wall, drain } = options;
       if (
         !Number.isFinite(wall) ||
@@ -88,13 +93,48 @@ export function changeShape(kernel, o, action, options = {}) {
         throw Error("Subdivision would exceed 100,000 faces.");
       result = own(source.refine(2));
     } else {
-      const { radius, strength, point, normal } = options;
+      const { radius, strength } = options;
       if (
         !(radius >= 0.5 && radius <= 100 && strength >= 0.01 && strength <= 10)
       )
         throw Error("Radius must be 0.5–100 mm and strength 0.01–10.");
-      const neighbours = new Map();
+      if (!samples.length) throw Error("Start a stroke on the surface.");
+      const neighbours = new Map(),
+        normals = new Map();
+      const byNormal = action === "Inflate" || action === "Deflate";
+      const cells = new Map();
+      const cell = (p) => [
+        Math.floor(p.x / radius),
+        Math.floor(p.y / radius),
+        Math.floor(p.z / radius),
+      ];
+      // A radius-sized cell can only be touched from the adjacent 27 cells.
+      for (const sample of samples) {
+        const [a, b, c] = cell(sample.p);
+        for (let x = a - 1; x <= a + 1; x++)
+          for (let y = b - 1; y <= b + 1; y++)
+            for (let z = c - 1; z <= c + 1; z++) {
+              const id = x + "," + y + "," + z;
+              if (!cells.has(id)) cells.set(id, []);
+              cells.get(id).push(sample);
+            }
+      }
       const key = (v) => v.map((n) => n.toFixed(5)).join(",");
+      if (byNormal || options.frontOnly) {
+        const { vertProperties: p, triVerts: ids } = source.getMesh();
+        for (let i = 0; i < ids.length; i += 3) {
+          const a = new Vector3().fromArray(p, 3 * ids[i]),
+            b = new Vector3().fromArray(p, 3 * ids[i + 1]),
+            c = new Vector3().fromArray(p, 3 * ids[i + 2]);
+          const normal = b.clone().sub(a).cross(c.clone().sub(a));
+          for (const v of [a, b, c]) {
+            const id = key(v.toArray());
+            if (!normals.has(id)) normals.set(id, new Vector3());
+            normals.get(id).add(normal);
+          }
+        }
+        for (const normal of normals.values()) normal.normalize();
+      }
       if (action === "Smooth") {
         const data = source.getMesh(),
           p = data.vertProperties,
@@ -111,14 +151,28 @@ export function changeShape(kernel, o, action, options = {}) {
       result = own(
         source.warp((v) => {
           const p = new Vector3(...v);
-          const { p: focus, n: direction } = samples.reduce((a, b) =>
+          const nearby =
+            samples.length > 8 ? cells.get(cell(p).join(",")) : samples;
+          if (!nearby) return;
+          const { p: focus, n: direction } = nearby.reduce((a, b) =>
             p.distanceToSquared(a.p) <= p.distanceToSquared(b.p) ? a : b,
           );
           const t = Math.max(0, 1 - p.distanceTo(focus) / radius);
           if (!t) return;
-          const f = t * t * (3 - 2 * t) * strength;
+          const normal = normals.size ? normals.get(key(v)) : null;
+          if (options.frontOnly && (!normal || normal.dot(direction) <= 0))
+            return;
+          const f =
+            (options.falloff === "Linear"
+              ? t
+              : options.falloff === "Sharp"
+                ? t * t
+                : t * t * (3 - 2 * t)) * strength;
           const dest = p.clone();
-          if (action === "Smooth") {
+          if (byNormal) {
+            if (!normal) return;
+            dest.addScaledVector(normal, action === "Inflate" ? f : -f);
+          } else if (action === "Smooth") {
             const ring = neighbours.get(key(v));
             if (!ring) return;
             const mean = ring
@@ -152,10 +206,17 @@ export function changeShape(kernel, o, action, options = {}) {
     const data = result.getMesh();
     if (!data.triVerts.length || data.triVerts.length > 300000)
       throw Error("Result empty or too complex.");
-    const points = new Float32Array(data.triVerts.length * 3);
-    data.triVerts.forEach((id, i) =>
-      points.set(data.vertProperties.subarray(id * 3, id * 3 + 3), 3 * i),
-    );
+    // A warp originates from a validated Manifold. Retain its topology
+    // instead of expanding and repairing the same triangles on every frame.
+    const indexed =
+      samples.length > 0 && data.numProp === 3 && !data.mergeFromVert?.length;
+    const points = indexed
+      ? data.vertProperties
+      : new Float32Array(data.triVerts.length * 3);
+    if (!indexed)
+      data.triVerts.forEach((id, i) =>
+        points.set(data.vertProperties.subarray(id * 3, id * 3 + 3), 3 * i),
+      );
     // Keep the local axes of rotated mates after a world-space edit.
     const local = o.group || o.family || o.roll || o.pitch;
     if (local) {
@@ -167,7 +228,37 @@ export function changeShape(kernel, o, action, options = {}) {
     const box = new Box3().setFromArray(points),
       center = box.getCenter(new Vector3());
     if (local) center.applyQuaternion(m.quaternion);
-    const solid = fromTriangles(kernel, points);
+    let solid;
+    if (indexed) {
+      const size = box.getSize(new Vector3());
+      if (!(result.volume() > 0))
+        throw Error("Stroke would invert or collapse the solid.");
+      for (let i = 0; i < points.length; i += 3) {
+        points[i] -= (box.min.x + box.max.x) / 2;
+        points[i + 1] -= (box.min.y + box.max.y) / 2;
+        points[i + 2] -= (box.min.z + box.max.z) / 2;
+      }
+      const a = new Vector3(),
+        b = new Vector3(),
+        c = new Vector3();
+      for (let i = 0; i < data.triVerts.length; i += 3) {
+        a.fromArray(points, 3 * data.triVerts[i]);
+        b.fromArray(points, 3 * data.triVerts[i + 1]).sub(a);
+        c.fromArray(points, 3 * data.triVerts[i + 2]).sub(a);
+        if (!(b.cross(c).lengthSq() > 1e-18))
+          throw Error("Stroke collapsed a face. Reduce strength.");
+      }
+      solid = {
+        ...part("Solid"),
+        w: size.x,
+        d: size.y,
+        h: size.z,
+        vertices: Array.from(points),
+        faces: Array.from(data.triVerts),
+      };
+      if (!valid({ version: 1, bed: "Prusa MK4S", parts: [solid] }))
+        throw Error("Stroke exceeds geometry limits.");
+    } else solid = fromTriangles(kernel, points);
     return {
       ...solid,
       angle: local ? o.angle : 0,

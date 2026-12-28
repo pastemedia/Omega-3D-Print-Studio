@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.3.0
+# Omega 3D Print Studio Pro 1.4.0
 
-Standalone offline preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.3.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone offline preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.4.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 Start with the twisted vase or choose New for a blank plate. Pick a printer to set nominal build dimensions. X and Y use the bed centre, Base Z is measured from the plate before tilt. Rotation is about the centre. Use Drop to bed after tilting to set the lowest point to Z zero. Dimensions apply before rotation. Click a part or its list entry to edit it. Save a separate .omega3d project to keep parameters. The last draft is stored automatically. Ctrl+S/O, Ctrl+Z/Y, Ctrl+D and Delete are supported.
 
@@ -102,7 +102,13 @@ The properties panel reports triangle count, enclosed mesh volume and surface ar
 
 ## Sculpt and hollow
 
+![Voxel remeshed box with the Inflate brush and front face protection](docs/remesh.png)
+
 Open **Sculpt & hollow**. Raise and Carve move the surface along the sampled normal. Flatten projects towards the local tangent plane. Crease pinches and cuts, Pinch draws vertices together and Smooth averages neighbouring vertices. Drag across one body. The amber ring shows the radius on the tangent plane. A worker previews the evolving surface during the stroke and coalesces samples when the mesh is expensive. The preview uses the original surface for picking. Release to apply up to 128 samples as one undoable stroke. If the preview is still computing, the last update runs on the main thread. Switch Off to orbit. Mirror X reflects samples across the world X plane through the part centre.
+
+**Inflate and Deflate** move each vertex along its own area-weighted normal. Front faces only skips vertices whose normal points away from the nearest brush sample. It helps protect thin backs but cannot distinguish hidden surfaces facing the same way. Smooth falloff softens the centre and edge. Linear gives an even ramp and Sharp concentrates the effect near the centre.
+
+**Voxel remesh** samples the volume from three directions and reconstructs a closed surface. For a 36 mm part, start at 2 mm. Smaller spacing preserves more detail and uses more memory. The padded grid is limited to 1.2 million samples and the output must fit 50,000 vertices and 100,000 triangles. Increase spacing if a grid or output is too large. The command converts the selected part to a mesh, replacing any editable CAD history. Save the original first. Inspect critical dimensions, drains and internal cavities in the layer preview. Use Undo if detail has disappeared. For dense binary STL, use Remesh or Simplify before brushing.
 
 **Dynamic topology** subdivides triangles touching the brush footprint and splits shared edges on neighbouring faces. Detail controls target edge length in millimetres. Start near one quarter of the brush radius. Smaller values use more triangles. Refinement runs during the stroke and only adds detail. Use gentle strengths and inspect for folds or self-intersections.
 

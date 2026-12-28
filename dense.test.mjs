@@ -50,3 +50,15 @@ test("reject truncated, nonfinite, open and inconsistently oriented meshes", () 
   a.set(corner, 108);
   assert.throws(() => denseSTL(a.buffer), /oriented/);
 });
+test("voxel remesh reduces a dense binary STL to an editable closed body", async () => {
+  const { default: init } = await import("manifold-3d");
+  const { changeShape } = await import("./tools.mjs");
+  const k = await init();
+  k.setup();
+  const dense = importSTL(null, box(92));
+  const body = changeShape(k, dense, "Remesh", { spacing: 1.5 });
+  assert.ok(body.faces.length < 300000);
+  assert.ok(!body.packed);
+  const job = prepare({ version: 1, parts: [body], bed: "Prusa MK4S" }, 0.2);
+  assert.ok(layer(job, 45, 10).length > 0);
+});

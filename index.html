@@ -49,6 +49,8 @@
             <option>Off</option>
             <option>Raise</option>
             <option>Carve</option>
+            <option>Inflate</option>
+            <option>Deflate</option>
             <option>Flatten</option>
             <option>Crease</option>
             <option>Pinch</option>
@@ -66,12 +68,34 @@
             >Strength<input type="number" id="strength" value="0.5" step=".1"
           /></label>
         </section>
+        <label
+          >Falloff<select id="falloff">
+            <option>Smooth</option>
+            <option>Linear</option>
+            <option>Sharp</option>
+          </select></label
+        >
+        <label><input id="frontOnly" type="checkbox" /> Front faces only</label>
         <label><input id="mirror" type="checkbox" /> Mirror X</label
         ><label><input type="checkbox" id="dynamic" /> Dynamic topology</label>
         <label
           >Detail · mm<input type="number" id="detail" step=".2" value="2"
         /></label>
         <button id="refine">Subdivide ×4</button>
+        <label
+          >Voxel spacing · mm<input
+            type="number"
+            id="spacing"
+            step=".2"
+            min=".2"
+            max="20"
+            value="2"
+        /></label>
+        <button id="remesh">Voxel remesh</button>
+        <p>
+          Rebuilds as a mesh. Thin walls and small holes may disappear. Check
+          layers before printing.
+        </p>
         <section>
           <label
             >Wall mm<input type="number" id="wall" value="2" step=".1" /></label
@@ -413,7 +437,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Offline　 /　 v1.3.0
+      <span></span>Millimetres　 /　 Offline　 /　 v1.4.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

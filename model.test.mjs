@@ -395,3 +395,69 @@ test("PrusaSlicer 2.9 reads reserved tower coordinates from the 3MF plate", () =
     /bed_idx="0" position_x="75" position_y="275" rotation_deg="0"/,
   );
 });
+test("voxel remesh keeps a through bore and checks grid bounds", async () => {
+  const k = await Module();
+  k.setup();
+  const o = part("Bushing");
+  const rebuilt = changeShape(k, o, "Remesh", { spacing: 2 });
+  assert.ok(valid(plate(rebuilt)));
+  const volume = (o) => measures(mesh(o).geometry).volume;
+  assert.ok(Math.abs(volume(rebuilt) / volume(o) - 1) < 0.03);
+  const job = prepare({ ...plate(rebuilt), bed: "Mars 5 Ultra" }, 0.1);
+  assert.equal(layer(job, Math.floor(job.count / 2)).length, 2);
+  assert.throws(
+    () => changeShape(k, part("Box"), "Remesh", { spacing: 0.2 }),
+    /Grid/,
+  );
+  assert.throws(() => changeShape(k, o, "Remesh", { spacing: NaN }), /spacing/);
+});
+test("front protection preserves reverse faces and inflate follows normals", async () => {
+  const k = await Module();
+  k.setup();
+  const o = part("Sphere");
+  const opts = {
+    point: [0, 0, o.h],
+    normal: [0, 0, 1],
+    radius: 80,
+    strength: 0.5,
+  };
+  const volume = (o) => measures(mesh(o).geometry).volume;
+  const inflated = changeShape(k, o, "Inflate", opts);
+  const guarded = changeShape(k, o, "Inflate", { ...opts, frontOnly: true });
+  const deflated = changeShape(k, o, "Deflate", opts);
+  assert.ok(
+    volume(inflated) > volume(guarded) &&
+      volume(guarded) > volume(o) &&
+      volume(deflated) < volume(o),
+  );
+  assert.ok(Math.abs(guarded.h - o.h - 0.5) < 0.01);
+  assert.ok(inflated.h > guarded.h + 0.1);
+});
+test("stroke cell lookup matches direct brush sampling and sharp falloff reduces displacement", async () => {
+  const k = await Module();
+  k.setup();
+  const o = part("Sphere");
+  const sample = { point: [0, 0, o.h], normal: [0, 0, 1] };
+  const options = { ...sample, radius: 12, strength: 1 };
+  const direct = changeShape(k, o, "Raise", options);
+  const lookup = changeShape(k, o, "Raise", {
+    ...options,
+    samples: Array(16).fill(sample),
+  });
+  assert.deepEqual(lookup.vertices, direct.vertices);
+  const sharp = changeShape(k, o, "Raise", { ...options, falloff: "Sharp" });
+  assert.ok(
+    measures(mesh(sharp).geometry).volume <
+      measures(mesh(direct).geometry).volume,
+  );
+});
+test("remeshing preserves the void of a hollow box in middle layers", async () => {
+  const k = await Module();
+  k.setup();
+  const shell = changeShape(k, part("Box"), "hollow", { wall: 4, drain: 0 });
+  const output = changeShape(k, shell, "Remesh", { spacing: 1.5 });
+  const job = prepare({ ...plate(output), bed: "Mars 5 Ultra" }, 0.1);
+  assert.equal(layer(job, 15).length, 1);
+  assert.equal(layer(job, 180).length, 2);
+  assert.equal(layer(job, 340).length, 1);
+});

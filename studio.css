@@ -260,6 +260,7 @@ details section {
 #swapLabel {
   margin-bottom: 10px;
 }
+#frontOnly,
 #mirror {
   width: auto;
   accent-color: #54dfc2;

@@ -590,6 +590,8 @@ viewport.addEventListener(
       options: {
         strength: $("strength").valueAsNumber,
         mirror: $("mirror").checked,
+        frontOnly: $("frontOnly").checked,
+        falloff: $("falloff").value,
         dynamic: $("dynamic").checked,
         detail: $("detail").valueAsNumber,
       },
@@ -647,7 +649,7 @@ function finishStroke(e) {
   if (e.type !== "pointerup" || i < 0) return;
   selected = i;
   if (result && count === samples.length) {
-    edit(() => replaceBody(i, result));
+    if (!edit(() => replaceBody(i, result))) return;
     $("feedback").textContent = action + " applied · Undo to revert";
   } else applyShape(action, { ...options, radius, samples });
 }
@@ -726,8 +728,8 @@ function updateReport() {
 }
 $("engineering").ontoggle = updateReport;
 $("simplify").onclick = () =>
-  applyShape("Simplify", { tolerance: $("tolerance").valueAsNumber });
-$("hull").onclick = () => applyShape("Hull", {});
+  runMeshTask("Simplify", { tolerance: $("tolerance").valueAsNumber });
+$("hull").onclick = () => runMeshTask("Hull", {});
 function download(ext, data) {
   const a = document.createElement("a");
   a.download = "Plate." + ext;
@@ -1036,7 +1038,7 @@ function applyShape(action, opts) {
     const o = project.parts[selected];
     if (!kernel || !o) throw Error("Select a part first.");
     const result = changeShape(kernel, o, action, opts);
-    edit(() => replaceBody(selected, result));
+    if (!edit(() => replaceBody(selected, result))) return;
     $("feedback").textContent = action + " applied · Undo to revert";
   } catch (e) {
     $("feedback").textContent = e.message || "Could not edit the mesh.";
@@ -1058,36 +1060,47 @@ $("sculpt").ontoggle = () => {
     $("brush").onchange();
   }
 };
-$("hollow").onclick = () => {
+function runMeshTask(action, options) {
   const o = project.parts[selected],
     index = selected;
   if (!o) return;
+  const before = JSON.stringify(o);
+  const buttons = ["hollow", "remesh", "simplify", "hull"];
   const task = new Worker("hollow.js", { type: "module" });
-  $("hollow").disabled = true;
-  $("feedback").textContent = "Calculating cavity…";
+  for (const id of buttons) $(id).disabled = true;
+  $("feedback").textContent = action + " in progress…";
   const timer = setTimeout(
-    () => finish("Hollowing timed out. Try a simpler part."),
-    30000,
+    () => finish(action + " timed out. Try a coarser setting."),
+    60000,
   );
   function finish(message) {
     clearTimeout(timer);
     task.terminate();
-    $("hollow").disabled = false;
+    for (const id of buttons) $(id).disabled = false;
     $("feedback").textContent = message;
   }
-  task.onerror = () => finish("Hollowing engine unavailable.");
+  task.onerror = () => finish("Mesh engine unavailable.");
   task.onmessage = ({ data }) => {
     if (data.error) return finish(data.error);
-    if (project.parts[index] !== o)
-      return finish("Part changed. Hollowing cancelled.");
-    edit(() => replaceBody(index, data.solid));
-    finish("Hollowed · Inspect the cavity in Slice plate");
+    if (project.parts[index] !== o || JSON.stringify(o) !== before)
+      return finish("Part changed. Operation cancelled.");
+    const applied = edit(() => replaceBody(index, data.solid));
+    finish(
+      applied
+        ? (action === "hollow" ? "Hollowed" : action + " applied") +
+            " · Inspect layers or Undo"
+        : "Plate unchanged.",
+    );
   };
-  task.postMessage({
-    o,
-    options: { wall: $("wall").valueAsNumber, drain: $("drain").valueAsNumber },
+  task.postMessage({ o, action, options });
+}
+$("hollow").onclick = () =>
+  runMeshTask("hollow", {
+    wall: $("wall").valueAsNumber,
+    drain: $("drain").valueAsNumber,
   });
-};
+$("remesh").onclick = () =>
+  runMeshTask("Remesh", { spacing: $("spacing").valueAsNumber });
 const cal = $("calibration");
 $("closeCal").onclick = () => cal.close();
 $("cube").onclick = () => {
