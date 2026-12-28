@@ -1,6 +1,13 @@
 import { inspectMesh } from "./topology.mjs";
 import { featureEditor } from "./editor";
-import { detachRemoved, mate, moveGroup, rebuild, ungroup } from "./design.mjs";
+import {
+  syncInstances,
+  detachRemoved,
+  mate,
+  moveGroup,
+  rebuild,
+  ungroup,
+} from "./design.mjs";
 import { fromTriangles } from "./stl.mjs";
 import { machines, planPlate, calibration } from "./driver.mjs";
 import { importModels, to3MF } from "./formats.mjs";
@@ -145,7 +152,7 @@ function historyStep(from: string[], to: string[]) {
 }
 $("undo").onclick = () => historyStep(past, future);
 $("redo").onclick = () => historyStep(future, past);
-function add(o) {
+function add(o, source = null) {
   if (project.parts.length >= 50)
     return alert("50 parts per plate in this preview.");
   edit(() => {
@@ -167,6 +174,11 @@ function add(o) {
             break;
           }
         }
+    if (source) {
+      source.family ??=
+        1 + Math.max(0, ...project.parts.map((p) => p.family || 0));
+      o.family = source.family;
+    }
     selected = project.parts.push(o) - 1;
   });
 }
@@ -204,6 +216,7 @@ function clear(group) {
   group.clear();
 }
 function refresh() {
+  if (stroke) finishStroke({ pointerId: stroke.id, type: "cancel" });
   selected = Math.max(0, Math.min(selected, project.parts.length - 1));
   clear(objects);
   clear(plate);
@@ -234,6 +247,7 @@ function refresh() {
     b.innerHTML = "<i></i>" + o.kind + " " + (i + 1);
     b.firstChild!.style.background = o.color;
     if (o.feature) b.lastChild.textContent = o.feature.type + " " + (i + 1);
+    if (o.family) b.append(" · Linked " + o.family);
     if (o.group) b.append(" · A" + o.group);
     b.className = i === selected ? "active" : "";
     if (o.group && o.group === project.parts[selected]?.group)
@@ -307,7 +321,7 @@ function refresh() {
         );
         if (Math.min(o.w, o.d, o.h) * scale < 1)
           return alert("Scaling would reduce a dimension below 1 mm.");
-        edit(() =>
+        edit(() => {
           Object.assign(o, {
             x: 0,
             y: 0,
@@ -315,8 +329,9 @@ function refresh() {
             w: o.w * scale,
             d: o.d * scale,
             h: o.h * scale,
-          }),
-        );
+          });
+          syncInstances(project.parts, o);
+        });
         view(undefined, true);
       };
       editor.append(fit);
@@ -356,6 +371,7 @@ function refresh() {
           edit(() => {
             if (rigid) moveGroup(project.parts, selected, k, v);
             else o[k] = v;
+            syncInstances(project.parts, o);
           });
         };
         label.append(input);
@@ -387,7 +403,7 @@ function refresh() {
     fields("Appearance", ["color"], ["Body colour · 3MF material"]);
     editor.insertAdjacentHTML(
       "beforeend",
-      '<hr><section><button id="copy">Duplicate</button><button id="remove">Delete</button></section>',
+      '<hr><section><button id="copy">Duplicate</button><button id="remove">Delete</button></section><section><button id="linkCopy">Linked copy</button><button id="unlink">Unlink</button></section>',
     );
     if (project.parts.length > 1) {
       editor.insertAdjacentHTML(
@@ -419,8 +435,19 @@ function refresh() {
     $("copy").onclick = () => {
       const copy = structuredClone(o);
       ungroup(copy);
+      delete copy.family;
       add(copy);
     };
+    $("linkCopy").onclick = () => {
+      const copy = structuredClone(o);
+      ungroup(copy);
+      add(copy, o);
+    };
+    $("unlink").disabled = !o.family;
+    $("unlink").onclick = () =>
+      edit(() => {
+        delete o.family;
+      });
     $("remove").onclick = () => edit(() => project.parts.splice(selected, 1));
   }
   $("roundEdges").disabled = !project.parts[selected];
@@ -446,10 +473,49 @@ function surface(e) {
 }
 const viewport = renderer.domElement;
 let stroke;
+// Coalesce input while a stroke snapshot is being meshed. Keep raycasts on
+// the original surface so the preview never feeds back into displacement.
+function previewStroke(s) {
+  if (s.busy) return;
+  const count = s.samples.length;
+  s.busy = true;
+  s.worker.onmessage = ({ data }) => {
+    if (stroke !== s || !objects.children.includes(s.object)) return;
+    s.busy = false;
+    if (data.solid) {
+      s.result = data.solid;
+      s.count = count;
+      clear(s.overlay);
+      s.object.material.visible = false;
+      s.overlay.add(mesh(data.solid));
+      draw();
+      $("hint").textContent =
+        s.action +
+        " · Live · " +
+        count +
+        " samples · " +
+        (s.samples.length === count ? "Release to commit" : "Refining…");
+    } else $("hint").textContent = data.error;
+    if (s.samples.length !== count) previewStroke(s);
+  };
+  s.worker.postMessage({
+    o: s.sent ? undefined : project.parts[objects.children.indexOf(s.object)],
+    action: s.action,
+    options: { ...s.options, radius: s.radius, samples: s.samples },
+  });
+  s.sent = true;
+}
+
 function sample(e) {
   const hit = surface(e);
   if (!hit || hit.object !== stroke.object || stroke.samples.length >= 128)
     return;
+  const normal = hit.face.normal
+    .clone()
+    .transformDirection(hit.object.matrixWorld);
+  stroke.ring.position.copy(hit.point);
+  stroke.ring.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), normal);
+  draw();
   const last = stroke.samples.at(-1);
   if (
     last &&
@@ -458,16 +524,14 @@ function sample(e) {
     return;
   stroke.samples.push({
     point: hit.point.toArray(),
-    normal: hit.face.normal
-      .clone()
-      .transformDirection(hit.object.matrixWorld)
-      .toArray(),
+    normal: normal.toArray(),
   });
   $("hint").textContent =
     stroke.action +
     " · " +
     stroke.samples.length +
-    " samples · Release to apply";
+    " samples · Updating preview…";
+  previewStroke(stroke);
 }
 viewport.addEventListener(
   "pointerdown",
@@ -479,12 +543,33 @@ viewport.addEventListener(
     control.enabled = false;
     viewport.setPointerCapture(e.pointerId);
     stroke = {
+      worker: new Worker("hollow.js", { type: "module" }),
+      overlay: new T.Group(),
+      options: {
+        strength: $("strength").valueAsNumber,
+        mirror: $("mirror").checked,
+        dynamic: $("dynamic").checked,
+        detail: $("detail").valueAsNumber,
+      },
       id: e.pointerId,
       object: hit.object,
       action: $("brush").value,
       samples: [],
       radius: $("radius").valueAsNumber,
     };
+    const radius = Math.min(100, Math.max(0.5, stroke.radius || 1));
+    stroke.ring = new T.Mesh(
+      new T.RingGeometry(radius * 0.985, radius, 96),
+      new T.MeshBasicMaterial({
+        side: T.DoubleSide,
+        color: 0xffcb72,
+        depthTest: false,
+        transparent: true,
+        opacity: 0.95,
+      }),
+    );
+    stroke.ring.renderOrder = 10;
+    scene.add(stroke.overlay, stroke.ring);
     sample(e);
   },
   true,
@@ -494,21 +579,35 @@ viewport.onpointermove = (e) => {
 };
 function finishStroke(e) {
   if (stroke?.id !== e.pointerId) return;
-  const { object, action, samples, radius } = stroke;
+  const {
+    object,
+    action,
+    samples,
+    radius,
+    worker,
+    overlay,
+    result,
+    count,
+    options,
+  } = stroke;
+  scene.remove(stroke.ring);
+  stroke.ring.geometry.dispose();
+  stroke.ring.material.dispose();
   stroke = null;
+  worker.terminate();
+  object.material.visible = true;
+  clear(overlay);
+  scene.remove(overlay);
+  draw();
   control.enabled = true;
   $("brush").onchange();
   const i = objects.children.indexOf(object);
   if (e.type !== "pointerup" || i < 0) return;
   selected = i;
-  applyShape(action, {
-    samples,
-    radius,
-    strength: $("strength").valueAsNumber,
-    mirror: $("mirror").checked,
-    dynamic: $("dynamic").checked,
-    detail: $("detail").valueAsNumber,
-  });
+  if (result && count === samples.length) {
+    edit(() => replaceBody(i, result));
+    $("feedback").textContent = action + " applied · Undo to revert";
+  } else applyShape(action, { ...options, radius, samples });
 }
 viewport.onpointerup =
   viewport.onpointercancel =
@@ -820,8 +919,9 @@ $("export3").onclick = () => {
   }
 };
 function replaceBody(i, solid) {
-  const { group, uid, links } = project.parts[i];
-  project.parts[i] = Object.assign(solid, { group, uid, links });
+  const { group, uid, links, family } = project.parts[i];
+  project.parts[i] = Object.assign(solid, { group, uid, links, family });
+  syncInstances(project.parts, solid);
 }
 function applyShape(action, opts) {
   try {
@@ -840,7 +940,7 @@ const hint = $("hint").textContent;
 $("brush").onchange = () => {
   const active = $("brush").value !== "Off";
   $("hint").textContent = active
-    ? $("brush").value + " · Drag a stroke · Release to sculpt"
+    ? $("brush").value + " · Drag to preview · Release to commit"
     : hint;
   renderer.domElement.style.cursor = active ? "crosshair" : "";
 };
@@ -919,7 +1019,7 @@ $("cal").onclick = () => {
           })
         )
           return alert("Calibration exceeds design limits.");
-        edit(() => (project.parts[selected] = changed));
+        edit(() => replaceBody(selected, changed));
         cal.close();
       };
     } catch (e) {
@@ -954,7 +1054,7 @@ $("make").onclick = () => {
   $("density").parentElement.hidden = resin;
   $("saveJob").hidden = $("native").hidden = !machine;
   $("prodHelp").textContent = machine
-    ? "Select your trusted prusa-slicer-console.exe and an exported printer INI. The profile controls layers, temperatures, supports and purging. Review G-code in an independent viewer before use."
+    ? "Select your trusted prusa-slicer-console.exe and an exported printer INI. Overrides apply to this job only. Check temperatures and purging in the profile. Review G-code in an independent viewer before use."
     : "Cost estimate only for this printer. Use a matching manufacturer slicer for machine output.";
   const assignments = colors.map((color, i) => {
     const label = document.createElement("label"),
@@ -1012,7 +1112,18 @@ $("make").onclick = () => {
   const volumes = objects.children.map(
     (o) => measures(o.geometry).volume / 1000,
   );
-  const controls = [...assignments, ...inputs, $("towerWidth"), $("density")];
+  $("process").hidden = !machine;
+  const processFields = Array.from(
+    $("process").querySelectorAll("[name]"),
+  ) as HTMLInputElement[];
+  processFields.forEach((el) => (el.value = ""));
+  const controls = [
+    ...processFields,
+    ...assignments,
+    ...inputs,
+    $("towerWidth"),
+    $("density"),
+  ];
   function update() {
     map.hidden = true;
     ctx.resetTransform();
@@ -1081,6 +1192,14 @@ $("make").onclick = () => {
             slots,
             width,
             rates,
+            settings: Object.fromEntries(
+              processFields.map((el) => [
+                el.name,
+                el.type === "number" && el.value !== ""
+                  ? el.valueAsNumber
+                  : el.value,
+              ]),
+            ),
           });
           if (error) throw Error(error);
           $("cost").textContent =
@@ -1106,7 +1225,9 @@ $("make").onclick = () => {
             r.time +
             "\nLayer height " +
             r.layer +
-            " mm";
+            " mm" +
+            (r.layers ? " · " + r.layers + " layers" : "") +
+            (r.process ? "\n" + r.process : "");
           $("jobStatus").textContent =
             r.warnings.join("\n") ||
             "Slice complete. Check tool motion, purge and temperatures.";
@@ -1186,10 +1307,16 @@ $("assembly").onclick = () => {
     const row = document.createElement("label");
     row.textContent =
       number(link.a) + " → " + number(link.b) + " · " + link.mode;
-    if (["Side", "Stack"].includes(link.mode)) {
+    if (
+      ["Side", "Left", "Front", "Back", "Stack", "Below"].includes(link.mode)
+    ) {
       const field = document.createElement("input");
       field.type = "number";
       field.step = ".1";
+      field.setAttribute(
+        "aria-label",
+        "Mate clearance " + number(link.a) + " to " + number(link.b),
+      );
       field.value = link.gap;
       field.onchange = () => {
         const gap = field.valueAsNumber;
@@ -1202,6 +1329,28 @@ $("assembly").onclick = () => {
       };
       row.append(" · mm", field);
     }
+    const turn = document.createElement("input");
+    turn.type = "number";
+    turn.step = "any";
+    turn.setAttribute(
+      "aria-label",
+      "Relative rotation " + number(link.a) + " to " + number(link.b),
+    );
+    turn.value = String(
+      link.turn ??
+        project.parts[number(link.a) - 1].angle -
+          project.parts[number(link.b) - 1].angle,
+    );
+    turn.onchange = () => {
+      const angle = turn.valueAsNumber;
+      if (!Number.isFinite(angle) || Math.abs(angle) > 360) {
+        turn.value = String(link.turn ?? 0);
+        return;
+      }
+      edit(() => (link.turn = angle));
+      $("join").close();
+    };
+    row.append(" · Z rotation °", turn);
     $("joints").append(row);
   }
   fixed.replaceChildren();
@@ -1221,9 +1370,14 @@ $("assembly").onclick = () => {
   $("split").disabled = !current.group;
   $("gap").value = 0;
   $("relation").onchange = () =>
-    ($("offsetLabel").hidden = !["Stack", "Side"].includes(
-      $("relation").value,
-    ));
+    ($("offsetLabel").hidden = ![
+      "Side",
+      "Left",
+      "Front",
+      "Back",
+      "Stack",
+      "Below",
+    ].includes($("relation").value));
   $("relation").onchange();
   $("join").showModal();
 };
@@ -1301,7 +1455,7 @@ $("roundEdges").onclick = () => {
       worker.terminate();
       fail("Operation timed out. Close and retry with a simpler body.");
       apply.disabled = true;
-    }, 30000);
+    }, 120000);
     worker.postMessage({ edgeJob: data });
   }
   dialog.onclose = () => {
@@ -1410,6 +1564,6 @@ $("roundEdges").onclick = () => {
     }
   };
   apply.onclick = () =>
-    run({ ...job, chosen: [...chosen], radius: $("edgeRadius").valueAsNumber });
+    run({ chosen: [...chosen], radius: $("edgeRadius").valueAsNumber });
   run(job);
 };

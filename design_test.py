@@ -21,6 +21,9 @@ with sync_playwright() as p:
         page.click('#fresh')
         page.click('#'+tool)
         if tool=='Sketch':
+            page.locator('#params .edge select').first.select_option('Turn')
+            page.get_by_label('A reference edge').select_option('4')
+            page.get_by_label('A angle in degrees').fill('90')
             page.get_by_label('A length').fill('70')
             page.screenshot(path='dist/Sketch.png')
             page.click('#rebuild')
@@ -36,6 +39,8 @@ with sync_playwright() as p:
                 page.click('#stepOut')
             assert step.value.path().read_bytes().startswith(b'ISO-10303-21')
         page.click('#commitFeature')
+        if tool=='Sketch':
+            assert json.loads(save())['parts'][0]['feature']['rules'][0]=='Turn:4:90'
         if tool=='Loft':
             page.screenshot(path='dist/Workspace.png')
             data=save()

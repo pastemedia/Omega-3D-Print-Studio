@@ -219,3 +219,41 @@ export function checkTower(text, tower) {
   }
   if (!seen) throw Error("No annotated tower extrusion found.");
 }
+
+// No user-supplied option names or free-form CLI arguments.
+export function processProfile(ini, conf, settings = {}) {
+  const limits = {
+    layer_height: [
+      0.05,
+      Math.min(...conf.nozzle_diameter.split(",").map(Number)) * 0.8,
+    ],
+    perimeters: [1, 12],
+    top_solid_layers: [1, 20],
+    bottom_solid_layers: [1, 20],
+    fill_density: [0, 99],
+  };
+  const choices = {
+    fill_pattern: ["grid", "gyroid", "cubic", "rectilinear", "honeycomb"],
+    support_material: ["0", "1"],
+  };
+  for (const [key, value] of Object.entries(settings)) {
+    if (value === "") continue;
+    if (Object.hasOwn(limits, key)) {
+      const [lo, hi] = limits[key];
+      if (
+        !Number.isFinite(value) ||
+        value < lo ||
+        value > hi ||
+        (key !== "layer_height" && !Number.isInteger(value))
+      )
+        throw Error("Check " + key + " (" + lo + "–" + hi + ").");
+    } else if (!Object.hasOwn(choices, key) || !choices[key].includes(value))
+      throw Error("Invalid slicing option.");
+    const line = key + " = " + value + (key === "fill_density" ? "%" : "");
+    const pattern = new RegExp("^[ \\t]*" + key + "[ \\t]*=.*$", "m");
+    ini = pattern.test(ini)
+      ? ini.replace(pattern, line)
+      : ini + "\n" + line + "\n";
+  }
+  return ini;
+}

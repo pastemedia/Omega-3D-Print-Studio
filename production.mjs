@@ -7,11 +7,17 @@ import {
   planPlate,
   assignedPlate,
   profileFor,
+  processProfile,
   parseStats,
   checkTower,
 } from "./driver.mjs";
-export async function sliceNative(exe, ini, { project, slots, width, rates }) {
+export async function sliceNative(
+  exe,
+  ini,
+  { project, slots, width, rates, settings },
+) {
   const plan = planPlate(project, slots, width);
+  ini = processProfile(ini, profileFor(project.bed, ini), settings);
   const conf = profileFor(project.bed, ini);
   const dir = await mkdtemp(join(tmpdir(), "omega3d-"));
   try {
@@ -66,6 +72,14 @@ export async function sliceNative(exe, ini, { project, slots, width, rates }) {
         tower,
         printer: conf.printer_model,
         layer: conf.layer_height,
+        layers: (text.match(/^;LAYER_CHANGE/gm) || []).length,
+        process: [
+          conf.perimeters && conf.perimeters + " walls",
+          conf.fill_density,
+          conf.fill_pattern,
+        ]
+          .filter(Boolean)
+          .join(" · "),
         warnings: warnings.slice(0, 10),
       },
     };

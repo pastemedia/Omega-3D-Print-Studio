@@ -71,6 +71,16 @@ export function refineLocal(g, samples, radius, detail) {
     if (!mid.size) break;
     const next = [];
     function split(f) {
+      // A fully marked triangle has four similar children. Sequential
+      // bisection here produces slivers and needless refinement passes.
+      const [a, b, c] = f;
+      const ab = mid.get(edge(a, b)),
+        bc = mid.get(edge(b, c)),
+        ca = mid.get(edge(c, a));
+      if (ab !== undefined && bc !== undefined && ca !== undefined) {
+        next.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]);
+        return;
+      }
       for (let i = 0; i < 3; i++) {
         const a = f[i],
           b = f[(i + 1) % 3],
@@ -83,10 +93,12 @@ export function refineLocal(g, samples, radius, detail) {
         }
       }
       next.push(f);
+    }
+    for (const f of faces) {
+      split(f);
       if (next.length > 100000)
         throw Error("Increase detail size to stay below 100,000 triangles.");
     }
-    faces.forEach(split);
     faces = next;
   }
   return {

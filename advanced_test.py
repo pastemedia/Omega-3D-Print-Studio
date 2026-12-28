@@ -41,8 +41,12 @@ with sync_playwright() as p:
     b=page.locator('main canvas').bounding_box()
     x,y=b['x']+b['width']/2,b['y']+b['height']/2
     page.mouse.move(x-35,y)
+    page.fill('#strength','2')
     page.mouse.down()
     page.mouse.move(x+35,y,steps=10)
+    page.wait_for_selector('#hint:has-text("Release to commit"):has-text("Live")')
+    assert '1 samples' not in page.inner_text('#hint').split(' · ')
+    page.screenshot(path='dist/LiveSculpt.png')
     page.mouse.up()
     assert 'Raise applied' in page.inner_text('#feedback'),page.inner_text('#feedback')
     page.click('#engineering summary')
@@ -65,7 +69,23 @@ with sync_playwright() as p:
     height.blur()
     assert parts()[1]['z']==53
     page.click('#assembly')
-    page.fill('#joints input','5')
-    page.locator('#joints input').blur()
+    page.fill('#joints input[aria-label^="Mate clearance"]','5')
+    page.locator('#joints input[aria-label^="Mate clearance"]').blur()
     assert parts()[1]['z']==56
+    page.click('#assembly')
+    turn=page.get_by_label('Relative rotation 2 to 1')
+    turn.fill('45')
+    turn.blur()
+    assert parts()[1]['angle']==45
+    page.click('#fresh')
+    page.get_by_text('Box',exact=True).click()
+    page.click('#linkCopy')
+    width=page.get_by_label('Width',exact=True)
+    width.fill('41')
+    width.blur()
+    assert [p['w'] for p in parts()]==[41,41]
+    page.click('#unlink')
+    width.fill('35')
+    width.blur()
+    assert [p['w'] for p in parts()]==[41,35]
     browser.close()

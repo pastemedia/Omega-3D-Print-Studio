@@ -159,18 +159,18 @@ export function changeShape(kernel, o, action, options = {}) {
     // Keep the local axes of rotated mates after a world-space edit.
     const axis = new Vector3(0, 0, 1),
       angle = (o.angle * Math.PI) / 180;
-    if (o.group && angle) {
+    if ((o.group || o.family) && angle) {
       const v = new Vector3();
       for (let i = 0; i < points.length; i += 3)
         v.fromArray(points, i).applyAxisAngle(axis, -angle).toArray(points, i);
     }
     const box = new Box3().setFromArray(points),
       center = box.getCenter(new Vector3());
-    if (o.group) center.applyAxisAngle(axis, angle);
+    if (o.group || o.family) center.applyAxisAngle(axis, angle);
     const solid = fromTriangles(kernel, points);
     return {
       ...solid,
-      angle: o.group ? o.angle : 0,
+      angle: o.group || o.family ? o.angle : 0,
       x: center.x,
       y: center.y,
       z: Math.abs(o.z) < 0.001 ? 0 : box.min.z,

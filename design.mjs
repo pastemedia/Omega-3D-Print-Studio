@@ -79,16 +79,25 @@ export function solve(feature) {
       rules.every(
         (r) =>
           typeof r === "string" &&
-          (["", "H", "V", "Equal", "Parallel", "Perpendicular"].includes(r) ||
+          (/^(Equal|Parallel|Perpendicular):\d{1,2}$/.test(r) ||
+            (/^Turn:\d{1,2}:-?\d{1,3}(\.\d+)?$/.test(r) &&
+              Math.abs(+r.split(":")[2]) <= 360) ||
+            ["", "H", "V", "Equal", "Parallel", "Perpendicular"].includes(r) ||
             (/^Angle:-?\d{1,3}(\.\d+)?$/.test(r) &&
               Math.abs(+r.slice(6)) <= 360)),
       ),
     "Invalid constraint.",
   );
-  assert(
-    !["Equal", "Parallel", "Perpendicular"].includes(rules[0]),
-    "Choose a different reference edge.",
-  );
+  const refs = rules.map((r, i) => {
+    const [kind, index = "0", degrees] = r.split(":");
+    const ref = Number(index);
+    if (["Equal", "Parallel", "Perpendicular", "Turn"].includes(kind))
+      assert(
+        ref >= 0 && ref < n && ref !== i,
+        "Choose another reference edge.",
+      );
+    return { kind, ref, turn: +degrees };
+  });
   const p = points.map((q) => q.slice());
   // Alternating projections onto axis and length constraints. The first point is fixed.
   for (let iteration = 0; iteration < 600; iteration++) {
@@ -106,16 +115,23 @@ export function solve(feature) {
       };
       if (rules[i] === "H") adjust(1, b[1] - a[1]);
       if (rules[i] === "V") adjust(0, b[0] - a[0]);
-      const rule = rules[i];
+      const { kind: rule, ref, turn } = refs[i];
+      const start = p[ref],
+        end = p[(ref + 1) % n];
       if (
-        ["Parallel", "Perpendicular"].includes(rule) ||
-        rule.startsWith("Angle:")
+        ["Parallel", "Perpendicular", "Turn"].includes(rule) ||
+        rule === "Angle"
       ) {
-        const directed = rule.startsWith("Angle:");
-        const t = directed
-          ? (+rule.slice(6) * Math.PI) / 180
-          : Math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0]) +
-            (rule === "Parallel" ? 0 : Math.PI / 2);
+        const directed = rule === "Angle" || rule === "Turn";
+        const t =
+          rule === "Angle"
+            ? (+rules[i].slice(6) * Math.PI) / 180
+            : Math.atan2(end[1] - start[1], end[0] - start[0]) +
+              (rule === "Turn"
+                ? (turn * Math.PI) / 180
+                : rule === "Parallel"
+                  ? 0
+                  : Math.PI / 2);
         const x = b[0] - a[0],
           y = b[1] - a[1],
           u = Math.cos(t),
@@ -130,8 +146,8 @@ export function solve(feature) {
         dy = b[1] - a[1],
         len = Math.hypot(dx, dy);
       const target =
-        rules[i] === "Equal"
-          ? Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1])
+        rule === "Equal"
+          ? Math.hypot(end[0] - start[0], end[1] - start[1])
           : lengths[i];
       if (target && len > 1e-9) {
         const f = 1 - target / len;
@@ -259,8 +275,14 @@ export function mate(parts, i, j, mode, gap) {
   const id = 1 + Math.max(0, ...parts.map((p) => p.group || 0));
   for (const p of parts)
     if (p === a || p === b || old.includes(p.group)) p.group = id;
+  rebuild(parts);
 }
 export function featureOK(o) {
+  if (
+    o.family !== undefined &&
+    (!Number.isSafeInteger(o.family) || o.family < 1)
+  )
+    return false;
   if (o.group !== undefined && (!Number.isSafeInteger(o.group) || o.group < 1))
     return false;
   if (o.feature === undefined) return true;
@@ -295,6 +317,7 @@ function joint(a, b, mode, gap) {
     mode,
     gap,
     angle: b.angle,
+    turn: a.angle - b.angle,
     dx: a.x - b.x,
     dy: a.y - b.y,
     dz: a.z - b.z,
@@ -349,7 +372,19 @@ export function rebuild(parts, check = false) {
         assert(
           members.includes(a) &&
             members.includes(b) &&
-            ["Stack", "Side", "Concentric", "Keep"].includes(l.mode) &&
+            [
+              "Stack",
+              "Below",
+              "Side",
+              "Left",
+              "Front",
+              "Back",
+              "Center",
+              "Concentric",
+              "Keep",
+            ].includes(l.mode) &&
+            (l.turn === undefined ||
+              (Number.isFinite(l.turn) && Math.abs(l.turn) <= 2000)) &&
             [l.angle, l.gap, l.dx, l.dy, l.dz].every(
               (x) => Number.isFinite(x) && Math.abs(x) <= 1e6,
             ),
@@ -360,22 +395,36 @@ export function rebuild(parts, check = false) {
           fixed = forward ? b : a,
           moving = forward ? a : b,
           sign = forward ? 1 : -1;
+        if (!check && l.turn !== undefined)
+          moving.angle = fixed.angle + sign * l.turn;
         const rot = b.angle - l.angle,
           rad = (rot * Math.PI) / 180;
-        const half = (p) => {
-          const t = ((p.angle - rot) * Math.PI) / 180;
+        const half = (p, axis = 0) => {
+          const t = ((p.angle - rot - axis) * Math.PI) / 180;
           return (
             (Math.abs(p.w * Math.cos(t)) + Math.abs(p.d * Math.sin(t))) / 2
           );
         };
-        const x =
-          l.mode === "Side"
-            ? half(a) + half(b) + l.gap
-            : l.mode === "Keep"
-              ? l.dx
-              : 0;
-        const y = l.mode === "Keep" ? l.dy : 0,
-          z = l.mode === "Stack" ? b.h + l.gap : l.mode === "Side" ? 0 : l.dz;
+        const x = ["Side", "Left"].includes(l.mode)
+          ? (l.mode === "Left" ? -1 : 1) * (half(a) + half(b) + l.gap)
+          : l.mode === "Keep"
+            ? l.dx
+            : 0;
+        const y = ["Front", "Back"].includes(l.mode)
+          ? (l.mode === "Front" ? -1 : 1) * (half(a, 90) + half(b, 90) + l.gap)
+          : l.mode === "Keep"
+            ? l.dy
+            : 0;
+        const z =
+          l.mode === "Stack"
+            ? b.h + l.gap
+            : l.mode === "Below"
+              ? -a.h - l.gap
+              : l.mode === "Center"
+                ? (b.h - a.h) / 2
+                : ["Keep", "Concentric"].includes(l.mode)
+                  ? l.dz
+                  : 0;
         if (!check) {
           moving.x = fixed.x + sign * (x * Math.cos(rad) - y * Math.sin(rad));
           moving.y = fixed.y + sign * (x * Math.sin(rad) + y * Math.cos(rad));
@@ -429,5 +478,17 @@ export function detachRemoved(parts, previous) {
       for (const p of connected) p.group = next;
       anchor.links = links.filter((l) => connected.has(byId.get(l.a)));
     }
+  }
+}
+
+// Occurrences share shape parameters and tessellation, but each has its own
+// placement, appearance and mates. Editing any occurrence drives the family.
+export function syncInstances(parts, source) {
+  if (!source.family) return;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (p === source || p.family !== source.family) continue;
+    const { x, y, z, angle, color, group, links, uid } = p;
+    parts[i] = { ...source, x, y, z, angle, color, group, links, uid };
   }
 }

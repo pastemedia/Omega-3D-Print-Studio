@@ -191,6 +191,11 @@
         >Placement<select id="relation">
           <option value="Keep">Keep current positions</option>
           <option value="Side">Right side · align Y and base</option>
+          <option value="Left">Left side</option>
+          <option value="Front">Front · −Y</option>
+          <option value="Back">Back · +Y</option>
+          <option value="Center">Align centres XYZ</option>
+          <option value="Below">Stack below</option>
           <option value="Stack">Stack above · centre XY</option>
           <option value="Concentric">Align centre axes · keep Z</option>
         </select></label
@@ -243,6 +248,47 @@
           ></canvas>
         </div>
         <div>
+          <details id="process">
+            <summary>Print settings · override profile</summary>
+            <p>Leave blank to inherit the printer profile.</p>
+            <section>
+              <label
+                >Layer mm<input
+                  name="layer_height"
+                  type="number"
+                  step=".01" /></label
+              ><label>Walls<input name="perimeters" type="number" /></label>
+            </section>
+            <section>
+              <label
+                >Top layers<input
+                  name="top_solid_layers"
+                  type="number" /></label
+              ><label
+                >Bottom layers<input name="bottom_solid_layers" type="number"
+              /></label>
+            </section>
+            <section>
+              <label>Infill %<input name="fill_density" type="number" /></label
+              ><label
+                >Pattern<select name="fill_pattern">
+                  <option value="">Profile</option>
+                  <option>gyroid</option>
+                  <option>grid</option>
+                  <option>cubic</option>
+                  <option>rectilinear</option>
+                  <option>honeycomb</option>
+                </select></label
+              >
+            </section>
+            <label
+              >Generate supports<select name="support_material">
+                <option value="">Profile</option>
+                <option value="1">On</option>
+                <option value="0">Off</option>
+              </select></label
+            >
+          </details>
           <h3>Job report</h3>
           <p id="cost"></p>
           <p id="jobStatus" role="status"></p>
@@ -349,7 +395,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Offline　 /　 v0.8.0
+      <span></span>Millimetres　 /　 Offline　 /　 v0.9.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

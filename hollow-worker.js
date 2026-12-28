@@ -1,12 +1,16 @@
 import init from "manifold-3d";
 import wasmBinary from "manifold-3d/manifold.wasm";
 import { changeShape } from "./tools.mjs";
-onmessage = async ({ data: { o, options } }) => {
+const ready = init({ wasmBinary }).then((k) => {
+  k.setup();
+  return k;
+});
+let source;
+onmessage = async ({ data: { o, action = "hollow", options } }) => {
   try {
-    const k = await init({ wasmBinary });
-    k.setup();
-    postMessage({ solid: changeShape(k, o, "hollow", options) });
+    if (o) source = o;
+    postMessage({ solid: changeShape(await ready, source, action, options) });
   } catch (e) {
-    postMessage({ error: e.message || "Unable to hollow this mesh." });
+    postMessage({ error: e.message || "Mesh operation failed." });
   }
 };

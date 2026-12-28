@@ -73,12 +73,12 @@ function trianglesOf(shape) {
     shape.delete();
   }
 }
-export function edgeJob({ feature, points, chosen, radius }) {
+export function edgeSession({ feature, points }) {
   let shape;
   if (feature) shape = buildShape(feature);
   else {
-    if (!points?.length || points.length > 5400)
-      throw Error("Use a CAD feature or simplify to 600 triangles or fewer.");
+    if (!points?.length || points.length % 9)
+      throw Error("Select a triangulated solid.");
     const faces = [];
     for (let i = 0; i < points.length; i += 9)
       faces.push(
@@ -88,29 +88,42 @@ export function edgeJob({ feature, points, chosen, radius }) {
       );
     shape = makeSolid(faces).simplify();
   }
-  try {
-    const edges = shape.edges;
-    if (!chosen)
+  const edges = shape.edges;
+  return {
+    close() {
+      shape.delete();
+    },
+    run({ chosen, radius }) {
+      if (!chosen)
+        return {
+          lines: edges.map((e) =>
+            Array.from({ length: e.geomType === "LINE" ? 2 : 33 }, (_, i) =>
+              e.pointAt(i / (e.geomType === "LINE" ? 1 : 32)).toTuple(),
+            ),
+          ),
+        };
+      if (
+        !chosen.length ||
+        !(radius > 0 && radius <= 500) ||
+        chosen.some((i) => !edges[i])
+      )
+        throw Error("Choose edges and a positive radius up to 500 mm.");
+      const targets = chosen.map((i) => edges[i]);
       return {
-        lines: edges.map((e) =>
-          Array.from({ length: e.geomType === "LINE" ? 2 : 33 }, (_, i) =>
-            e.pointAt(i / (e.geomType === "LINE" ? 1 : 32)).toTuple(),
+        points: trianglesOf(
+          shape.fillet((e) =>
+            targets.some((t) => t.isSame(e)) ? radius : null,
           ),
         ),
       };
-    if (
-      !chosen.length ||
-      !(radius > 0 && radius <= 500) ||
-      chosen.some((i) => !edges[i])
-    )
-      throw Error("Choose edges and a positive radius up to 500 mm.");
-    const targets = chosen.map((i) => edges[i]);
-    return {
-      points: trianglesOf(
-        shape.fillet((e) => (targets.some((t) => t.isSame(e)) ? radius : null)),
-      ),
-    };
+    },
+  };
+}
+export function edgeJob(job) {
+  const session = edgeSession(job);
+  try {
+    return session.run(job);
   } finally {
-    shape.delete();
+    session.close();
   }
 }

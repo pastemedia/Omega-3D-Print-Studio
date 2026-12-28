@@ -1,7 +1,7 @@
 import init from "replicad-opencascadejs";
 import wasmBinary from "replicad-opencascadejs/wasm";
 import { setOC } from "replicad";
-import { edgeJob, buildShape, tessellate } from "./cad.mjs";
+import { edgeSession, buildShape, tessellate } from "./cad.mjs";
 const ready = init({
   instantiateWasm(imports, done) {
     WebAssembly.instantiate(wasmBinary, imports)
@@ -9,11 +9,13 @@ const ready = init({
       .catch((e) => postMessage({ error: e.message }));
   },
 }).then(setOC);
+let session;
 onmessage = async ({ data }) => {
   try {
     await ready;
     if (data.edgeJob) {
-      postMessage(edgeJob(data.edgeJob));
+      session ??= edgeSession(data.edgeJob);
+      postMessage(session.run(data.edgeJob));
       return;
     }
     if (data.step) {

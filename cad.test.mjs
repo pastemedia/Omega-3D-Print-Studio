@@ -252,3 +252,76 @@ test("side clearance survives a rotated mesh operation", () => {
   assert.equal(changed.angle, 45);
   assert.ok(Math.abs(changed.w - p[0].w) < 0.001);
 });
+import { BoxGeometry } from "three";
+import { syncInstances } from "./design.mjs";
+import { processProfile } from "./driver.mjs";
+test("fillet a selected edge on a 768 triangle mesh", () => {
+  const points = new BoxGeometry(30, 30, 30, 8, 8, 8).toNonIndexed().attributes
+    .position.array;
+  assert.equal(points.length / 9, 768);
+  const { lines } = edgeJob({ points });
+  assert.equal(lines.length, 12);
+  const rounded = edgeJob({ points, chosen: [0], radius: 2 });
+  assert.ok(fromTriangles(k, rounded.points).faces.length > 36);
+});
+test("associative family drives opposed faces through rotation and resize", () => {
+  const p = [
+    { ...part("Box"), family: 1 },
+    { ...part("Box"), family: 1, color: "#abcdef" },
+    part("Box"),
+  ];
+  mate(p, 1, 0, "Back", 2);
+  mate(p, 2, 1, "Below", 1);
+  p[0].links[0].turn = 90;
+  p[0].w = 60;
+  p[0].d = 20;
+  syncInstances(p, p[0]);
+  rebuild(p);
+  assert.equal(p[1].w, 60);
+  assert.equal(p[1].color, "#abcdef");
+  assert.equal(p[1].y - p[0].y, 42);
+  assert.equal(p[2].angle, 90);
+  assert.equal(p[2].z, p[1].z - p[2].h - 1);
+});
+test("arbitrary sketch references, signed relative turns and invalid references", () => {
+  const f = {
+    points: [
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+    ],
+    rules: ["Turn:3:90", "Perpendicular:2", "Parallel:0", "Equal:1"],
+    lengths: [10, 10, 10, 0],
+  };
+  assert.deepEqual(
+    solve(f).map((p) => p.map((v) => Math.round(v) || 0)),
+    f.points,
+  );
+  for (const r of ["Parallel:4", "Turn:0:90", "Equal:0"]) {
+    f.rules[0] = r;
+    assert.throws(() => solve(f));
+  }
+});
+test("profile override bounds and allowlist", () => {
+  const conf = { nozzle_diameter: "0.4,0.25" };
+  for (const settings of [
+    { layer_height: 0.24 },
+    { perimeters: 2.5 },
+    { post_process: "x" },
+    { fill_pattern: "grid\npost_process=x" },
+  ])
+    assert.throws(() => processProfile("", conf, settings));
+  assert.equal(
+    processProfile("layer_height = 0.15\r\n", conf, { layer_height: 0.2 }),
+    "layer_height = 0.2\r\n",
+  );
+});
+import { refineLocal } from "./topology.mjs";
+import { Vector3 } from "three";
+test("fully marked faces split into four similar children without extra passes", () => {
+  const box = new BoxGeometry(2, 2, 2);
+  const result = refineLocal(box, [new Vector3()], 5, 1.5);
+  assert.equal(result.triVerts.length / 3, 48);
+  assert.equal(result.vertProperties.length / 3, 26);
+});

@@ -38,3 +38,21 @@ const second = await sliceNative(exe, ini, {
 });
 console.log(second.report);
 assert.ok(second.report.grams[1] > 0);
+const tuned = await sliceNative(exe, ini, {
+  ...job,
+  slots: { "#ff0000": 1, "#44bbcc": 1 },
+  settings: {
+    layer_height: 0.1,
+    perimeters: 3,
+    fill_density: 23,
+    fill_pattern: "gyroid",
+    top_solid_layers: 2,
+    bottom_solid_layers: 2,
+    support_material: "0",
+  },
+});
+assert.equal(tuned.report.layer, "0.1");
+assert.match(tuned.bytes.toString(), /^; fill_pattern = gyroid/m);
+assert.match(tuned.bytes.toString(), /^; perimeters = 3/m);
+assert.match(tuned.bytes.toString(), /^; fill_density = 23%/m);
+assert.ok(tuned.report.layers > single.report.layers);

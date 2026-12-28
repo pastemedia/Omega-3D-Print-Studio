@@ -243,15 +243,13 @@ export function featureEditor(getKernel, save) {
         "<div>" +
         name +
         '</div><input type="number" step="any"><input type="number" step="any"><select><option value="">Free</option><option>H</option><option>V</option><option>Angle</option>' +
-        (i
-          ? "<option>Equal</option><option>Parallel</option><option>Perpendicular</option>"
-          : "") +
+        "<option>Equal</option><option>Parallel</option><option>Perpendicular</option><option>Turn</option>" +
         '</select><input type="number" min="0" step="any"><button title="Remove vertex">−</button>';
       const items = row.querySelectorAll("input");
       items.forEach((input, k) => {
         input.setAttribute("aria-label", name + " " + ["X", "Y", "length"][k]);
         input.value = k === 2 ? draft.lengths[i] : p[k];
-        input.disabled = k === 2 && draft.rules[i] === "Equal";
+        input.disabled = k === 2 && draft.rules[i].startsWith("Equal");
         input.oninput = () => {
           if (k === 2) draft.lengths[i] = input.valueAsNumber;
           else p[k] = input.valueAsNumber;
@@ -260,22 +258,62 @@ export function featureEditor(getKernel, save) {
       });
       const select = row.querySelector("select");
       select.value = draft.rules[i].split(":")[0];
-      if (select.value === "Angle") {
+      if (
+        ["Equal", "Parallel", "Perpendicular", "Turn"].includes(select.value)
+      ) {
+        const ref = document.createElement("select");
+        ref.setAttribute("aria-label", name + " reference edge");
+        ref.style.gridColumn = "2 / span 2";
+        draft.points.forEach((_, j) => {
+          if (j !== i)
+            ref.add(
+              new Option(
+                String.fromCharCode(65 + j) +
+                  " → " +
+                  String.fromCharCode(65 + ((j + 1) % draft.points.length)),
+                String(j),
+              ),
+            );
+        });
+        ref.value = draft.rules[i].split(":")[1] || "0";
+        ref.onchange = () => {
+          const fields = draft.rules[i].split(":");
+          fields[1] = ref.value;
+          draft.rules[i] = fields.join(":");
+          invalidate();
+        };
+        row.append(ref);
+      }
+      if (["Angle", "Turn"].includes(select.value)) {
         const degrees = document.createElement("input");
         degrees.type = "number";
         degrees.step = "any";
-        degrees.value = draft.rules[i].slice(6);
+        degrees.value = draft.rules[i].split(":").at(-1);
         degrees.setAttribute("aria-label", name + " angle in degrees");
-        degrees.title = "Direction from +X in degrees";
-        degrees.style.gridColumn = "2 / span 2";
+        degrees.title =
+          select.value === "Angle"
+            ? "Direction from +X in degrees"
+            : "Degrees from reference edge";
+        degrees.style.gridColumn =
+          select.value === "Angle" ? "2 / span 2" : "4 / span 2";
         degrees.oninput = () => {
-          draft.rules[i] = "Angle:" + degrees.value;
+          draft.rules[i] = draft.rules[i]
+            .split(":")
+            .slice(0, -1)
+            .concat(degrees.value)
+            .join(":");
           invalidate();
         };
         row.append(degrees, "°");
       }
       select.onchange = () => {
-        draft.rules[i] = select.value === "Angle" ? "Angle:0" : select.value;
+        const kind = select.value;
+        draft.rules[i] =
+          kind === "Angle"
+            ? "Angle:0"
+            : ["Equal", "Parallel", "Perpendicular", "Turn"].includes(kind)
+              ? kind + ":" + (i ? 0 : 1) + (kind === "Turn" ? ":90" : "")
+              : kind;
         renderFields();
         invalidate();
       };
@@ -285,8 +323,18 @@ export function featureEditor(getKernel, save) {
         for (const key of ["points", "rules", "lengths", "locks"])
           draft[key].splice(i, 1);
         draft.locks[0] = true;
-        if (["Equal", "Parallel", "Perpendicular"].includes(draft.rules[0]))
-          draft.rules[0] = "";
+        draft.rules = draft.rules.map((r) => {
+          const [kind, idx = "0", angle] = r.split(":");
+          if (!["Equal", "Parallel", "Perpendicular", "Turn"].includes(kind))
+            return r;
+          if (+idx === i) return "";
+          return (
+            kind +
+            ":" +
+            (+idx > i ? +idx - 1 : +idx) +
+            (kind === "Turn" ? ":" + angle : "")
+          );
+        });
         renderFields();
         invalidate();
       };
