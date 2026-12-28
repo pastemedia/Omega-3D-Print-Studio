@@ -16,7 +16,8 @@ def slice_job(job):
 const {sliceNative,sliceResin}=require('./engine.cjs')
 const fs=require('node:fs')
 const job=JSON.parse(fs.readFileSync(0,'utf8'))
-const task=job.format==='resin'?sliceResin(process.argv[1],job):sliceNative(process.argv[1],(fs.readFileSync('fixture.ini','utf8')+'\\nretract_length = 0.9,0.8\\n').replace('end_gcode = M104 S0',job.testShutdown?'end_gcode = M104 T0 S0\\\\nM104 T1 S0\\\\nM140 S0':'end_gcode = M104 T0 S200'),job)
+const mk=fs.readFileSync("fixture.ini","utf8").replace("360x0,360x360,0x360","250x0,250x210,0x210").replace("= 360","= 220").replace("XL2","MK4S").replace("0.4,0.4","0.4").replace("1.75,1.75","1.75").replace("1.24,1.24","1.24").replace("G28","G28\\\\nM572 S0.035")
+const task=job.flowTrial?.kind==="pressure"?sliceNative(process.argv[1],mk,job):job.format==='resin'?sliceResin(process.argv[1],job):sliceNative(process.argv[1],(fs.readFileSync('fixture.ini','utf8')+'\\nretract_length = 0.9,0.8\\n').replace('end_gcode = M104 S0',job.testShutdown?'end_gcode = M104 T0 S0\\\\nM104 T1 S0\\\\nM140 S0':'end_gcode = M104 T0 S200'),job)
 task.then(({report,layer})=>{
  const previews={}
  if(layer)for(const i of [1,report.path.layers,report.path.peakLayer,...report.path.flowLayers.flatMap((r,i)=>r.over?[i+1]:[])]){
@@ -46,6 +47,23 @@ with sync_playwright() as p:
         network:async request=>request.token ? {file:'test.gcode'} :
         {state:'Operational',percent:null,token:'local-test'}}""")
     page.goto(f'http://127.0.0.1:{server.server_port}')
+    page.click('#fresh')
+    page.select_option('#printer','Prusa MK4S')
+    page.get_by_text('Cylinder',exact=True).click()
+    page.click('#make')
+    page.check('#flowEnable')
+    page.select_option('#trialKind','pressure')
+    page.click('#native')
+    page.wait_for_selector('#saveJob:enabled',timeout=60000)
+    assert 'Restore 0.035 s · layer 101' in page.inner_text('#cost')
+    page.locator('#flowSetup').scroll_into_view_if_needed()
+    page.screenshot(path='dist/Pressure.png')
+    page.click('#pathOpen')
+    page.wait_for_selector('#pathStatus:has-text("M572 S0.035")')
+    page.click('#pathClose')
+    page.select_option('#pressureStep','0.002')
+    assert page.is_disabled('#saveJob')
+    page.click('#closeProd')
     page.click('#fresh')
     page.select_option('#printer','Prusa XL 2T')
     page.click('#cal')

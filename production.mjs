@@ -1,4 +1,9 @@
 import { temperatureProfile, temperatureTrace } from "./temperature.mjs";
+import {
+  pressureProfile,
+  pressureProgram,
+  pressureTrace,
+} from "./pressure.mjs";
 import { retractProfile, retractionTrace } from "./retraction.mjs";
 import { flowJob, trialProfile, confirmFlow } from "./flow-calibration.mjs";
 import { reviewPaths } from "./path-review.mjs";
@@ -35,20 +40,30 @@ export async function sliceNative(
         fill_density: 20,
         fill_pattern: "rectilinear",
         support_material: "0",
+        ...(flowTrial.kind === "pressure"
+          ? { layer_height: 0.2, perimeters: 2, fill_density: 0 }
+          : {}),
       };
     }
     const changed = (
-      flowTrial.kind === "temperature"
-        ? temperatureProfile
-        : flowTrial.kind === "retract"
-          ? retractProfile
-          : trialProfile
+      flowTrial.kind === "pressure"
+        ? pressureProfile
+        : flowTrial.kind === "temperature"
+          ? temperatureProfile
+          : flowTrial.kind === "retract"
+            ? retractProfile
+            : trialProfile
     )(ini, profileFor(project.bed, ini), flowTrial, tools);
     ini = changed.ini;
     trial = changed.report;
   }
   const plan = planPlate(project, slots, width, cubeReadings);
   ini = processProfile(ini, profileFor(project.bed, ini), settings);
+  if (trial?.kind === "pressure")
+    ini = ini.replace(
+      /^[ \t]*top_solid_layers[ \t]*=.*$/m,
+      "top_solid_layers = 0",
+    );
   const conf = profileFor(project.bed, ini);
   const factors =
     cubeReadings === undefined ? undefined : calibration(cubeReadings);
@@ -103,17 +118,24 @@ export async function sliceNative(
       throw Error(warnings.join("\n").slice(0, 600));
     const path = join(dir, "plate.gcode");
     if ((await stat(path)).size > 192e6) throw Error("Output exceeds 192 MB.");
-    const bytes = await readFile(path);
-    const text = bytes.toString();
+    let bytes = await readFile(path);
+    let text = bytes.toString();
+    if (trial?.kind === "pressure") {
+      text = pressureProgram(text, trial);
+      bytes = Buffer.from(text);
+    }
     const trace =
-      trial?.kind === "temperature"
-        ? temperatureTrace(trial, machines[project.bed].mmu)
-        : trial?.kind === "retract"
-          ? retractionTrace(trial)
-          : undefined;
+      trial?.kind === "pressure"
+        ? pressureTrace(trial)
+        : trial?.kind === "temperature"
+          ? temperatureTrace(trial, machines[project.bed].mmu)
+          : trial?.kind === "retract"
+            ? retractionTrace(trial)
+            : undefined;
     if (trial && !trace) confirmFlow(text, conf);
     const paths = reviewPaths(text, project.bed, tower, conf, trace);
-    if (trial?.kind === "temperature") trace.verify(paths.summary);
+    if (trial?.kind === "temperature" || trial?.kind === "pressure")
+      trace.verify(paths.summary);
     else if (trace) trial.retractions = trace.verify(text);
     const stats = parseStats(text, plan, rates);
     return {

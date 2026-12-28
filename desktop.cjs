@@ -112,11 +112,13 @@ module.exports = function install(win) {
           "Upload the current " +
           output.printer +
           (output.trial?.tile
-            ? output.trial.kind === "temperature"
-              ? " temperature tower"
-              : output.trial.kind === "retract"
-                ? " retraction towers"
-                : " flow test tile"
+            ? output.trial.kind === "pressure"
+              ? " pressure tower"
+              : output.trial.kind === "temperature"
+                ? " temperature tower"
+                : output.trial.kind === "retract"
+                  ? " retraction towers"
+                  : " flow test tile"
             : " slice") +
           " to " +
           origin +
@@ -151,23 +153,25 @@ module.exports = function install(win) {
         : "Save for independent review",
       defaultPath: held
         ? "review-only.gcode"
-        : output.trial?.kind === "temperature"
-          ? "temperature-tool-" +
-            output.trial.tool +
-            "-" +
-            output.trial.high +
-            "-" +
-            output.trial.low +
-            ".gcode"
-          : output.trial?.tile
-            ? (output.trial.kind === "retract"
-                ? "retraction-tool-"
-                : "flow-tool-") +
+        : output.trial?.kind === "pressure"
+          ? "MK4S-pressure-tower.gcode"
+          : output.trial?.kind === "temperature"
+            ? "temperature-tool-" +
               output.trial.tool +
               "-" +
-              output.trial.adjusted +
+              output.trial.high +
+              "-" +
+              output.trial.low +
               ".gcode"
-            : "plate." + ext,
+            : output.trial?.tile
+              ? (output.trial.kind === "retract"
+                  ? "retraction-tool-"
+                  : "flow-tool-") +
+                output.trial.tool +
+                "-" +
+                output.trial.adjusted +
+                ".gcode"
+              : "plate." + ext,
       filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
     });
     if (!filePath || !filePath.toLowerCase().endsWith("." + ext)) return false;

@@ -466,3 +466,77 @@ test("temperature trials reject invalid ranges and preserve custom layer instruc
   ])
     assert.throws(() => temperatureProfile("", conf, tempTrial));
 });
+
+import {
+  pressureProgram,
+  pressureTrace,
+  pressureJob,
+  pressureProfile,
+} from "./pressure.mjs";
+const pressureFixture =
+  start.split(";LAYER_CHANGE")[0] +
+  "M572 S0.035\n" +
+  Array.from(
+    { length: 110 },
+    (_, i) =>
+      ";LAYER_CHANGE\nG1 X" +
+      (10 + (i % 2)) +
+      " Y12 Z" +
+      (i + 1) / 5 +
+      " F600\nG1 X20 E1\n",
+  ).join("") +
+  "M104 S0\nM140 S0\n";
+function checkPressure(edit = (x) => x) {
+  const trial = { step: 0.005 };
+  const code = edit(pressureProgram(pressureFixture, trial));
+  const trace = pressureTrace(trial);
+  trace.verify(reviewPaths(code, "Prusa MK4S", null, {}, trace).summary);
+  return trial;
+}
+test("pressure sweep verifies settings during extrusion and the return to baseline", () => {
+  const trial = checkPressure();
+  assert.deepEqual(
+    trial.bands.map((b) => b.value),
+    [0.03, 0.035, 0.04],
+  );
+  assert.ok(trial.restoreLine > trial.bands[2].line);
+  assert.throws(
+    () => checkPressure((s) => s.replace("M572 S0.04 ", "M572 S0.09 ")),
+    /mismatch/,
+  );
+  assert.throws(
+    () =>
+      checkPressure(
+        (s) =>
+          s.slice(0, s.lastIndexOf("M572")) +
+          s.slice(s.indexOf("\n", s.lastIndexOf("M572"))),
+      ),
+    /mismatch at layer 101/,
+  );
+});
+test("pressure program rejects missing, conflicting, persistent and out-of-range settings", () => {
+  for (const cmd of [
+    "",
+    "M572 S0.099",
+    "M572 S0.001",
+    "M572 S0.03 D1",
+    "M572 S0.03\nM900 K0.01",
+    "M572 S0.03\nM500",
+  ])
+    assert.throws(() =>
+      pressureProgram(pressureFixture.replace("M572 S0.035", cmd), {
+        step: 0.005,
+      }),
+    );
+  assert.throws(() =>
+    pressureProgram(pressureFixture + "M572 S0.06", { step: 0.005 }),
+  );
+});
+test("pressure tests require MK4S and a supported profile and step", () => {
+  const t = { step: 0.002, tool: 1, tile: true };
+  assert.throws(() => pressureJob({ bed: "Prusa XL 2T" }, t));
+  assert.throws(() => pressureJob({ bed: "Prusa MK4S" }, { ...t, step: 0.1 }));
+  assert.throws(() =>
+    pressureProfile("", { printer_model: "MK4S", raft_layers: "1" }, t),
+  );
+});

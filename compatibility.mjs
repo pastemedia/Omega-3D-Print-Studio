@@ -54,6 +54,27 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
       });
       assert.ok(report.grams[0] > 0 && bytes.toString().includes("G1 X"));
       result += " · native T0 · " + report.grams[0] + " g";
+      if (bed === "Prusa MK4S") {
+        const out = await sliceNative(
+          engine,
+          ini.replace("G28", "G28\\nM572 S0.035"),
+          {
+            project,
+            rates: [1200],
+            flowTrial: { tile: true, tool: 1, kind: "pressure", step: 0.005 },
+          },
+        );
+        const trial = out.report.flowTrial;
+        assert.equal(out.report.layers, 110);
+        const rows = out.bytes.toString().split("\n");
+        assert.deepEqual(
+          [...trial.bands.map((b) => b.line), trial.restoreLine].map(
+            (n) => rows[n - 1].split(" ;")[0],
+          ),
+          ["M572 S0.03", "M572 S0.035", "M572 S0.04", "M572 S0.035"],
+        );
+        result += " · pressure restore";
+      }
       if (spec.tools > 1) {
         const parts = Array.from({ length: spec.tools }, (_, i) => ({
           ...o,

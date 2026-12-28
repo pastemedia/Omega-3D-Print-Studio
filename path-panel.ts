@@ -260,7 +260,13 @@ export function showReview(bridge, report, bed, download) {
       " segments · Peak shown " +
       Math.round(peak / 60) +
       " mm/s";
-    if (report.flowTrial?.kind === "temperature") {
+    if (report.flowTrial?.kind === "pressure") {
+      const trial = report.flowTrial;
+      const band = trial.bands.find(
+        (b) => frame.number >= b.first && frame.number <= b.last,
+      );
+      status.textContent += " · M572 S" + (band?.value ?? trial.base);
+    } else if (report.flowTrial?.kind === "temperature") {
       const band = report.flowTrial.bands.find(
         (b) => frame.number >= b.first && frame.number <= b.last,
       );

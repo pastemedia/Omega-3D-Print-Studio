@@ -1341,9 +1341,13 @@ $("make").onclick = () => {
     "trialKind",
     "tempLow",
     "tempHigh",
+    "pressureStep",
   ].map($);
   const [flowEnable, flowTool, flowDelta, flowTile, trialKind] = trialControls;
   trialKind.value = "flow";
+  $("pressureOption").hidden = $("pressureOption").disabled =
+    project.bed !== "Prusa MK4S";
+  $("pressureStep").value = "0.005";
   $("tempLow").value = $("tempHigh").value = "";
   $("flowSetup").hidden = !machine;
   flowEnable.checked = false;
@@ -1381,15 +1385,21 @@ $("make").onclick = () => {
     try {
       const tuning = machine && flowEnable.checked;
       const temperature = tuning && trialKind.value === "temperature";
-      const tile = tuning && (temperature || flowTile.checked);
+      const pressure = tuning && trialKind.value === "pressure";
+      const towerMode = pressure || temperature;
+      $("pressureRange").hidden = !pressure;
+      processFields.find(
+        (el) => el.name === "perimeters",
+      ).parentElement.hidden = !!pressure;
+      const tile = tuning && (towerMode || flowTile.checked);
       $("tempRange").hidden = !temperature;
       $("tempPlan").replaceChildren();
-      $("flowHistory").hidden = !!temperature;
-      flowDelta.parentElement.hidden = !!temperature;
-      flowTile.parentElement.hidden = !!temperature;
+      $("flowHistory").hidden = !!towerMode;
+      flowDelta.parentElement.hidden = !!towerMode;
+      flowTile.parentElement.hidden = !!towerMode;
       processFields.find(
         (el) => el.name === "layer_height",
-      ).parentElement.hidden = !!temperature;
+      ).parentElement.hidden = !!towerMode;
       const retract = trialKind.value === "retract";
       flowDelta.step = retract ? "0.05" : "0.5";
       flowDelta.min = retract ? "-0.3" : "-5";
@@ -1401,15 +1411,17 @@ $("make").onclick = () => {
       const flowTrial = tuning
         ? {
             tool: +flowTool.value,
-            ...(temperature
-              ? {
-                  kind: "temperature",
-                  low: $("tempLow").valueAsNumber,
-                  high: $("tempHigh").valueAsNumber,
-                }
-              : retract
-                ? { kind: "retract", delta: flowDelta.valueAsNumber }
-                : { percent: flowDelta.valueAsNumber }),
+            ...(pressure
+              ? { kind: "pressure", step: +$("pressureStep").value }
+              : temperature
+                ? {
+                    kind: "temperature",
+                    low: $("tempLow").valueAsNumber,
+                    high: $("tempHigh").valueAsNumber,
+                  }
+                : retract
+                  ? { kind: "retract", delta: flowDelta.valueAsNumber }
+                  : { percent: flowDelta.valueAsNumber }),
             tile,
             ...(chosenBase === undefined ? {} : { expectedBase: chosenBase }),
           }
@@ -1441,13 +1453,18 @@ $("make").onclick = () => {
       if (temperature)
         $("flowAdvice").textContent =
           "Tower only · 0.2 mm layers. Enter targets approved for both filament and printer. The 2 mm base uses profile settings. Changes do not wait for cooling.";
-      $("native").textContent = temperature
-        ? "Slice temperature tower"
-        : tile
-          ? retract
-            ? "Slice retraction posts"
-            : "Slice test tile"
-          : "Slice with PrusaSlicer";
+      if (pressure)
+        $("flowAdvice").textContent =
+          "MK4S with M572 firmware only. Compare corners across three 6 mm bands below, at and above the startup value. Layer 101 restores it. If interrupted, reset manually before printing again.";
+      $("native").textContent = pressure
+        ? "Slice pressure tower"
+        : temperature
+          ? "Slice temperature tower"
+          : tile
+            ? retract
+              ? "Slice retraction posts"
+              : "Slice test tile"
+            : "Slice with PrusaSlicer";
       $("jobCalibration").hidden = !machine || tile;
       const enabled = machine && !tile && scaleJob.checked;
       $("jobMeasurements").hidden = !enabled;
@@ -1496,7 +1513,7 @@ $("make").onclick = () => {
       }
       const target = flowJob(project, slots, flowTrial, count);
       const estimate = tile
-        ? ((temperature || retract
+        ? ((towerMode || retract
             ? target.project.parts.reduce(
                 (sum, p) => sum + measures(mesh(p).geometry).volume / 1000,
                 0,
@@ -1532,11 +1549,13 @@ $("make").onclick = () => {
           tower.width +
           " mm wide. Confirm depth and clearance in slicer."
         : tile
-          ? (temperature
-              ? "Temperature tower · Tool "
-              : retract
-                ? "Retraction posts · Tool "
-                : "Test tile only · Tool ") +
+          ? (pressure
+              ? "Pressure tower · Tool "
+              : temperature
+                ? "Temperature tower · Tool "
+                : retract
+                  ? "Retraction posts · Tool "
+                  : "Test tile only · Tool ") +
             flowTrial.tool +
             " · Design excluded"
           : "Single tool · no tower";
@@ -1609,45 +1628,64 @@ $("make").onclick = () => {
           if (r.flowTrial) {
             const f = r.flowTrial;
             const note =
-              f.kind === "temperature"
-                ? "Temperature tower · Tool " +
-                  f.tool +
-                  "\n" +
+              f.kind === "pressure"
+                ? "Pressure advance · MK4S" +
                   f.bands
                     .map(
-                      (b, i) =>
-                        ["Bottom", "Middle", "Top"][i] +
-                        " · " +
-                        b.target +
-                        " °C · layers " +
+                      (b) =>
+                        "\n" +
+                        b.value +
+                        " s · layers " +
                         b.first +
                         "–" +
                         b.last +
                         " · line " +
                         b.line,
                     )
-                    .join("\n")
-                : f.kind === "retract"
-                  ? (f.tile ? "Posts" : "Plate") +
-                    " · Tool " +
+                    .join("") +
+                  "\nRestore " +
+                  f.base +
+                  " s · layer 101 · line " +
+                  f.restoreLine
+                : f.kind === "temperature"
+                  ? "Temperature tower · Tool " +
                     f.tool +
-                    " · " +
-                    f.source +
-                    " " +
-                    f.base +
-                    " → " +
-                    f.adjusted +
-                    " mm"
-                  : (f.tile ? "Tile" : "Plate") +
-                    " · Tool " +
-                    f.tool +
-                    " · " +
-                    (f.percent > 0 ? "+" : "") +
-                    f.percent +
-                    "% · " +
-                    f.base +
-                    " → " +
-                    f.adjusted;
+                    "\n" +
+                    f.bands
+                      .map(
+                        (b, i) =>
+                          ["Bottom", "Middle", "Top"][i] +
+                          " · " +
+                          b.target +
+                          " °C · layers " +
+                          b.first +
+                          "–" +
+                          b.last +
+                          " · line " +
+                          b.line,
+                      )
+                      .join("\n")
+                  : f.kind === "retract"
+                    ? (f.tile ? "Posts" : "Plate") +
+                      " · Tool " +
+                      f.tool +
+                      " · " +
+                      f.source +
+                      " " +
+                      f.base +
+                      " → " +
+                      f.adjusted +
+                      " mm"
+                    : (f.tile ? "Tile" : "Plate") +
+                      " · Tool " +
+                      f.tool +
+                      " · " +
+                      (f.percent > 0 ? "+" : "") +
+                      f.percent +
+                      "% · " +
+                      f.base +
+                      " → " +
+                      f.adjusted;
             $("cost").textContent += "\n" + note;
             if (f.retractions)
               $("cost").textContent +=
@@ -1656,7 +1694,7 @@ $("make").onclick = () => {
                 " matched · " +
                 f.retractions.other +
                 " other distances";
-            if (f.tile && f.kind !== "temperature") {
+            if (f.tile && f.kind !== "pressure" && f.kind !== "temperature") {
               const row = document.createElement("div");
               row.textContent = note + " · " + r.grams[f.tool - 1] + " g";
               const use = document.createElement("button");

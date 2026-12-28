@@ -46,6 +46,7 @@ function replay(text, s, events) {
       continue;
     }
     const op = cmd[1] + Number(cmd[2]);
+    events.trace?.command?.(code, s);
     const fail = (message) => {
       throw Error("G-code line " + s.line + " · " + message);
     };

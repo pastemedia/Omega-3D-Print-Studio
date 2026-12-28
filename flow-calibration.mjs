@@ -1,7 +1,9 @@
+import { pressureJob } from "./pressure.mjs";
 import { temperatureJob } from "./temperature.mjs";
 import { part } from "./model.mjs";
 
 export function flowJob(project, slots, trial, tools) {
+  if (trial?.kind === "pressure") return pressureJob(project, trial);
   if (trial?.kind === "temperature")
     return temperatureJob(project, trial, tools);
   if (!trial) return { project, slots };

@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.31.0
+# Omega 3D Print Studio Pro 1.32.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.31.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.32.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 ## Preview a fillet in 1.24
 
@@ -470,3 +470,21 @@ After running setup.py, use Python 3.11 or later to run `python verify_setup.py`
 
 
 The STEP worker uses [occt-import-js 0.0.23](https://github.com/kovacsv/occt-import-js) and Open CASCADE. See the bundled licence files and npm lockfile. Rebuild the worker with npm run build after replacing the package. The STEP workflow test uses the package’s cube fixture.
+
+## Pressure advance trial in 1.32
+
+Select **Prusa MK4S**, then **Production & cost → Calibration tests → Pressure advance · M572**. Use a single-tool profile with an explicit startup M572 S value and confirm that your printer firmware supports that command. Choose a step of 0.002, 0.005 or 0.01 seconds. All three values must fit within 0–0.1 seconds. This software limit does not establish suitability for your hardware.
+
+**Slice pressure tower** temporarily replaces the design with a 36 × 36 × 22 mm open square tower. Compare the corners under the same light. Look for a clean turn without a bulge or a gap. The example uses a synthetic profile for testing only.
+
+| Height above bed | Layers | Setting with a 0.035 s baseline and 0.005 s step |
+| --- | --- | --- |
+| 0–2 mm | 1–10 | Profile baseline |
+| 2–8 mm | 11–40 | 0.030 s |
+| 8–14 mm | 41–70 | 0.035 s |
+| 14–20 mm | 71–100 | 0.040 s |
+| 20–22 mm | 101–110 | Return to 0.035 s |
+
+![MK4S pressure advance controls and verified G-code lines](docs/pressure.png)
+
+Check the job report and native toolpaths before use. Omega checks the commands in the file. It cannot confirm that firmware applied them. The profile may disable pressure advance at shutdown. **An interrupted print can skip the reset.** Restore the original setting using your printer’s documented procedure before the next job. The trial leaves your saved profile unchanged.

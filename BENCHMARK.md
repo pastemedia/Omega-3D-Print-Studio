@@ -326,3 +326,11 @@ Windows PrusaSlicer under Wine emitted 160 layers using the synthetic XL fixture
 Subjective temperature calibration **3.0 → 7.5/10**. Overall engineering readiness **8.7 → 8.7/10**. The trial compares three targets at a fixed height and layer count. It cannot measure actual temperature, certify material limits or evaluate printed bridges automatically. The nonblocking commands allow thermal lag. No hardware or competitor print trial was conducted.
 
 A separate Tool 1 run preserved an existing layer comment. A second run added a conflicting 212 °C command at layer 63 during the 205 °C section. The reviewer rejected the job at layer 63. The ordinary tower run returned PrusaSlicer's print stability warning. The synthetic fixture is for software testing only.
+
+## 1.32 pressure advance review
+
+[OrcaSlicer calibration](https://github.com/SoftFever/OrcaSlicer/wiki/Calibration) offers tower, line and pattern methods. Omega covers one corner tower on the MK4S with three settings. The operator can trace each band to the exported command and see where the startup value returns. Manual inspection is required.
+
+The synthetic MK4S fixture under Wine produced 110 layers. The 0.035 s baseline and 0.005 s step yielded 0.030, 0.035 and 0.040 s, then 0.035 s at layer 101. Negative tests cover missing startup values, conflicting instructions, persistence commands, unsupported profiles and altered deposition settings. These checks measure file contents. They do not establish firmware behaviour or corner quality.
+
+Subjective pressure calibration **2.5 → 7.0/10** for the addition of a verified single-model trial. Overall readiness **8.7 → 8.7/10**. A broader calibration score needs more firmware families, repeated physical prints and measured comparisons against the same material and machine.
