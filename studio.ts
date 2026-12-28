@@ -1,3 +1,4 @@
+import { showReview } from "./path-panel";
 import { showIslands } from "./island-panel";
 import { inspectionPanel } from "./inspection";
 import { footprint } from "./brush";
@@ -1345,6 +1346,8 @@ $("make").onclick = () => {
     ctx.resetTransform();
     ctx.clearRect(0, 0, map.width, map.height);
     $("transfer").hidden = true;
+    $("pathOpen").hidden = true;
+    $("pathOpen").onclick = null;
     $("saveJob").disabled = $("native").disabled = true;
     $("jobStatus").textContent =
       $("cost").textContent =
@@ -1395,6 +1398,8 @@ $("make").onclick = () => {
       $("native").disabled = false;
       $("native").onclick = async () => {
         $("transfer").hidden = true;
+        $("pathOpen").hidden = true;
+        $("pathOpen").onclick = null;
         running = true;
         for (const el of [
           ...controls,
@@ -1451,6 +1456,11 @@ $("make").onclick = () => {
             "Slice complete. Check tool motion, purge and temperatures.";
           $("saveJob").disabled = false;
           $("transfer").hidden = !bridge.network;
+          if (bridge.layer && r.path) {
+            $("pathOpen").hidden = false;
+            $("pathOpen").onclick = () =>
+              showReview(bridge, r, beds[project.bed]);
+          }
         } catch (e) {
           $("jobStatus").textContent = e.message;
         } finally {

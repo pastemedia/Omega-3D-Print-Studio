@@ -9,16 +9,28 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
+layers={}
 def slice_job(job):
     code = """
 const {sliceNative,sliceResin}=require('./engine.cjs')
 const fs=require('node:fs')
 const job=JSON.parse(fs.readFileSync(0,'utf8'))
 const task=job.format==='resin'?sliceResin(process.argv[1],job):sliceNative(process.argv[1],fs.readFileSync('fixture.ini','utf8'),job)
-task.then(({report})=>console.log(JSON.stringify({report})))
+task.then(({report,layer})=>{
+ const previews={}
+ if(layer)for(const i of [1,report.path.layers]){
+ const r=layer(i)
+ previews[i]={...r,segments:[...r.segments]}
+ }
+ console.log(JSON.stringify({report,previews}))
+})
 """
-    return json.loads(subprocess.check_output(
+    result=json.loads(subprocess.check_output(
         ['node','-e',code,sys.argv[1]],input=json.dumps(job),text=True))
+
+    layers.clear()
+    layers.update(result.pop('previews'))
+    return result
 
 with sync_playwright() as p:
     server=ThreadingHTTPServer(('127.0.0.1',0),SimpleHTTPRequestHandler)
@@ -27,7 +39,8 @@ with sync_playwright() as p:
     page=browser.new_page(viewport={'width':1440,'height':900})
     page.on('pageerror',lambda e:print(e))
     page.expose_function('sliceJob',slice_job)
-    page.add_init_script("""window.production={slice:job=>window.sliceJob(job),
+    page.expose_function('layerJob',lambda n:layers[str(n)])
+    page.add_init_script("""window.production={layer:n=>window.layerJob(n),slice:job=>window.sliceJob(job),
         network:async request=>request.token ? {file:'test.gcode'} :
         {state:'Operational',percent:null,token:'local-test'}}""")
     page.goto(f'http://127.0.0.1:{server.server_port}')
@@ -62,6 +75,19 @@ with sync_playwright() as p:
     assert 'Tower included' in page.inner_text('#cost')
     Path('dist').mkdir(exist_ok=True)
     page.screenshot(path='dist/Production.png')
+    page.click('#pathOpen')
+    page.wait_for_selector('#pathStatus:has-text("Layer 1 /")')
+    assert "nozzle 200" in page.inner_text('#pathHeat')
+    page.check('#pathTravel')
+    assert "T1" in page.inner_text("#toolKey")
+    page.screenshot(path="dist/FirstLayer.png")
+    page.locator('#pathLayer').press('End')
+    last=page.locator('#pathLayer').get_attribute('max')
+    page.wait_for_selector(f'#pathStatus:has-text("Layer {last} /")')
+    page.screenshot(path="dist/Toolpaths.png")
+    page.locator('#pathProgress').press('Home')
+    assert '0 /' in page.inner_text('#pathStatus')
+    page.click('#pathClose')
     page.click('#transfer')
     page.fill('#netHost','http://192.168.1.12:5000')
     page.check('#netHttp')
@@ -84,6 +110,7 @@ with sync_playwright() as p:
     page.wait_for_function("document.getElementById('netKey').value === ''")
     page.locator('#prices input').first.fill('1900')
     assert page.is_hidden('#transfer')
+    assert page.is_hidden("#pathOpen")
     assert page.is_disabled('#saveJob')
     page.click('#closeProd')
     page.click('#fresh')

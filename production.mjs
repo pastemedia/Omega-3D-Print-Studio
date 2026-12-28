@@ -1,3 +1,4 @@
+import { reviewPaths } from "./path-review.mjs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdtemp, readFile, writeFile, rm, stat } from "node:fs/promises";
@@ -62,11 +63,14 @@ export async function sliceNative(
     const bytes = await readFile(path);
     const text = bytes.toString();
     checkTower(text, tower);
+    const paths = reviewPaths(text, project.bed);
     const stats = parseStats(text, plan, rates);
     return {
       bytes,
+      layer: paths.layer,
       report: {
         ...stats,
+        path: paths.summary,
         tower,
         printer: conf.printer_model,
         layer: conf.layer_height,
@@ -78,7 +82,7 @@ export async function sliceNative(
         ]
           .filter(Boolean)
           .join(" · "),
-        warnings: warnings.slice(0, 10),
+        warnings: [...paths.warnings, ...warnings.slice(0, 10)],
       },
     };
   } finally {

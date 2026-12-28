@@ -583,6 +583,44 @@
         ><button id="slaSave" disabled>Save archive</button>
       </section>
     </dialog>
+    <dialog id="paths">
+      <section>
+        <h2>Native G-code review</h2>
+        <span></span><button id="pathClose">Done</button>
+      </section>
+      <div class="layout">
+        <div>
+          <canvas width="900" height="740" id="pathCanvas"></canvas>
+          <p id="pathStatus" role="status"></p>
+        </div>
+        <div>
+          <h3>Layer playback</h3>
+          <label
+            >Layer number<input id="pathLayer" type="range" step="1"
+          /></label>
+          <label
+            >Moves shown<input
+              id="pathProgress"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+          /></label>
+          <label><input id="pathFit" type="checkbox" /> Fit extrusion</label>
+          <label><input id="pathTravel" type="checkbox" /> Show travel</label>
+          <p id="toolKey"></p>
+          <h3>Whole job</h3>
+          <p id="pathTotals"></p>
+          <p id="pathHeat"></p>
+          <p id="pathWarnings"></p>
+        </div>
+      </div>
+      <p>
+        Annotated print layers only. Linear XY moves exclude custom sections and
+        arcs. Verify firmware macros, priming, parking, temperatures and
+        shutdown independently.
+      </p>
+    </dialog>
     <dialog id="network">
       <section>
         <h2>Printer server</h2>
@@ -706,6 +744,7 @@
           <h3>Job report</h3>
           <p id="cost"></p>
           <p id="jobStatus" role="status"></p>
+          <button id="pathOpen" hidden>Review native toolpaths</button>
           <button id="native" class="primary">Slice with PrusaSlicer</button
           ><button id="saveJob" disabled>Save G-code for review</button>
           <button id="transfer" hidden>Upload to printer server…</button>
@@ -810,7 +849,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.12.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.13.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

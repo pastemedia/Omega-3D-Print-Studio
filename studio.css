@@ -974,3 +974,42 @@ button {
   display: block;
   margin-bottom: 6px;
 }
+#paths .layout {
+  grid-template-columns: minmax(0, 1fr) 232px;
+}
+#paths section {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+#paths section span {
+  flex: 1;
+}
+#pathCanvas {
+  position: static;
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+}
+#paths label {
+  display: block;
+  margin-bottom: 12px;
+}
+#paths input {
+  accent-color: #58d7c4;
+}
+#paths input[type="checkbox"] {
+  width: auto;
+}
+#paths p {
+  line-height: 1.5;
+}
+#pathStatus {
+  color: #85eed6;
+}
+#pathWarnings {
+  white-space: pre-line;
+  color: #ffbf77;
+  overflow-wrap: anywhere;
+}

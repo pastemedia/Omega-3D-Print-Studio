@@ -50,6 +50,7 @@ try {
     allowHttp: true,
     key: "test-only",
   };
+  let badProfile = false;
   const mocks = {
     electron: {
       app: { isPackaged: false },
@@ -66,6 +67,11 @@ try {
     "./engine.cjs": {
       ...engine,
       sliceNative: async (...args) => {
+        if (badProfile)
+          args[1] = args[1].replace(
+            "end_gcode = M104 S0",
+            "end_gcode = M104 S321",
+          );
         const result = await engine.sliceNative(...args);
         source = result.bytes;
         return result;
@@ -85,8 +91,13 @@ try {
     width: 45,
     rates: [1200, 1200],
   };
+  assert.ok((await handlers["job:layer"](event, 1)).error);
   const result = await handlers["job:slice"](event, job);
   assert.ok(!result.error, result.error);
+  const first = await handlers["job:layer"](event, 1);
+  assert.ok(first.segments.length > 0);
+  assert.ok((await handlers["job:layer"]({ sender: {} }, 1)).error);
+  assert.ok((await handlers["job:layer"](event, 0)).error);
   const status = await handlers["job:network"](event, { target });
   assert.ok(status.token, status.error);
   const receipt = await handlers["job:network"](event, {
@@ -102,6 +113,12 @@ try {
   assert.equal(received.print, "false");
   assert.equal(received.select, "false");
   assert.deepEqual(received.bytes, Buffer.from(source));
+  badProfile = true;
+  const failed = await handlers["job:slice"](event, job);
+  assert.match(failed.error, /Nozzle target outside/);
+  assert.ok((await handlers["job:layer"](event, 1)).error);
+  assert.equal(await handlers["job:save"](event), false);
+  assert.ok((await handlers["job:network"](event, { target })).error);
   console.log(
     "Loopback G-code verified",
     source.length,

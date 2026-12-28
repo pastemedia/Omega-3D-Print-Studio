@@ -161,7 +161,10 @@ test("desktop ties each transfer to a recent check, consent, destination and nat
       ipcMain: { handle: (k, v) => (handlers[k] = v) },
       dialog: {
         showOpenDialog: async () => ({ filePaths: ["fixture.ini"] }),
-        showMessageBox: async () => ({ response }),
+        showMessageBox: async (_, options) => {
+          assert.match(options.detail, /verify shutdown/);
+          return { response };
+        },
       },
     },
     "node:fs/promises": {
@@ -177,7 +180,10 @@ test("desktop ties each transfer to a recent check, consent, destination and nat
         assert.equal(out.bytes, file.bytes);
         return { file: "test.gcode" };
       },
-      sliceNative: async () => file,
+      sliceNative: async () => ({
+        ...file,
+        report: { warnings: ["verify shutdown"] },
+      }),
       sliceResin: async () => ({ bytes: "resin", report: { ext: "sl1" } }),
     },
   };

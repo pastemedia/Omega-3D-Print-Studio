@@ -47,17 +47,32 @@ module.exports = function install(win) {
       );
       if ((await fs.stat(config)).size > 2000000)
         throw Error("Configuration too large.");
-      const { bytes, report } = await sliceNative(
+      const { bytes, report, layer } = await sliceNative(
         executable,
         await fs.readFile(config, "utf8"),
         job,
       );
-      output = { bytes, ext: "gcode", printer: job.project.bed };
+      output = {
+        bytes,
+        layer,
+        warnings: report.warnings,
+        ext: "gcode",
+        printer: job.project.bed,
+      };
       return { report };
     } catch (err) {
       return { error: String(err.stderr || err.message).slice(0, 650) };
     } finally {
       (checked, (busy = false));
+    }
+  });
+  ipcMain.handle("job:layer", (e, number) => {
+    if (e.sender !== win.webContents || busy || output?.ext !== "gcode")
+      return { error: "Slice a native FDM job first." };
+    try {
+      return output.layer(number);
+    } catch (error) {
+      return { error: error.message };
     }
   });
   ipcMain.handle("job:network", async (e, { target, token }) => {
@@ -95,7 +110,10 @@ module.exports = function install(win) {
           target.service +
           " · " +
           output.bytes.length +
-          " bytes. Confirm the server and printer match. This saves a file without requesting a print.",
+          " bytes. Confirm the server and printer match. This saves a file without requesting a print." +
+          (output.warnings.length
+            ? "\n\n" + output.warnings.join("\n").slice(0, 650)
+            : ""),
         buttons: ["Cancel", "Upload file"],
         defaultId: 0,
         cancelId: 0,
