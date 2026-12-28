@@ -1,10 +1,32 @@
-# Omega 3D Print Studio Pro 0.6.0-dev.1
+# Omega 3D Print Studio Pro 0.7.0
 
-Standalone offline preview for Windows x64 with WebGL 2. The unsigned Omega3D-0.6.0-dev.1-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone offline preview for Windows x64 with WebGL 2. The unsigned Omega3D-0.7.0-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 Start with the twisted vase or choose New for a blank plate. Pick a printer to set nominal build dimensions. X and Y use the bed centre, Base Z uses the plate surface. Dimensions apply before rotation. Click a part or its list entry to edit it. Save a separate .omega3d project to keep parameters. The last draft is stored automatically. Ctrl+S/O, Ctrl+Z/Y, Ctrl+D and Delete are supported.
 
 Export STL writes all parts as separate triangular shells in millimetres, without colours or Boolean merging. Bounds checks use rotated geometry. Overlap warnings use bounding boxes and can be conservative. The editor does not check wall thickness, structural strength, clearances, or slicer compatibility. Inspect the file and configure your actual machine in a dedicated slicer. Use a validated slicer and printer profile for machine-ready output.
+
+## CAD workspace
+
+Run `node example.mjs` after installing dependencies and open `dist/CAD-workshop.omega3d` to explore four editable shapes. The sketch and sweep are grouped so you can test assembly movement.
+
+The Model toolbar opens the feature editors. Use **Preview solid** after changing parameters. Drag the preview to orbit and use **Create solid** to place it on the plate. Select the body and use **Edit** to change the feature later. The displayed dimensions are the bounds of its tessellation. Wireframe, grid visibility and the orientation indicator help with inspection.
+
+| Tool | How to use it |
+|---|---|
+| Sketch | Drag vertices or enter XY values for a closed 3–20 point polygon. A anchors the solve. Each row controls the edge to the next vertex, with the last returning to A. H and V enforce horizontal or vertical orientation. Equal matches the length of AB. Zero length leaves that dimension free. Apply constraints updates solved coordinates. Set the height and optional corner fillet before extrusion. |
+| Fillet | Select a Box to modify it or use the tool with a different selection for a new rounded box. Choose the vertical, top, bottom or complete edge set. Vertical edges accept two radii along each edge's parameter direction. Use one radius for other sets. The editor limits each radius to less than half the smallest dimension. |
+| Loft | Blend three rounded rectangular sections. Waist scales the middle profile by percentage. Control top width, depth, offset, height and rotation. Ruled mode connects adjacent sections with straight segments. |
+| Sweep | Move a circular or square profile along a cubic Bézier rail in the XZ plane. Reach sets the vertical tangent lengths. Tight bends can fold a section over itself. Inspect the result before printing. |
+| Assemble | Choose the moving component, select a reference and keep positions, align centre axes, stack above or place to the right. Stack and side accept a clearance in millimetres. Membership is shown by A and a number in the object list. |
+
+The sketch solver rejects unresolved or crossing profiles. It supports one polygon per feature. Use Boolean subtraction for cut-outs. Fillet operates on native box edges and sketch corners, without arbitrary imported mesh edge selection. A loft or sweep uses the editor's generated sections and rail.
+
+**Export STEP** in the editor writes one feature in its own CAD coordinates before plate placement. Save the .omega3d project to retain editable feature definitions, cached meshes and assembly groups. Earlier versions do not interpret the new features. Sculpting, hollowing and Boolean operations replace the edited bodies with independent mesh solids. Keep a project copy for later design revisions.
+
+Assemblies are rigid groups. Changing X, Y, base Z or Z rotation moves all members about the selected component. Placement is computed at join time. Resizing does not automatically reapply clearance. Dissolve the assembly to move individual members independently. A duplicate is an independent component. Stacked groups can contain floating or overlapping bodies. Separate and lay them out on the bed for printing.
+
+The CAD worker uses [Replicad](https://github.com/sgenoud/replicad) and its [Open Cascade build](https://www.npmjs.com/package/replicad-opencascadejs). Versions are locked in package-lock.json. See license.replicad.txt and license.replicad-oc.txt. Run npm run build to regenerate the worker after replacing either dependency.
 
 ## Production & cost
 
@@ -89,7 +111,7 @@ Resin ZIP files contain 0.1 mm inspection PNGs, manifest.json and exposure.csv. 
 
 ## Development
 
-Use Node 24 and npm ci in this directory. Run npm start for Electron, npm test for geometry tests and npm run dist on Windows for an NSIS build. For browser smoke tests run npm run build followed by python smoke.py and python workflow.py on Linux with Pillow, Playwright and /usr/bin/chromium.
+Use Node 24 and npm ci in this directory. Run npm start for Electron, npm test for geometry tests and npm run dist on Windows for an NSIS build. For browser smoke tests run npm run build followed by python smoke.py, python workflow.py and python design_test.py on Linux with Pillow, Playwright and /usr/bin/chromium.
 
 For cross-packaging without Wine use npx electron-builder --win --dir --x64 then python setup.py with NSIS 3 installed. Set MAKENSIS to its executable path if outside PATH. This installer runs per user with a fixed destination. Check installation, project round trips, STL export and uninstallation on a disposable Windows machine before distribution.
 

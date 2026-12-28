@@ -1,0 +1,66 @@
+import { drawRoundedRectangle, drawCircle, Sketcher, makeBox } from "replicad";
+import { solve, validateFeature } from "./design.mjs";
+export function buildShape(f) {
+  validateFeature(f);
+  if (f.type === "Sketch") {
+    const [first, ...rest] = solve(f),
+      s = new Sketcher("XY").movePointerTo(first);
+    for (const point of rest) s.lineTo(point);
+    const body = s.close().extrude(f.height);
+    return f.round ? body.fillet(f.round, (q) => q.inDirection("Z")) : body;
+  }
+  if (f.type === "Fillet") {
+    const box = makeBox([0, 0, 0], [f.width, f.depth, f.height]);
+    if (f.group === "All") return box.fillet(f.radius);
+    if (f.group === "Vertical")
+      return box.fillet(
+        f.radius === f.end ? f.radius : [f.radius, f.end],
+        (q) => q.inDirection("Z"),
+      );
+    return box.fillet(f.radius, (q) =>
+      q.inPlane("XY", f.group === "Top" ? f.height : 0),
+    );
+  }
+  if (f.type === "Sweep") {
+    const rail = new Sketcher("XZ")
+      .movePointerTo([0, 0])
+      .cubicBezierCurveTo(
+        [f.span, f.height],
+        [0, f.reach],
+        [f.span, f.height - f.reach],
+      )
+      .done();
+    return rail.sweepSketch((plane) =>
+      (f.section === "Circle"
+        ? drawCircle(f.diameter / 2)
+        : drawRoundedRectangle(f.diameter, f.diameter)
+      ).sketchOnPlane(plane),
+    );
+  }
+  function section(t, scale) {
+    const w = (f.width * (1 - t) + f.topWidth * t) * scale,
+      d = (f.depth * (1 - t) + f.topDepth * t) * scale;
+    return drawRoundedRectangle(w, d, f.corner * scale)
+      .rotate(t * f.twist)
+      .sketchOnPlane("XY", [t * f.shift, 0, t * f.height]);
+  }
+  return section(0, 1).loftWith([section(0.5, f.waist / 100), section(1, 1)], {
+    ruled: f.ruled,
+  });
+}
+export function tessellate(f) {
+  const shape = buildShape(f);
+  try {
+    const { vertices, triangles } = shape.mesh({
+      tolerance: 0.04,
+      angularTolerance: 0.24,
+    });
+    if (!triangles.length || triangles.length > 300000)
+      throw Error("Surface is too complex. Reduce twist or curvature.");
+    return Float32Array.from(
+      triangles.flatMap((i) => vertices.slice(i * 3, i * 3 + 3)),
+    );
+  } finally {
+    shape.delete();
+  }
+}

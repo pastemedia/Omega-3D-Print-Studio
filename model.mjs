@@ -1,3 +1,4 @@
+import { featureOK } from "./design.mjs";
 import * as T from "three";
 export const beds = {
   "Prusa MK4S": [250, 210, 220, "FDM"],
@@ -54,6 +55,7 @@ export function valid(p) {
         typeof o.color === "string" &&
         (shapes.includes(o.kind) || validSolid(o)) &&
         fits(o) &&
+        featureOK(o) &&
         /^#[0-9a-f]{6}$/i.test(o.color) &&
         ["w", "d", "h", "x", "y", "z", "angle", "twist"].every(
           (k) =>

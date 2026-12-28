@@ -329,3 +329,206 @@ details label:has(#mirror) {
   max-height: 94vh;
   overflow: auto;
 }
+body {
+  grid-template: 56px 52px minmax(0, 1fr) 32px / 220px minmax(0, 1fr) 276px;
+  font-size: 13px;
+  background: #171c24;
+}
+#ribbon {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #202733;
+  padding: 0 16px;
+  border-block: 1px solid #323d4b;
+}
+#ribbon h3 {
+  margin-right: 14px;
+  color: #79ead1;
+}
+#ribbon button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: transparent;
+  border-color: transparent;
+  padding: 7px 10px;
+}
+#ribbon button:hover,
+#ribbon button.active {
+  background: #293c44;
+  border-color: #4c8b86;
+}
+#ribbon svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: #74ddca;
+  stroke-linejoin: round;
+  margin: 0;
+}
+#assembly {
+  border-left: 1px solid #455667 !important;
+}
+aside {
+  padding: 12px 15px;
+  scrollbar-color: #475362 transparent;
+  scrollbar-width: thin;
+}
+#palette button {
+  width: 30.6%;
+  padding: 8px 0;
+  font-size: 11px;
+}
+#palette svg {
+  width: 26px;
+  height: 26px;
+}
+button {
+  transition:
+    background 0.14s,
+    border-color 0.14s;
+}
+#editor h2 {
+  font-size: 17px;
+}
+#parts button {
+  font-size: 13px;
+}
+#designer {
+  width: min(1024px, 96vw);
+  max-height: 95vh;
+}
+#designer h2,
+#join h2 {
+  margin: 8px 0;
+}
+.cadLayout {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 20px;
+  margin-top: 14px;
+}
+#stage {
+  position: relative;
+  aspect-ratio: 5/4;
+  background: radial-gradient(#303c48, #10151c);
+  border-radius: 8px;
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+#stage canvas,
+#drawing {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  touch-action: none;
+}
+#drawing {
+  background-image:
+    linear-gradient(#a9d5f20d 1px, transparent 1px),
+    linear-gradient(90deg, #a9d5f20d 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+#stage [hidden],
+#designer [hidden],
+#join [hidden] {
+  display: none;
+}
+#params {
+  max-height: 65vh;
+  overflow: auto;
+  padding-right: 6px;
+}
+#params section {
+  margin-bottom: 8px;
+}
+#params label {
+  min-width: 50px;
+}
+#params input,
+#params select {
+  padding: 8px;
+  margin: 5px 0 0;
+}
+#params input[type="checkbox"] {
+  width: auto;
+  accent-color: #60dfc4;
+}
+#params .edge {
+  display: grid;
+  grid-template-columns: 20px 1fr 1fr 1.35fr 1fr 22px;
+  align-items: center;
+  gap: 5px;
+  margin: 3px 0;
+  color: #afc2d5;
+  font-size: 12px;
+}
+.edge button {
+  padding: 5px;
+}
+#cadStatus,
+#params p,
+#join p {
+  line-height: 1.6;
+  font-size: 13px;
+}
+#cadStatus {
+  color: #76e6c7;
+}
+#join {
+  width: 440px;
+}
+#join select {
+  margin: 6px 0 14px;
+}
+#editor .revise {
+  width: 100%;
+  margin-bottom: 8px;
+  color: #73e4cf;
+}
+@media (max-width: 1150px) {
+  #ribbon button {
+    padding: 6px;
+  }
+  body {
+    grid-template-columns: 202px minmax(0, 1fr) 254px;
+  }
+  header b {
+    margin-right: 4px;
+  }
+}
+#parts button.linked {
+  border-left: 3px solid #e4b65f;
+}
+#triad {
+  position: absolute;
+  z-index: 1;
+  right: 10px;
+  bottom: 36px;
+  width: 80px;
+  height: 80px;
+  pointer-events: none;
+  stroke: none;
+  text-anchor: middle;
+  font:
+    bold 12px "Segoe UI",
+    sans-serif;
+}
+#building {
+  position: absolute;
+  z-index: 1;
+  top: 44%;
+  width: 100%;
+  text-align: center;
+  color: #78ebcf;
+  pointer-events: none;
+}
+#params input:disabled {
+  opacity: 0.6;
+}
+#editor input:disabled {
+  color: #8dcdbf;
+  cursor: default;
+}

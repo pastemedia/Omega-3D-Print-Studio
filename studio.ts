@@ -1,3 +1,6 @@
+import { featureEditor } from "./editor";
+import { mate, moveGroup } from "./design.mjs";
+import { fromTriangles } from "./stl.mjs";
 import { machines, planPlate, calibration } from "./driver.mjs";
 import { importModels, to3MF } from "./formats.mjs";
 import { changeShape } from "./tools.mjs";
@@ -40,6 +43,30 @@ scene.add(
 );
 function draw() {
   renderer.render(scene, camera);
+  const rotation = camera.quaternion.clone().invert();
+  $("triad").innerHTML = ["X", "Y", "Z"]
+    .map((axis, i) => {
+      const a = new T.Vector3().setComponent(i, 1).applyQuaternion(rotation);
+      const c = ["#ff8986", "#75e9b9", "#8cbaff"][i];
+      return (
+        '<line stroke="' +
+        c +
+        '" x2="' +
+        a.x * 26 +
+        '" y2="' +
+        -a.y * 26 +
+        '" stroke-width="2"/><text fill="' +
+        c +
+        '" x="' +
+        a.x * 35 +
+        '" y="' +
+        (-a.y * 35 + 4) +
+        '">' +
+        axis +
+        "</text>"
+      );
+    })
+    .join("");
 }
 control.addEventListener("change", draw);
 new ResizeObserver(() => {
@@ -88,6 +115,12 @@ function edit(fn: () => void) {
   while (past.length > 80 || past.reduce((n, x) => n + x.length, 0) > 48000000)
     past.shift();
   fn();
+  for (const member of project.parts)
+    if (
+      member.group &&
+      project.parts.filter((p) => p.group === member.group).length === 1
+    )
+      delete member.group;
   if (snapshot().length > 16000000) {
     project = JSON.parse(before);
     past.pop();
@@ -194,13 +227,21 @@ function refresh() {
     const b = document.createElement("button");
     b.innerHTML = "<i></i>" + o.kind + " " + (i + 1);
     b.firstChild!.style.background = o.color;
+    if (o.feature) b.lastChild.textContent = o.feature.type + " " + (i + 1);
+    if (o.group) b.append(" · A" + o.group);
     b.className = i === selected ? "active" : "";
+    if (o.group && o.group === project.parts[selected]?.group)
+      b.classList.add("linked");
+    item.material.wireframe = $("edges").classList.contains("active");
     b.onclick = () => {
       selected = i;
       refresh();
     };
     $("parts").append(b);
   });
+  plate.children[1].visible = !$("gridToggle").classList.contains("active");
+  $("assembly").disabled =
+    project.parts.length < 2 && !project.parts[selected]?.group;
   $("count").textContent = project.parts.length;
   $("printer").value = project.bed;
   $("size").textContent = type + "   •   " + [w, d, h].join(" × ") + " mm";
@@ -231,8 +272,20 @@ function refresh() {
       " cm²";
     info.title =
       "Mesh volume and surface area. Material usage depends on print settings.";
+    if (o.feature)
+      editor.querySelector("h2").textContent =
+        o.feature.type + " " + (selected + 1);
     editor.append(info);
-    if (o.kind === "Solid") {
+    if (o.feature || o.kind === "Box") {
+      const revise = document.createElement("button");
+      revise.className = "revise";
+      revise.textContent = o.feature
+        ? "Edit " + o.feature.type
+        : "Fillet box edges";
+      revise.onclick = () => openFeature(o.feature?.type || "Fillet", o);
+      editor.append(revise);
+    }
+    if (o.kind === "Solid" && !o.feature && !o.group) {
       const fit = document.createElement("button");
       fit.textContent = "Centre & fit to bed";
       fit.onclick = () => {
@@ -272,19 +325,32 @@ function refresh() {
         const input = document.createElement("input");
         input.type = k === "color" ? "color" : "number";
         input.value = o[k];
+        if (o.feature && ["w", "d", "h"].includes(k)) {
+          input.disabled = true;
+          input.value = +o[k].toFixed(3);
+        }
         input.step = "any";
         input.onchange = () => {
           const v = k === "color" ? input.value : input.valueAsNumber;
           const test = structuredClone(project);
-          test.parts[selected][k] = v;
+          const rigid = o.group && ["x", "y", "z", "angle"].includes(k);
+          if (rigid) moveGroup(test.parts, selected, k, v);
+          else test.parts[selected][k] = v;
           if (!valid(test)) {
             input.value = o[k];
+            if (o.feature && ["w", "d", "h"].includes(k)) {
+              input.disabled = true;
+              input.value = +o[k].toFixed(3);
+            }
             alert(
               "Check dimensions (1–1000 mm). Holes must fit without touching. Corner radius must not exceed inset.",
             );
             return;
           }
-          edit(() => (o[k] = v));
+          edit(() => {
+            if (rigid) moveGroup(project.parts, selected, k, v);
+            else o[k] = v;
+          });
         };
         label.append(input);
         row.append(label);
@@ -344,7 +410,11 @@ function refresh() {
         }
       };
     }
-    $("copy").onclick = () => add({ ...o });
+    $("copy").onclick = () => {
+      const copy = structuredClone(o);
+      delete copy.group;
+      add(copy);
+    };
     $("remove").onclick = () => edit(() => project.parts.splice(selected, 1));
   }
   draw();
@@ -466,8 +536,6 @@ $("exportBtn").onclick = () => {
     return;
   download("stl", new STLExporter().parse(objects, { binary: true }));
 };
-refresh();
-view();
 window.addEventListener("keydown", (e) => {
   if (document.querySelector("dialog[open]")) return;
   if (e.target instanceof HTMLInputElement) return;
@@ -734,7 +802,7 @@ $("cal").onclick = () => {
         "Scale XYZ   " +
         ratios.map((v) => (100 * v).toFixed(2) + "%").join("   ");
       localStorage.setItem(key, JSON.stringify(values));
-      if (!o || o.angle % 360 !== 0)
+      if (!o || o.feature || o.angle % 360 !== 0)
         throw Error("Select an unrotated part to apply these factors.");
       $("applyCal").disabled = false;
       $("applyCal").onclick = () => {
@@ -968,3 +1036,92 @@ $("make").onclick = () => {
   update();
   prod.showModal();
 };
+const openFeature = featureEditor(
+  () => kernel,
+  (solid, source) => {
+    if (source) {
+      if (project.parts[selected] !== source) {
+        alert("Selection changed. Reopen the feature.");
+        return false;
+      }
+      edit(() => (project.parts[selected] = solid));
+    } else {
+      if (project.parts.length >= 50) {
+        alert("50 parts per plate.");
+        return false;
+      }
+      add(solid);
+    }
+    view(undefined, true);
+    return project.parts[selected] === solid;
+  },
+);
+for (const id of ["Sketch", "Sweep", "Loft", "Fillet"])
+  $(id).onclick = () => {
+    const o = project.parts[selected];
+    openFeature(
+      id,
+      id === "Fillet" && (o?.kind === "Box" || o?.feature?.type === "Fillet")
+        ? o
+        : null,
+    );
+  };
+for (const id of ["edges", "gridToggle"])
+  $(id).onclick = () => {
+    $(id).classList.toggle("active");
+    refresh();
+  };
+$("assembly").onclick = () => {
+  const current = project.parts[selected],
+    fixed = $("fixed");
+  fixed.replaceChildren();
+  project.parts.forEach((o, i) => {
+    if (i !== selected && (!current.group || current.group !== o.group))
+      fixed.add(
+        new Option((o.feature?.type || o.kind) + " " + (i + 1), String(i)),
+      );
+  });
+  $("joining").textContent =
+    "Moving " +
+    (current.feature?.type || current.kind) +
+    " " +
+    (selected + 1) +
+    (current.group ? " · Assembly " + current.group : "");
+  $("mate").disabled = fixed.disabled = !fixed.options.length;
+  $("split").disabled = !current.group;
+  $("gap").value = 0;
+  $("relation").onchange = () =>
+    ($("offsetLabel").hidden = !["Stack", "Side"].includes(
+      $("relation").value,
+    ));
+  $("relation").onchange();
+  $("join").showModal();
+};
+$("cancelJoin").onclick = () => $("join").close();
+$("mate").onclick = () => {
+  try {
+    const next = structuredClone(project);
+    mate(
+      next.parts,
+      selected,
+      +$("fixed").value,
+      $("relation").value,
+      $("gap").valueAsNumber,
+    );
+    if (!valid(next)) throw Error("Assembly exceeds coordinate limits.");
+    edit(() => (project = next));
+    $("join").close();
+    view();
+  } catch (e) {
+    alert(e.message);
+  }
+};
+$("split").onclick = () => {
+  const group = project.parts[selected].group;
+  edit(() => {
+    for (const p of project.parts) if (p.group === group) delete p.group;
+  });
+  $("join").close();
+};
+refresh();
+view();

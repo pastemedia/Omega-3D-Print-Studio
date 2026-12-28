@@ -1,0 +1,64 @@
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
+from threading import Thread
+import json
+server=ThreadingHTTPServer(('127.0.0.1',0),SimpleHTTPRequestHandler)
+Thread(target=server.serve_forever,daemon=True).start()
+with sync_playwright() as p:
+    browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox','--enable-unsafe-swiftshader'])
+    page=browser.new_page(viewport={'width':1440,'height':920})
+    page.on('pageerror',lambda e:print(e))
+    page.on('dialog',lambda d:(print(d.message),d.dismiss()))
+    page.set_default_timeout(35000)
+    page.goto(f'http://127.0.0.1:{server.server_port}')
+    Path('dist').mkdir(exist_ok=True)
+    def save():
+        with page.expect_download() as info:
+            page.click('#save')
+        return info.value.path().read_bytes()
+    for tool in ['Sketch','Loft','Sweep','Fillet']:
+        page.click('#fresh')
+        page.click('#'+tool)
+        if tool=='Sketch':
+            page.get_by_label('A length').fill('70')
+            page.screenshot(path='dist/Sketch.png')
+            page.click('#rebuild')
+        try:
+            page.wait_for_selector('#commitFeature:enabled')
+        except:
+            print(tool,page.inner_text('#cadStatus'))
+            raise
+        print(tool,page.inner_text('#cadStatus'))
+        page.screenshot(path='dist/'+tool+'Editor.png')
+        if tool=='Sketch':
+            with page.expect_download() as step:
+                page.click('#stepOut')
+            assert step.value.path().read_bytes().startswith(b'ISO-10303-21')
+        page.click('#commitFeature')
+        if tool=='Loft':
+            page.screenshot(path='dist/Workspace.png')
+            data=save()
+            page.click('#fresh')
+            page.set_input_files('#file',{'name':'loft.omega3d','mimeType':'application/json','buffer':data})
+            page.click('.revise')
+            page.get_by_label('Twist °').fill('12')
+            page.click('#rebuild')
+            page.click('#commitFeature')
+            assert json.loads(save())['parts'][0]['feature']['twist']==12
+    page.click('#copy')
+    page.click('#assembly')
+    page.select_option('#relation','Side')
+    page.fill('#gap','4')
+    page.click('#mate')
+    page.get_by_label('X',exact=True).fill('50')
+    page.get_by_label('X',exact=True).press('Enter')
+    a,b=json.loads(save())['parts']
+    assert a['group']==b['group'] and abs(b['x']-a['x']-a['w']-4)<.01
+    page.click('#copy')
+    assert 'group' not in json.loads(save())['parts'][-1]
+    page.click('#undo')
+    page.click('#assembly')
+    page.click('#split')
+    assert not any('group' in o for o in json.loads(save())['parts'])
+    browser.close()

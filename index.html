@@ -21,6 +21,14 @@
       ><button id="redo">↷ Redo</button
       ><button class="primary" id="exportBtn">Export STL ↗</button>
     </header>
+    <nav id="ribbon" aria-label="Design tools">
+      <h3>Model</h3>
+      <button id="Sketch">Sketch</button><button id="Fillet">Fillet</button
+      ><button id="Loft">Loft</button><button id="Sweep">Sweep</button>
+      <button id="assembly">Assemble</button>
+      <span></span>
+      <button id="edges">Wireframe</button><button id="gridToggle">Grid</button>
+    </nav>
     <aside>
       <input
         type="file"
@@ -77,6 +85,11 @@
         <button id="home">Isometric</button><button id="topView">Top</button
         ><button id="front">Front</button><button id="fit">Fit part</button>
       </div>
+      <svg
+        id="triad"
+        viewBox="-43 -43 86 86"
+        aria-label="Axis orientation"
+      ></svg>
       <div id="hint">
         Drag to orbit　 ·　 Right drag to pan　 ·　 Scroll to zoom
       </div>
@@ -91,6 +104,64 @@
       <button id="cal">Calibrate printer</button>
       <div id="editor"></div>
     </aside>
+    <dialog id="designer">
+      <section>
+        <h2 id="featureTitle"></h2>
+        <span></span><button id="cancelFeature">Cancel</button
+        ><button id="commitFeature" class="primary">Create solid</button>
+      </section>
+      <div class="cadLayout">
+        <div>
+          <div id="stage">
+            <div id="building">Building solid…</div>
+            <svg
+              id="drawing"
+              viewBox="0 0 500 400"
+              aria-label="Sketch profile"
+            ></svg>
+          </div>
+          <section>
+            <button id="profile">Edit profile</button
+            ><button id="rebuild">Preview solid</button><span></span
+            ><button
+              id="stepOut"
+              title="Local feature coordinates, before placement"
+            >
+              Export STEP
+            </button>
+          </section>
+          <p id="cadStatus" role="status"></p>
+        </div>
+        <div id="params"></div>
+      </div>
+    </dialog>
+    <dialog id="join">
+      <section>
+        <h2>Rigid assembly</h2>
+        <span></span><button id="cancelJoin">Close</button>
+      </section>
+      <p id="joining"></p>
+      <label>Reference component<select id="fixed"></select></label>
+      <label
+        >Placement<select id="relation">
+          <option value="Keep">Keep current positions</option>
+          <option value="Side">Right side · align Y and base</option>
+          <option value="Stack">Stack above · centre XY</option>
+          <option value="Concentric">Align centre axes · keep Z</option>
+        </select></label
+      >
+      <label id="offsetLabel"
+        >Clearance · mm<input type="number" value="0" step="0.1" id="gap"
+      /></label>
+      <p>
+        Moving or rotating any member moves the entire assembly. Separate parts
+        stay editable.
+      </p>
+      <section>
+        <button id="split">Dissolve assembly</button><span></span
+        ><button id="mate" class="primary">Join components</button>
+      </section>
+    </dialog>
     <dialog id="production">
       <section>
         <h2 id="prodTitle"></h2>
@@ -233,7 +304,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Offline　 /　 v0.6.0-dev.1
+      <span></span>Millimetres　 /　 Offline　 /　 v0.7.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>
