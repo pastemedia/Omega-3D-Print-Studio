@@ -1,6 +1,7 @@
 import { replaceShape } from "./fillet-assembly.mjs";
 import { filletPreview } from "./fillet-preview.mjs";
 import { recoveryPanel } from "./recovery.mjs";
+import { flowJob } from "./flow-calibration.mjs";
 import { showReview } from "./path-panel";
 import { showIslands } from "./island-panel";
 import { inspectionPanel } from "./inspection";
@@ -1298,7 +1299,7 @@ $("make").onclick = () => {
   scaleJob.checked = false;
   const savedCube = storedCube("cube-" + project.bed);
   measurements.forEach((input, i) => (input.value = savedCube[i]));
-  function drawFootprints(tower, boxes) {
+  function drawFootprints(tower, boxes, parts) {
     const [w, d] = beds[project.bed],
       s = Math.min(560 / w, 250 / d);
     map.hidden = false;
@@ -1311,7 +1312,7 @@ $("make").onclick = () => {
       for (let j = 0; j < d; j += 25)
         ctx.strokeRect(i, j, Math.min(25, w - i), Math.min(25, d - j));
     boxes.forEach(({ min, max }, i) => {
-      ctx.fillStyle = project.parts[i].color;
+      ctx.fillStyle = parts[i].color;
       ctx.fillRect(min.x + w / 2, min.y + d / 2, max.x - min.x, max.y - min.y);
     });
     if (tower) {
@@ -1330,7 +1331,24 @@ $("make").onclick = () => {
     $("process").querySelectorAll("[name]"),
   ) as HTMLInputElement[];
   processFields.forEach((el) => (el.value = ""));
+  let chosenBase: number | undefined;
+  const trialControls = ["flowEnable", "flowTool", "flowDelta", "flowTile"].map(
+    $,
+  );
+  const [flowEnable, flowTool, flowDelta, flowTile] = trialControls;
+  $("flowSetup").hidden = !machine;
+  flowEnable.checked = false;
+  flowTile.checked = true;
+  flowTool.replaceChildren(
+    ...Array.from(
+      { length: count },
+      (_, i) => new Option("Tool " + (i + 1), String(i + 1)),
+    ),
+  );
+  flowDelta.value = "0";
+  $("flowHistory").replaceChildren();
   const controls = [
+    ...trialControls,
     ...processFields,
     scaleJob,
     ...measurements,
@@ -1352,7 +1370,41 @@ $("make").onclick = () => {
       $("planning").textContent =
         "";
     try {
-      const enabled = machine && scaleJob.checked;
+      const tuning = machine && flowEnable.checked;
+      const tile = tuning && flowTile.checked;
+      const flowTrial = tuning
+        ? {
+            tool: +flowTool.value,
+            percent: flowDelta.valueAsNumber,
+            tile: flowTile.checked,
+            ...(chosenBase === undefined ? {} : { expectedBase: chosenBase }),
+          }
+        : undefined;
+      $("flowFields").hidden = !tuning;
+      for (const field of processFields)
+        if (
+          [
+            "top_solid_layers",
+            "bottom_solid_layers",
+            "fill_density",
+            "fill_pattern",
+            "support_material",
+          ].includes(field.name)
+        )
+          field.parentElement.hidden = !!tile;
+      $("routes").parentElement.querySelector("h3").textContent = tile
+        ? "Plate tools · inactive for tile"
+        : "Body colour and tool";
+      $("routes").hidden = !!tile;
+      $("towerWidth").parentElement.hidden = !!tile || count === 1;
+      $("flowAdvice").textContent = tile
+        ? "Slice one tile per trial. Start at 0%, then compare ±2%. Four top layers, three bottom layers, 20% infill and no supports. Use the same profile."
+        : "Applies to the current plate. The selected tool’s profile multiplier changes for this slice only.";
+      $("native").textContent = tile
+        ? "Slice test tile"
+        : "Slice with PrusaSlicer";
+      $("jobCalibration").hidden = !machine || tile;
+      const enabled = machine && !tile && scaleJob.checked;
       $("jobMeasurements").hidden = !enabled;
       $("jobFactors").textContent = "";
       const cubeReadings = enabled
@@ -1376,22 +1428,31 @@ $("make").onclick = () => {
         colors.map((c, i) => [c, +assignments[i].value]),
       );
       const width = $("towerWidth").valueAsNumber;
-      if (Object.values(slots).includes(0))
+      if (!tile && Object.values(slots).includes(0))
         throw Error(
           "More colours than tools. Choose which colours share a tool.",
         );
-      const estimate = volumes.reduce(
-        (n, v, i) =>
-          n + (v * density * rates[slots[project.parts[i].color] - 1]) / 1000,
-        0,
-      );
+      const target = flowJob(project, slots, flowTrial, count);
+      const estimate = tile
+        ? (1.8 * density * rates[flowTrial.tool - 1]) / 1000
+        : volumes.reduce(
+            (n, v, i) =>
+              n +
+              (v * density * rates[slots[project.parts[i].color] - 1]) / 1000,
+            0,
+          );
       $("cost").textContent =
         "Solid estimate ₹" +
         (estimate * volumeScale).toFixed(2) +
         "\nExcludes infill adjustments, supports and purge.";
       if (!machine) return;
-      const { tower, boxes } = planPlate(project, slots, width, cubeReadings);
-      drawFootprints(tower, boxes);
+      const { tower, boxes } = planPlate(
+        target.project,
+        target.slots,
+        width,
+        cubeReadings,
+      );
+      drawFootprints(tower, boxes, target.project.parts);
       $("planning").textContent = tower
         ? "Amber reserve · Auto wipe tower · X " +
           tower.x +
@@ -1400,7 +1461,9 @@ $("make").onclick = () => {
           " mm · " +
           tower.width +
           " mm wide. Confirm depth and clearance in slicer."
-        : "Single tool · no tower";
+        : tile
+          ? "Test tile only · Tool " + flowTrial.tool + " · Design excluded"
+          : "Single tool · no tower";
       if (!bridge) {
         $("jobStatus").textContent =
           "Native slicing requires the Windows application.";
@@ -1424,6 +1487,7 @@ $("make").onclick = () => {
           const { report: r, error } = await bridge.slice({
             project,
             slots,
+            ...(flowTrial ? { flowTrial } : {}),
             ...(cubeReadings ? { cubeReadings } : {}),
             width,
             rates,
@@ -1452,9 +1516,9 @@ $("make").onclick = () => {
                   r.costs[i].toFixed(2),
               )
               .join("\n") +
-            "\nTower included · " +
-            r.purge +
-            " g\n" +
+            (r.tower
+              ? "\nTower included · " + r.purge + " g\n"
+              : "\nNo purge tower\n") +
             r.changes +
             " tool changes · " +
             r.time +
@@ -1466,6 +1530,40 @@ $("make").onclick = () => {
           $("jobStatus").textContent =
             r.warnings.join("\n") ||
             "Slice complete. Check tool motion, purge and temperatures.";
+          if (r.flowTrial) {
+            const f = r.flowTrial;
+            const note =
+              (f.tile ? "Tile" : "Plate") +
+              " · Tool " +
+              f.tool +
+              " · " +
+              (f.percent > 0 ? "+" : "") +
+              f.percent +
+              "% · " +
+              f.base +
+              " → " +
+              f.adjusted;
+            $("cost").textContent += "\n" + note;
+            if (f.tile) {
+              const row = document.createElement("div");
+              row.textContent = note + " · " + r.grams[f.tool - 1] + " g";
+              const use = document.createElement("button");
+              use.textContent = "Use on plate";
+              use.onclick = () => {
+                if (running) return;
+                flowTool.value = String(f.tool);
+                flowDelta.value = String(f.percent);
+                flowTile.checked = false;
+                chosenBase = f.base;
+                update();
+              };
+              row.append(use);
+              const history = $("flowHistory");
+              history.prepend(row);
+              if (history.children.length > 6)
+                history.lastElementChild.remove();
+            }
+          }
           if (r.compensation)
             $("cost").textContent +=
               "\nCube correction XYZ " +
@@ -1516,7 +1614,13 @@ $("make").onclick = () => {
       $("jobStatus").textContent = e.message;
     }
   }
-  controls.forEach((c) => (c.oninput = update));
+  controls.forEach(
+    (c) =>
+      (c.oninput = () => {
+        if (trialControls.includes(c)) chosenBase = undefined;
+        update();
+      }),
+  );
   inputs.forEach(
     (n, i) =>
       (n.onchange = () => {

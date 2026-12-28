@@ -1,3 +1,4 @@
+import { flowJob, trialProfile, confirmFlow } from "./flow-calibration.mjs";
 import { reviewPaths } from "./path-review.mjs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -5,6 +6,7 @@ import { mkdtemp, readFile, writeFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  machines,
   planPlate,
   calibration,
   assignedPlate,
@@ -15,8 +17,32 @@ import {
 export async function sliceNative(
   exe,
   ini,
-  { project, slots, width, rates, settings, cubeReadings },
+  { project, slots, width, rates, settings, cubeReadings, flowTrial },
 ) {
+  let trial;
+  if (flowTrial) {
+    const tools = machines[project.bed]?.tools;
+    ({ project, slots } = flowJob(project, slots, flowTrial, tools));
+    if (flowTrial.tile) {
+      cubeReadings = undefined;
+      settings = {
+        ...settings,
+        top_solid_layers: 4,
+        bottom_solid_layers: 3,
+        fill_density: 20,
+        fill_pattern: "rectilinear",
+        support_material: "0",
+      };
+    }
+    const changed = trialProfile(
+      ini,
+      profileFor(project.bed, ini),
+      flowTrial,
+      tools,
+    );
+    ini = changed.ini;
+    trial = changed.report;
+  }
   const plan = planPlate(project, slots, width, cubeReadings);
   ini = processProfile(ini, profileFor(project.bed, ini), settings);
   const conf = profileFor(project.bed, ini);
@@ -75,6 +101,7 @@ export async function sliceNative(
     if ((await stat(path)).size > 192e6) throw Error("Output exceeds 192 MB.");
     const bytes = await readFile(path);
     const text = bytes.toString();
+    if (trial) confirmFlow(text, conf);
     const paths = reviewPaths(text, project.bed, tower, conf);
     const stats = parseStats(text, plan, rates);
     return {
@@ -82,6 +109,7 @@ export async function sliceNative(
       layer: paths.layer,
       report: {
         ...stats,
+        flowTrial: trial,
         compensation: factors ? { readings: cubeReadings, factors } : undefined,
         path: paths.summary,
         tower,

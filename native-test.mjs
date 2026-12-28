@@ -35,6 +35,26 @@ const single = await sliceNative(exe, ini, {
 });
 assert.equal(single.report.purge, 0);
 assert.equal(single.report.changes, 0);
+const trialIni = ini + "\nextrusion_multiplier = 0.95,1.02\n";
+const tile = (percent) =>
+  sliceNative(exe, trialIni, {
+    ...job,
+    flowTrial: { tile: true, tool: 2, percent },
+  });
+const baselineTile = await tile(0),
+  higherTile = await tile(2);
+assert.equal(higherTile.report.layers, 10);
+assert.equal(higherTile.report.tower, null);
+assert.equal(higherTile.report.grams[0], 0);
+assert.ok(higherTile.report.grams[1] > baselineTile.report.grams[1]);
+assert.match(
+  higherTile.bytes.toString(),
+  /^; extrusion_multiplier = 0\.95,1\.0404$/m,
+);
+const flowRatio =
+  higherTile.report.path.peakFlow / baselineTile.report.path.peakFlow;
+assert.ok(Math.abs(flowRatio - 1.02) < 0.001);
+console.log("Tool 2 tile peak flow ratio", flowRatio);
 const compensatedJob = {
   ...job,
   project: { ...job.project, parts: [{ ...parts[0], h: 20 }] },

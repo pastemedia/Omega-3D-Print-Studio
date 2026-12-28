@@ -866,6 +866,32 @@
             >
             <p>Enable G2/G3 only for firmware that supports XY arcs.</p>
           </details>
+          <div id="flowSetup">
+            <label
+              ><input id="flowEnable" type="checkbox" /> Tune extrusion
+              multiplier</label
+            >
+            <div id="flowFields" hidden>
+              <section>
+                <label>Tool<select id="flowTool"></select></label>
+                <label
+                  >Change · %<input
+                    type="number"
+                    id="flowDelta"
+                    min="-5"
+                    max="5"
+                    step=".5"
+                    value="0"
+                /></label>
+              </section>
+              <label
+                ><input type="checkbox" id="flowTile" /> Test tile only · 30 ×
+                30 × 2 mm</label
+              >
+              <p id="flowAdvice"></p>
+              <div id="flowHistory"></div>
+            </div>
+          </div>
           <h3>Job report</h3>
           <p id="cost"></p>
           <p id="jobStatus" role="status"></p>
@@ -981,7 +1007,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.28.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.29.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

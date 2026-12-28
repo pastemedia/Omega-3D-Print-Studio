@@ -162,6 +162,7 @@ test("desktop ties each transfer to a recent check, consent, destination and nat
     event = { sender: {} },
     module = {};
   const require = createRequire(import.meta.url);
+  let currentTrial;
   let response = 0,
     sends = 0;
   const mocks = {
@@ -192,7 +193,11 @@ test("desktop ties each transfer to a recent check, consent, destination and nat
       },
       sliceNative: async () => ({
         ...file,
-        report: { path: file.path, warnings: ["verify shutdown"] },
+        report: {
+          path: file.path,
+          flowTrial: currentTrial,
+          warnings: ["verify shutdown"],
+        },
       }),
       sliceResin: async () => ({ bytes: "resin", report: { ext: "sl1" } }),
     },
@@ -219,6 +224,22 @@ test("desktop ties each transfer to a recent check, consent, destination and nat
   const token = await check();
   assert.equal((await send(token)).file, "test.gcode");
   assert.ok((await send(token)).error);
+  const previous = await check();
+  const tile = { tile: true, tool: 1, percent: -2, adjusted: 0.98 };
+  // Keep the installed function reference and vary the in-memory fixture.
+  currentTrial = tile;
+  await slice();
+  assert.ok((await send(previous)).error);
+  mocks.electron.dialog.showSaveDialog = async (_, options) => {
+    assert.equal(options.defaultPath, "flow-tool-1-0.98.gcode");
+    return {};
+  };
+  assert.equal(await handlers["job:save"](event), false);
+  mocks.electron.dialog.showMessageBox = async (_, options) => {
+    assert.match(options.message, /flow test tile/);
+    return { response: 0 };
+  };
+  assert.match((await send(await check())).error, /cancelled/);
   await handlers["job:slice"](event, { format: "resin" });
   assert.ok((await send()).error);
   assert.equal(sends, 1);

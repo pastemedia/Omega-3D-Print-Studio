@@ -58,6 +58,7 @@ module.exports = function install(win) {
         layer,
         warnings: report.warnings,
         path: report.path,
+        trial: report.flowTrial,
         ext: "gcode",
         printer: job.project.bed,
       };
@@ -108,7 +109,12 @@ module.exports = function install(win) {
         type: "question",
         title: "Upload G-code for review",
         message:
-          "Upload the current " + output.printer + " slice to " + origin + "?",
+          "Upload the current " +
+          output.printer +
+          (output.trial?.tile ? " flow test tile" : " slice") +
+          " to " +
+          origin +
+          "?",
         detail:
           target.service +
           " · " +
@@ -137,7 +143,15 @@ module.exports = function install(win) {
       title: held
         ? "Heater review required · Do not print"
         : "Save for independent review",
-      defaultPath: held ? "review-only.gcode" : "plate." + ext,
+      defaultPath: held
+        ? "review-only.gcode"
+        : output.trial?.tile
+          ? "flow-tool-" +
+            output.trial.tool +
+            "-" +
+            output.trial.adjusted +
+            ".gcode"
+          : "plate." + ext,
       filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
     });
     if (!filePath || !filePath.toLowerCase().endsWith("." + ext)) return false;

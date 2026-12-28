@@ -570,3 +570,79 @@ test("slice compensation moves the purge tower when the original reserve becomes
   assert.ok(boxes[0].min.x + 180 < 70);
   assert.ok(tower.x > boxes[0].max.x + 180 + 10);
 });
+import { flowJob, trialProfile, confirmFlow } from "./flow-calibration.mjs";
+const trial = { tile: true, tool: 2, percent: 2 };
+test("tile replaces the plate only in the trial and plate mode requires a used tool", () => {
+  const saved = structuredClone(dual);
+  const result = flowJob(dual, slots, trial, 2);
+  const [p] = result.project.parts;
+  assert.equal(result.project.parts.length, 1);
+  assert.deepEqual([p.w, p.d, p.h, result.slots[p.color]], [30, 30, 2, 2]);
+  assert.deepEqual(dual, saved);
+  assert.equal(
+    flowJob(dual, slots, { ...trial, tile: false }, 2).project,
+    dual,
+  );
+  assert.throws(
+    () =>
+      flowJob(
+        dual,
+        { "#ffffff": 1, "#000000": 1 },
+        { ...trial, tile: false },
+        2,
+      ),
+    /assigned/,
+  );
+  for (const bad of [
+    { percent: 6 },
+    { percent: -5.5 },
+    { percent: 1.25 },
+    { percent: null },
+    { tool: 3 },
+    { tool: 0 },
+    { tile: "no" },
+  ])
+    assert.throws(() => flowJob(dual, slots, { ...trial, ...bad }, 2));
+});
+test("flow adjustment starts from the original per-tool value on every trial", () => {
+  const text = fixture + "\nextrusion_multiplier = 0.95,1.02\n";
+  const conf = profileFor(dual.bed, text);
+  for (const percent of [-5, -0.5, 0, 2, 5]) {
+    const { ini, report } = trialProfile(text, conf, { ...trial, percent }, 2);
+    const parsed = profileFor(dual.bed, ini);
+    assert.deepEqual(parsed.extrusion_multiplier.split(",").map(Number), [
+      0.95,
+      report.adjusted,
+    ]);
+    assert.ok(Math.abs(report.adjusted - 1.02 * (1 + percent / 100)) < 1e-7);
+    assert.equal(conf.extrusion_multiplier, "0.95,1.02");
+    confirmFlow(
+      "; extrusion_multiplier = " + parsed.extrusion_multiplier + "\r\n",
+      parsed,
+    );
+    for (const unexpected of ["", "1,1", "0.95,bad", "0.95"])
+      assert.throws(
+        () => confirmFlow("; extrusion_multiplier = " + unexpected, parsed),
+        /confirm/,
+      );
+  }
+  assert.throws(
+    () => trialProfile(text, conf, { ...trial, expectedBase: 1 }, 2),
+    /different starting/,
+  );
+});
+test("flow calibration handles inherited values and rejects ambiguous lists", () => {
+  for (const value of [undefined, "1", "1.0,1.0"]) {
+    const { ini } = trialProfile(
+      fixture,
+      { extrusion_multiplier: value },
+      trial,
+      2,
+    );
+    assert.equal(profileFor(dual.bed, ini).extrusion_multiplier, "1,1.02");
+  }
+  for (const value of ["", "0.9,1,1", "1.0,1.2", "1,0.1", "1,NaN", "1,1%"])
+    assert.throws(() =>
+      trialProfile(fixture, { extrusion_multiplier: value }, trial, 2),
+    );
+});

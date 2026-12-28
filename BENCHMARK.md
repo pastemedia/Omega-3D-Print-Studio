@@ -290,3 +290,13 @@ PrusaSlicer’s filament shrinkage settings and OrcaSlicer’s calibration workf
 - Windows PrusaSlicer under Wine produced 105 layers at 0.2 mm for a 20 mm body corrected using a 19.05 mm Z reading. The browser test caught a disabled option sent as a null value. Omitting it when off restored the uncorrected slicing path.
 
 Subjective dimensional calibration **6.5 → 8.0/10**. Overall readiness **8.7 → 8.7/10**. The feature supports native FDM jobs. It assumes a common proportional error across the plate and cannot infer material-specific offsets, mechanical backlash or cooling behaviour from a single test cube. These checks establish geometry and slicing behaviour. Printed dimensions require independent physical measurement.
+
+## 1.29.0 · Extrusion multiplier trials
+
+OrcaSlicer’s flow-ratio calibration is the reference task. Version 1.28 could display volumetric flow and change the speed limit. Comparing extrusion multipliers required preparing a separate model and profile. The current version generates a temporary test tile, changes a single tool relative to the trusted INI, records up to six results and lets the operator reuse a trial on the plate. Trials run one file at a time. A full batch of labelled tiles and automatic interpretation of the surface remain open.
+
+The Windows PrusaSlicer 2.9.8 test under Wine used the synthetic two-tool fixture. A +2% change to Tool 2 brought its multiplier from 1.02 to 1.0404. Tool 1 stayed at 0.95. The G-code reviewer measured a peak volumetric flow ratio of 1.019941 across ten-layer tiles. These are calculated extrusion rates. No nozzle output or printed surface was measured.
+
+The first browser review exposed a misleading zero-gram tower label and visible settings overridden by the tile. The revised panel hides those settings, reports no purge tower and restores the original pattern when returning to the plate. Tests cover invalid profiles, unexpected slicer metadata, trial selection, save names, upload confirmation and stale transfer tokens.
+
+Subjective flow calibration **5.5 → 7.8/10**. Overall readiness **8.7 → 8.7/10**. Verifying the numerical multiplier cannot establish that two trials used the same material, temperature, machine or firmware configuration. An operator still needs to compare the physical tiles.
