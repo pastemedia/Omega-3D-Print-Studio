@@ -1099,3 +1099,57 @@ test("saved loop may not drive an unrelated branch", () => {
   assert.equal(valid(project(p)), false);
   assert.throws(() => rebuild(p), /path/);
 });
+
+test("minimum gap selects the second sphere intersection when the nearest violates the limit", () => {
+  const p = [part("Box"), part("Box"), part("Box")];
+  mate(p, 1, 0, "Side", 1);
+  mate(p, 2, 1, "Left", 6);
+  const old = structuredClone(p);
+  addLoop(old, 0, 2, 0, 10);
+  assert.equal(old[0].links[0].gap, -4);
+  p[0].links[0].minGap = 0;
+  addLoop(p, 0, 2, 0, 10);
+  assert.equal(p[0].links[0].gap, 16);
+  assert.equal(p[2].x, 10);
+  assert.ok(valid(project(p)));
+});
+test("minimum limits survive project reload, reject invalid input and preserve both coupled drivers", () => {
+  const p = coupledAssembly();
+  p[0].links[0].minGap = 0.5;
+  const saved = JSON.parse(JSON.stringify(p));
+  const beforeResize = structuredClone(saved[0].links);
+  saved[3].w = 42;
+  assert.throws(() => rebuild(saved), /at least 0.5 mm/);
+  assert.deepEqual(saved[0].links, beforeResize);
+  saved[0].links[0].minGap = 0.3;
+  rebuild(saved);
+  assert.ok(Math.abs(saved[0].links[0].gap - 0.3) < 1e-8);
+  assert.ok(valid(project(saved)));
+  for (const invalid of [null, NaN, Infinity, -1, 1001, "1", 1]) {
+    saved[0].links[0].minGap = invalid;
+    assert.equal(valid(project(saved)), false);
+  }
+});
+test("manual mates enforce their minimum and loop records cannot carry a gap limit", () => {
+  const p = coupledAssembly();
+  p[0].links[2].minGap = 7;
+  assert.throws(() => rebuild(p), /at least 7 mm/);
+  delete p[0].links[2].minGap;
+  p[0].links[3].minGap = 1;
+  assert.equal(valid(project(p)), false);
+});
+test("coupled assembly respects 0.5 mm on both driving mates across six resizes", () => {
+  for (const delta of [-12, -6, -2, 2, 6, 12]) {
+    const p = coupledAssembly();
+    const links = p[0].links;
+    links[0].minGap = links[1].minGap = 0.5;
+    p[3].w += delta;
+    if (Math.abs(delta) === 2) {
+      rebuild(p);
+      assert.ok(links[0].gap >= 0.5 && links[1].gap >= 0.5);
+    } else {
+      assert.throws(() => rebuild(p), /at least 0.5 mm/);
+      assert.deepEqual([links[0].gap, links[1].gap], [6, 6]);
+    }
+  }
+});

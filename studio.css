@@ -1305,3 +1305,16 @@ button {
   height: 5px;
   background: #8b9fb2;
 }
+.jointRow {
+  border-top: 1px solid #344352;
+  color: #85dacc;
+  font-size: 13px;
+  padding-top: 12px;
+  margin-top: 10px;
+}
+.jointRow section {
+  align-items: end;
+}
+.jointRow button {
+  margin-bottom: 8px;
+}

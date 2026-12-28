@@ -362,3 +362,20 @@ The four-box example fixes the first-to-third and first-to-fourth centre distanc
 Run `node --test --test-name-pattern="coupled clearances" cad.test.mjs`. Both coordinates must agree within 0.000001 mm. The test reloads JSON and checks that a second rebuild leaves the result unchanged. The browser test opens the example, resizes to 42 mm, checks rollback at 300 mm and undoes the original resize.
 
 Subjective assembly constraint score **7.8 → 8.4/10**. Overall readiness **8.7 → 8.7/10**. The joint solver uses local linearization with up to 24 damped steps and verifies the actual rebuilt positions. Dependent equations can still require the older 20-pass solver. Negative clearances and alternate branches can produce interfering geometry. Check interference separately after solving.
+
+## 1.34 minimum mate clearance
+
+The reference workflow is a bounded mate in mechanical CAD. Here the bound applies to the signed axial gap in a static rebuild. The test uses the four-part example from 1.33 with a 0.5 mm minimum on both drivers.
+
+| End block width | Smallest driven gap in 1.33 (mm) | 1.34 outcome |
+| ---: | ---: | --- |
+| 24 | −14.8399 | Reject |
+| 30 | −1.4942 | Reject |
+| 34 | 3.8595 | Accept |
+| 38 | 4.0349 | Accept |
+| 42 | 0.3000 | Reject |
+| 48 | −4.8750 | Reject |
+
+Replayed the same input with 1.33 and 1.34. The previous build ignored the new field. Protected edits violating the limit rejected **0/4 → 4/4**, valid edits accepted **2/2 → 2/2**. In a separate single-loop test, the two roots were −4 and 16 mm. With a zero minimum, Omega selected 16 mm. Run `node --test cad.test.mjs` to check both scenarios.
+
+Subjective assembly constraint score **8.4 → 8.6/10**. Overall readiness remains **8.7/10**. Multiple coupled branches, physical contact and collision-free trajectories remain outside this check.

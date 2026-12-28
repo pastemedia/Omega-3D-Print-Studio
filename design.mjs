@@ -442,9 +442,21 @@ export function rebuild(parts, check = false) {
     );
     const links = root.links.filter((l) => l.mode !== "Loop"),
       loops = root.links.filter((l) => l.mode === "Loop");
+    for (const link of links) {
+      if (link.minGap === undefined) continue;
+      assert(
+        adjustable(link) &&
+          Number.isFinite(link.minGap) &&
+          link.minGap >= 0 &&
+          link.minGap <= 1000,
+        "Invalid minimum mate clearance.",
+      );
+      if (check || !loops.some((l) => isDriver(link, l))) checkMinimum(link);
+    }
     for (const loop of loops) {
       assert(
-        loop.a !== loop.b &&
+        loop.minGap === undefined &&
+          loop.a !== loop.b &&
           members.some((p) => p.uid === loop.a) &&
           members.some((p) => p.uid === loop.b) &&
           Number.isFinite(loop.distance) &&
@@ -576,7 +588,10 @@ export function rebuild(parts, check = false) {
       }
     }
     propagate();
-    if (!check && loops.length) closeLoops(ids, links, loops, propagate);
+    if (!check) {
+      if (loops.length) closeLoops(ids, links, loops, propagate);
+      for (const link of links) checkMinimum(link);
+    }
   }
 }
 export function assembliesOK(parts) {
@@ -663,6 +678,20 @@ export const adjustable = (l) =>
   ["Side", "Left", "Front", "Back", "Stack", "Below", "Surface"].includes(
     l.mode,
   );
+function checkMinimum(link) {
+  if (
+    link.minGap !== undefined &&
+    (!Number.isFinite(link.gap) || link.gap < link.minGap - 1e-8)
+  )
+    throw Error(
+      link.mode +
+        " mate needs at least " +
+        link.minGap +
+        " mm clearance. The proposed gap is " +
+        Number(Number(link.gap).toFixed(6)) +
+        " mm.",
+    );
+}
 function isDriver(l, loop) {
   return adjustable(l) && l.a === loop.driverA && l.b === loop.driverB;
 }
@@ -786,7 +815,10 @@ function closeLoops(ids, links, loops, propagate) {
     if (loops.length > 1 && new Set(drivers).size === loops.length) {
       const next = coupledGaps(loops, drivers, vector, propagate);
       apply(next ?? initialGaps);
-      if (loops.every(satisfied)) return;
+      if (loops.every(satisfied)) {
+        drivers.forEach(checkMinimum);
+        return;
+      }
       if (next) apply(initialGaps);
     }
     for (let pass = 0; pass < 20; pass++) {
@@ -808,10 +840,25 @@ function closeLoops(ids, links, loops, propagate) {
         const shift =
           (-b + (b >= 0 ? 1 : -1) * Math.sqrt(Math.max(0, disc))) / aa;
         driver.gap = initial + shift;
+        if (
+          loops.length === 1 &&
+          driver.minGap !== undefined &&
+          driver.gap < driver.minGap - 1e-8
+        ) {
+          const other =
+            initial +
+            (-b - (b >= 0 ? 1 : -1) * Math.sqrt(Math.max(0, disc))) / aa;
+          if (other >= driver.minGap - 1e-8 && Math.abs(other) <= 1000)
+            driver.gap = other;
+        }
+        checkMinimum(driver);
         assert(Math.abs(driver.gap) <= 1000, "Loop exceeds clearance limits.");
         propagate();
       }
-      if (loops.every(satisfied)) return;
+      if (loops.every(satisfied)) {
+        drivers.forEach(checkMinimum);
+        return;
+      }
     }
     throw Error(
       "Conflicting loop dimensions. Change a distance or its driving mate.",

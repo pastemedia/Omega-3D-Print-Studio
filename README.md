@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.33.0
+# Omega 3D Print Studio Pro 1.34.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.33.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.34.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 ## Preview a fillet in 1.24
 
@@ -169,6 +169,15 @@ Tilt a component about X or Y, or use Assemble to edit a specific joint’s rela
 **Try the [four-part example](examples/Coupled-clearances.omega3d)**. Open the project and select the orange fourth box. Change Width from 36 to 42 mm. The horizontal gap changes from 6 to 0.3 mm and the vertical gap from 6 to about 11.014 mm. The two distances from the first box to the third and fourth boxes stay fixed. Undo restores both clearances. This example demonstrates geometry only. The upper boxes are suspended above the bed.
 
 ![Front view of the four-part assembly with the orange end block widened to 42 mm](docs/coupled.png)
+
+**Minimum clearance in 1.34**. In **Assemble**, enter a minimum of 0–1000 mm beside a gap to protect that mate during later edits. A zero minimum prevents negative values. Clear the field to remove the limit. The current gap must already meet the minimum. Set a separate minimum on each mate you want to protect.
+
+Open [the protected example](examples/Minimum-clearances.omega3d) in 1.34 or later. Both driving gaps have a 0.5 mm minimum. Changing Box 4 from 36 to 38 mm succeeds. Trying 42 mm would reduce the horizontal gap to 0.3 mm, so Omega restores the previous edit state. Older builds ignore the limits.
+
+![Minimum clearance fields beside driven assembly gaps](docs/minimum.png)
+
+A single distance loop can switch to the other position if the nearer solution violates the minimum. Check the placement after each change. A coupled solve can reject a result even when a different solution exists. The limit applies to the mate parameter only. It cannot guarantee the shortest distance between actual surfaces or prevent interference elsewhere.
+
 
 The CAD worker uses [Replicad](https://github.com/sgenoud/replicad) and its [Open Cascade build](https://www.npmjs.com/package/replicad-opencascadejs). Versions are locked in package-lock.json. See license.replicad.txt and license.replicad-oc.txt. Run npm run build to regenerate the worker after replacing either dependency.
 

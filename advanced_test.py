@@ -171,4 +171,21 @@ with sync_playwright() as p:
     assert parts()==updated
     page.click('#undo')
     assert parts()[3]['w']==36
+    page.click('#assembly')
+    minimum=page.get_by_label('Minimum clearance 2 to 1',exact=True)
+    minimum.fill('0.5')
+    minimum.blur()
+    protected=parts()
+    assert protected[0]['links'][0]['minGap']==0.5
+    width.fill('42')
+    width.blur()
+    assert parts()==protected
+    page.click('#assembly')
+    assert minimum.input_value()=='0.5'
+    page.screenshot(path='dist/Minimum.png')
+    minimum.fill('')
+    minimum.blur()
+    width.fill('42')
+    width.blur()
+    assert abs(parts()[0]['links'][0]['gap']-0.3)<1e-6
     browser.close()

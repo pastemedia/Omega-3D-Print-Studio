@@ -1835,6 +1835,7 @@ $("assembly").onclick = () => {
   target.replaceChildren();
   driver.replaceChildren();
   $("loopPanel").hidden = !root;
+  $("minimumHelp").hidden = !root?.links.some(adjustable);
   if (root) {
     project.parts.forEach((p, i) => {
       if (i !== selected && p.group === current.group)
@@ -1864,7 +1865,14 @@ $("assembly").onclick = () => {
   }
   for (const link of root?.links || []) {
     const number = (id) => project.parts.findIndex((p) => p.uid === id) + 1;
-    const row = document.createElement("label");
+    const row = document.createElement("div");
+    row.className = "jointRow";
+    const fields = document.createElement("section");
+    const control = (name, input) => {
+      const label = document.createElement("label");
+      label.append(name, input);
+      fields.append(label);
+    };
     row.textContent =
       number(link.a) + " → " + number(link.b) + " · " + link.mode;
     if (link.mode === "Loop") {
@@ -1882,7 +1890,9 @@ $("assembly").onclick = () => {
         edit(() => root.links.splice(root.links.indexOf(link), 1));
         $("join").close();
       };
-      row.append(" · mm", value, remove);
+      control("Distance · mm", value);
+      fields.append(remove);
+      row.append(fields);
       $("joints").append(row);
       continue;
     }
@@ -1910,7 +1920,30 @@ $("assembly").onclick = () => {
         edit(() => (link.gap = gap));
         $("join").close();
       };
-      row.append(" · mm", field);
+      control("Gap · mm", field);
+      const limit = document.createElement("input");
+      limit.type = "number";
+      limit.min = "0";
+      limit.max = "1000";
+      limit.step = "any";
+      limit.placeholder = "No limit";
+      limit.value = link.minGap === undefined ? "" : String(link.minGap);
+      limit.setAttribute(
+        "aria-label",
+        "Minimum clearance " + number(link.a) + " to " + number(link.b),
+      );
+      limit.onchange = () => {
+        if (!limit.validity.valid) {
+          limit.reportValidity();
+          return;
+        }
+        edit(() => {
+          if (limit.value === "") delete link.minGap;
+          else link.minGap = limit.valueAsNumber;
+        });
+        $("join").close();
+      };
+      control("Minimum · mm", limit);
     }
     const turn = document.createElement("input");
     turn.type = "number";
@@ -1933,10 +1966,8 @@ $("assembly").onclick = () => {
       edit(() => (link.turn = angle));
       $("join").close();
     };
-    row.append(
-      link.mode === "Surface" ? " · Twist °" : " · Z rotation °",
-      turn,
-    );
+    control(link.mode === "Surface" ? "Twist °" : "Z rotation °", turn);
+    row.append(fields);
     $("joints").append(row);
     if (link.mode === "Surface") continue;
     const tilts = document.createElement("section");

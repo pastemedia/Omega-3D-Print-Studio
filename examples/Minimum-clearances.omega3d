@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "bed": "Prusa MK4S",
+  "parts": [
+    {
+      "kind": "Box",
+      "x": -42,
+      "y": 0,
+      "z": 0,
+      "w": 36,
+      "d": 36,
+      "h": 36,
+      "angle": 0,
+      "twist": 75,
+      "color": "#637b99",
+      "uid": 2,
+      "links": [
+        {
+          "a": 1,
+          "b": 2,
+          "mode": "Side",
+          "gap": 6,
+          "angle": 0,
+          "roll": 0,
+          "pitch": 0,
+          "turn": 0,
+          "offset": [
+            42,
+            0,
+            0
+          ],
+          "dx": 42,
+          "dy": 0,
+          "dz": 0,
+          "minGap": 0.5
+        },
+        {
+          "a": 3,
+          "b": 1,
+          "mode": "Stack",
+          "gap": 6,
+          "angle": 0,
+          "roll": 0,
+          "pitch": 0,
+          "turn": 0,
+          "offset": [
+            0,
+            0,
+            42
+          ],
+          "dx": 0,
+          "dy": 0,
+          "dz": 42,
+          "minGap": 0.5
+        },
+        {
+          "a": 4,
+          "b": 3,
+          "mode": "Side",
+          "gap": 6,
+          "angle": 0,
+          "roll": 0,
+          "pitch": 0,
+          "turn": 0,
+          "offset": [
+            42,
+            0,
+            0
+          ],
+          "dx": 42,
+          "dy": 0,
+          "dz": 0
+        },
+        {
+          "mode": "Loop",
+          "a": 2,
+          "b": 3,
+          "driverA": 1,
+          "driverB": 2,
+          "distance": 59.396969619669996
+        },
+        {
+          "mode": "Loop",
+          "a": 2,
+          "b": 4,
+          "driverA": 3,
+          "driverB": 1,
+          "distance": 93.91485505499116
+        }
+      ],
+      "group": 3
+    },
+    {
+      "kind": "Box",
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "w": 36,
+      "d": 36,
+      "h": 36,
+      "angle": 0,
+      "twist": 75,
+      "color": "#548dcc",
+      "uid": 1,
+      "group": 3
+    },
+    {
+      "kind": "Box",
+      "x": 0,
+      "y": 0,
+      "z": 42,
+      "w": 36,
+      "d": 36,
+      "h": 36,
+      "angle": 0,
+      "twist": 75,
+      "color": "#47cdb6",
+      "uid": 3,
+      "group": 3
+    },
+    {
+      "kind": "Box",
+      "x": 42,
+      "y": 0,
+      "z": 42,
+      "w": 36,
+      "d": 36,
+      "h": 36,
+      "angle": 0,
+      "twist": 75,
+      "color": "#efa856",
+      "uid": 4,
+      "group": 3
+    }
+  ]
+}
