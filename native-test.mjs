@@ -153,3 +153,39 @@ for (const arc_fitting of ["emit_center", "disabled"]) {
     "bytes",
   );
 }
+
+// Confirm that the emitted file, per-layer index and whole-job summary agree.
+const capped = await sliceNative(exe, ini, {
+  ...job,
+  settings: { max_volumetric_speed: 5.5 },
+});
+const path = capped.report.path;
+assert.match(capped.bytes.toString(), /^; max_volumetric_speed = 5\.5\s*$/m);
+assert.ok(path.peakLayer && path.peakFlow > 0);
+assert.equal(path.flow[0].limit, 5.5);
+assert.equal(path.flow[1].limit, 5.5);
+const peakFrame = capped.layer(path.peakLayer);
+assert.ok(
+  Math.abs(peakFrame.rates[peakFrame.peakIndex / 6] - path.peakFlow) < 1e-4,
+);
+const sourceLine = path.flowLayers[path.peakLayer - 1].line;
+assert.match(
+  capped.bytes.toString().split("\n")[sourceLine - 1],
+  /^G[0123] .*E/,
+);
+assert.equal(
+  path.flow.reduce((n, t) => n + t.moves, 0),
+  path.extrusions,
+);
+assert.equal(
+  path.flow.reduce((n, t) => n + t.over, 0),
+  path.flowLayers.reduce((n, l) => n + l.over, 0),
+);
+console.log(
+  "Peak flow",
+  path.peakFlow,
+  "mm3/s at layer",
+  path.peakLayer,
+  "line",
+  sourceLine,
+);

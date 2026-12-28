@@ -592,6 +592,20 @@
         <div>
           <canvas width="900" height="740" id="pathCanvas"></canvas>
           <p id="pathStatus" role="status"></p>
+          <div id="flowDetails" hidden>
+            <canvas
+              id="flowPlot"
+              width="900"
+              height="92"
+              aria-label="Peak commanded flow per layer"
+            ></canvas>
+            <p id="flowReadout"></p>
+            <section>
+              <button id="nextFlow">Next flagged layer</button
+              ><button id="peakLayer">Go to peak</button
+              ><button id="flowSave">Export layer CSV</button>
+            </section>
+          </div>
         </div>
         <div>
           <h3>Layer playback</h3>
@@ -612,6 +626,12 @@
             ><input id="pathCurves" type="checkbox" /> Highlight G2/G3
             arcs</label
           >
+          <label><input id="pathFlow" type="checkbox" /> Colour by flow</label>
+          <div id="flowKey" hidden>
+            <div class="flowRamp"></div>
+            <p id="flowLegend"></p>
+            <p id="flowTools"></p>
+          </div>
           <p id="toolKey"></p>
           <h3>Whole job</h3>
           <p id="pathTotals"></p>
@@ -745,6 +765,14 @@
               </select></label
             >
             <label
+              >Print flow limit · mm³/s<input
+                name="max_volumetric_speed"
+                type="number"
+                min=".1"
+                max="200"
+                step=".1"
+            /></label>
+            <label
               >Arc fitting<select name="arc_fitting">
                 <option value="">Profile</option>
                 <option value="disabled">Straight segments</option>
@@ -861,7 +889,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.14.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.15.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

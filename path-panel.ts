@@ -1,6 +1,6 @@
 const $ = (id: string) => document.getElementById(id) as any;
 const palette = ["#56e3c6", "#f7ab58", "#b993ff", "#ff7597", "#63b5ff"];
-export function showReview(bridge, report, bed) {
+export function showReview(bridge, report, bed, download) {
   const dialog = $("paths"),
     canvas = $("pathCanvas"),
     ctx = canvas.getContext("2d"),
@@ -9,12 +9,147 @@ export function showReview(bridge, report, bed) {
     status = $("pathStatus");
   const summary = report.path;
   const [w, d] = bed;
+  const flow = $("pathFlow"),
+    plot = $("flowPlot");
+  const rateColor = (rate, t) => {
+    if (rate < 0) return "#a6aebf";
+    const limit = summary.flow[t].limit;
+    if (limit && rate > limit * 1.01) return "#ff4057";
+    const fraction = Math.min(1, rate / (summary.peakFlow || 1));
+    return "hsl(" + (210 - 170 * fraction) + " 88% 62%)";
+  };
+  // Keep isolated violations visible even when several layers share a pixel.
+  const bins = Array.from({ length: Math.min(900, summary.layers) }, () => ({
+    peak: -1,
+    over: 0,
+    tool: null,
+    index: 0,
+  }));
+  summary.flowLayers.forEach((row, i) => {
+    const bin = bins[Math.floor((i * bins.length) / summary.layers)];
+    if (row.peak > bin.peak) {
+      bin.peak = row.peak;
+      bin.tool = row.tool;
+      if (!bin.over) bin.index = i;
+    }
+    if (row.over && !bin.over) {
+      bin.over = row.over;
+      bin.index = i;
+    }
+  });
+  function chart() {
+    const c = plot.getContext("2d"),
+      rows = summary.flowLayers;
+    c.fillStyle = "#101722";
+    c.fillRect(0, 0, 900, 92);
+    for (let i = 0; i < bins.length; i++) {
+      const r = bins[i],
+        height = Math.max(2, (r.peak / (summary.peakFlow || 1)) * 82);
+      c.fillStyle = r.over
+        ? "#ff4057"
+        : r.tool === null
+          ? "#a6aebf"
+          : rateColor(r.peak, r.tool);
+      c.fillRect(
+        (i * 900) / bins.length,
+        90 - height,
+        Math.max(1, 900 / bins.length - 1),
+        height,
+      );
+    }
+    c.fillStyle = "white";
+    c.fillRect(((frame.number - 0.5) * 900) / rows.length - 1, 0, 2, 92);
+    const row = rows[frame.number - 1];
+    $("flowReadout").textContent =
+      (row.line === null
+        ? "No measured extrusion"
+        : "Layer peak " +
+          row.peak.toFixed(2) +
+          " mm³/s · T" +
+          row.tool +
+          " · line " +
+          row.line) +
+      " · " +
+      row.over +
+      " over limit · " +
+      row.unknown +
+      " unknown" +
+      (row.firstOver ? " · First flagged line " + row.firstOver : "");
+  }
+  function jump(n) {
+    slider.value = n;
+    progress.value = 100;
+    load();
+  }
+  plot.onclick = (e) =>
+    jump(
+      bins[
+        Math.min(
+          bins.length - 1,
+          Math.floor((e.offsetX * bins.length) / plot.clientWidth),
+        )
+      ].index + 1,
+    );
+  const flagged = summary.flowLayers.flatMap((row, i) =>
+    row.over ? [i + 1] : [],
+  );
+  $("nextFlow").disabled = !flagged.length;
+  $("nextFlow").onclick = () =>
+    jump(flagged.find((n) => n > slider.valueAsNumber) ?? flagged[0]);
+  $("peakLayer").disabled = !summary.peakLayer;
+  $("peakLayer").onclick = () => jump(summary.peakLayer);
+  $("flowSave").onclick = () =>
+    download(
+      "flow.csv",
+      [
+        "layer,peak_mm3_s,tool,gcode_line,moves_over_limit,unknown_moves,first_flagged_line,peak_tool_limit_mm3_s",
+        ...summary.flowLayers.map((r, i) =>
+          [
+            i + 1,
+            r.line === null ? "" : r.peak,
+            r.tool,
+            r.line,
+            r.over,
+            r.unknown,
+            r.firstOver,
+            r.tool === null ? "" : summary.flow[r.tool].limit,
+          ].join(","),
+        ),
+      ].join("\n"),
+    );
+  $("flowTools").textContent = summary.flow
+    .filter((t) => t.moves)
+    .map(
+      (t) =>
+        "T" +
+        t.tool +
+        " · " +
+        (t.unknown === t.moves ? "unknown" : t.peak.toFixed(2) + " peak") +
+        " · " +
+        (t.limit ? t.limit + " limit" : "no limit"),
+    )
+    .join("\n");
+  $("flowLegend").textContent =
+    "0 – " +
+    summary.peakFlow.toFixed(2) +
+    " mm³/s · Red >101% of limit · Grey unknown · White ring marks layer peak";
+  flow.checked = false;
+  flow.onchange = () => {
+    $("flowKey").hidden = $("flowDetails").hidden = !flow.checked;
+    $("toolKey").hidden = flow.checked;
+    $("pathCurves").disabled = flow.checked || !summary.arcs;
+    draw();
+  };
   let frame,
     serial = 0;
   function draw() {
     ctx.fillStyle = "#101722";
     ctx.fillRect(0, 0, 900, 740);
-    if (!frame) return;
+    if (!frame) {
+      $("flowReadout").textContent = "";
+      return;
+    }
+    if (flow.checked) chart();
     const a = frame.segments,
       n = Math.floor((progress.valueAsNumber * a.length) / 600) * 6;
     let minX = 0,
@@ -70,17 +205,30 @@ export function showReview(bridge, report, bed) {
       if (t >= 0) tools.add(t);
       peak = Math.max(peak, a[i + 5]);
       ctx.strokeStyle =
-        highlight && frame.curved[i / 6]
-          ? t < 0
-            ? "#ff91ce99"
-            : "#ff91ce"
-          : t < 0
-            ? "#9bb3ce77"
-            : palette[t];
+        flow.checked && t >= 0
+          ? rateColor(frame.rates[i / 6], t)
+          : !flow.checked && highlight && frame.curved[i / 6]
+            ? t < 0
+              ? "#ff91ce99"
+              : "#ff91ce"
+            : t < 0
+              ? "#9bb3ce77"
+              : palette[t];
       ctx.lineWidth = (t < 0 ? 1.2 : 2) / scale;
       ctx.beginPath();
       ctx.moveTo(a[i], a[i + 1]);
       ctx.lineTo(a[i + 2], a[i + 3]);
+      ctx.stroke();
+    }
+    if (flow.checked && frame.peakIndex >= 0 && frame.peakIndex < n) {
+      const i = frame.peakIndex;
+      ctx.beginPath();
+      ctx.arc(a[i], a[i + 1], 11 / scale, 0, 2 * Math.PI);
+      ctx.strokeStyle = "#161621";
+      ctx.lineWidth = 6 / scale;
+      ctx.stroke();
+      ctx.strokeStyle = "white";
+      ctx.lineWidth = 3 / scale;
       ctx.stroke();
     }
     if (n) {
@@ -160,5 +308,6 @@ export function showReview(bridge, report, bed) {
     frame = null;
   };
   dialog.showModal();
+  flow.onchange();
   load();
 }

@@ -70,6 +70,14 @@ function replay(text, s, events) {
       s.tool = t;
       continue;
     }
+    if (["M200", "M220", "M221"].includes(op)) {
+      if (op === "M200") s.flowModeUnknown = true;
+      else if (!/^M22[01]\s+S100(?:\.0+)?$/.test(code))
+        events.warn(
+          "Firmware speed or flow overrides excluded from flow estimate",
+        );
+      continue;
+    }
     const heat = ["M104", "M109", "M140", "M190"].includes(op);
     const arc = op === "G2" || op === "G3";
     if (!heat && !arc && op !== "G0" && op !== "G1" && op !== "G92") {
@@ -184,15 +192,70 @@ function replay(text, s, events) {
       s.X != null &&
       s.Y != null &&
       (x !== s.X || y !== s.Y || arc)
-    )
-      events.move(x, y, s.X, s.Y, deposit, curve, s);
+    ) {
+      const distance = curve ? curve.length : Math.hypot(s.X - x, s.Y - y);
+      const length = Math.hypot(distance, s.Z - z);
+      // Nominal extrusion demand along this move, before acceleration or
+      // firmware compensation. Compute once per command, not per arc chord.
+      const factor = s.flowFactors[s.tool];
+      const rate =
+        deposit && factor > 0 && !s.flowModeUnknown && z !== null && s.feed > 0
+          ? (delta * factor * s.feed) / (60 * length)
+          : null;
+      events.move(
+        x,
+        y,
+        s.X,
+        s.Y,
+        deposit,
+        curve,
+        s,
+        Number.isFinite(rate) ? rate : null,
+      );
+    }
   }
 }
 
-export function reviewPaths(text, printer, tower = null) {
+// PrusaSlicer writes the effective settings as comments, including inherited
+// defaults absent from a partial INI. Never guess a missing filament diameter.
+function flowSettings(text, profile, tools) {
+  const values = { ...profile };
+  for (const [, key, value] of text.matchAll(
+    /^; (filament_diameter|filament_max_volumetric_speed|max_volumetric_speed|use_volumetric_e) = ([^\r\n]*)/gm,
+  ))
+    values[key] = value.trim();
+  const number = (key, i) => {
+    const list = String(values[key] ?? "").split(",");
+    const n = Number(list.length === 1 ? list[0] : list[i]);
+    return n > 0 && Number.isFinite(n) ? n : 0;
+  };
+  return Array.from({ length: tools }, (_, tool) => {
+    const diameter = number("filament_diameter", tool);
+    const caps = [
+      number("filament_max_volumetric_speed", tool),
+      number("max_volumetric_speed", 0),
+    ].filter(Boolean);
+    const factor =
+      String(values.use_volumetric_e) === "1"
+        ? 1
+        : (Math.PI * diameter ** 2) / 4;
+    return {
+      tool,
+      factor,
+      limit: caps.length ? Math.min(...caps) : null,
+      peak: 0,
+      over: 0,
+      unknown: 0,
+      moves: 0,
+    };
+  });
+}
+export function reviewPaths(text, printer, tower = null, profile = {}) {
   const machine = machines[printer];
   if (!machine) throw Error("Unsupported FDM printer.");
+  const flow = flowSettings(text, profile, machine.tools);
   const state = {
+    flowFactors: flow.map((t) => t.factor),
     X: null,
     Y: null,
     Z: null,
@@ -214,6 +277,10 @@ export function reviewPaths(text, printer, tower = null) {
     layers = [],
     heaters = new Map();
   const summary = {
+    flow,
+    flowLayers: [],
+    peakFlow: 0,
+    peakLayer: 0,
     extrusions: 0,
     travel: 0,
     print: 0,
@@ -226,6 +293,13 @@ export function reviewPaths(text, printer, tower = null) {
   replay(text, state, {
     layer(index, s) {
       if (layers.length >= 20000) throw Error("Too many layers to review.");
+      summary.flowLayers.push({
+        peak: 0,
+        tool: null,
+        line: null,
+        over: 0,
+        unknown: 0,
+      });
       layers.push({
         index,
         state: { ...s, layer: s.layer - 1, line: s.line - 1 },
@@ -239,9 +313,29 @@ export function reviewPaths(text, printer, tower = null) {
     warn(m) {
       if (warnings.size < 10) warnings.add(m);
     },
-    move(x, y, u, v, deposit, arc, s) {
+    move(x, y, u, v, deposit, arc, s, rate) {
       if (deposit) {
         summary.extrusions++;
+        const tool = flow[s.tool],
+          layer = summary.flowLayers[s.layer - 1];
+        tool.moves++;
+        if (rate === null) {
+          tool.unknown++;
+          layer.unknown++;
+        } else {
+          tool.peak = Math.max(tool.peak, rate);
+          if (rate > layer.peak)
+            Object.assign(layer, { peak: rate, tool: s.tool, line: s.line });
+          if (rate > summary.peakFlow) {
+            summary.peakFlow = rate;
+            summary.peakLayer = s.layer;
+          }
+          if (tool.limit && rate > tool.limit * 1.01) {
+            tool.over++;
+            layer.over++;
+            layer.firstOver ??= s.line;
+          }
+        }
         const heater = "T" + (machine.mmu ? 0 : s.tool);
         if (!heaters.get(heater))
           warnings.add(
@@ -264,14 +358,26 @@ export function reviewPaths(text, printer, tower = null) {
       warnings.add(
         heater + " last explicit target " + t + " °C · verify shutdown",
       );
+  for (const tool of flow) {
+    if (tool.over)
+      warnings.add(
+        "T" + tool.tool + " · " + tool.over + " moves over flow limit by >1%",
+      );
+    if (tool.unknown)
+      warnings.add(
+        "T" + tool.tool + " · flow unavailable for " + tool.unknown + " moves",
+      );
+  }
   if (!summary.nozzle) warnings.add("No explicit nozzle heating detected");
   function layer(number) {
     if (!Number.isInteger(number) || number < 1 || number > layers.length)
       throw Error("Layer out of range.");
     const { index, state: s } = layers[number - 1];
     const segments = [],
-      curved = [];
-    let z = null;
+      curved = [],
+      rates = [];
+    let z = null,
+      peakIndex = -1;
     replay(
       text.slice(index, layers[number]?.index ?? text.length),
       { ...s },
@@ -279,13 +385,16 @@ export function reviewPaths(text, printer, tower = null) {
         layer() {},
         warn() {},
         heat() {},
-        move(x, y, u, v, deposit, arc, p) {
+        move(x, y, u, v, deposit, arc, p, rate) {
           if (deposit && z === null) z = p.Z;
+          if (p.line === summary.flowLayers[number - 1].line)
+            peakIndex = segments.length;
           function line(x, y, u, v) {
             if (segments.length >= 600000)
               throw Error("Layer exceeds 100,000 preview segments.");
             segments.push(x, y, u, v, deposit ? p.tool : -1, p.feed);
             curved.push(arc ? 1 : 0);
+            rates.push(rate ?? -1);
           }
           if (arc) arc.trace(line);
           else line(x, y, u, v);
@@ -294,8 +403,10 @@ export function reviewPaths(text, printer, tower = null) {
     );
     return {
       number,
+      peakIndex,
       z,
       curved: new Uint8Array(curved),
+      rates: new Float32Array(rates),
       segments: new Float32Array(segments),
     };
   }

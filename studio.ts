@@ -1459,7 +1459,7 @@ $("make").onclick = () => {
           if (bridge.layer && r.path) {
             $("pathOpen").hidden = false;
             $("pathOpen").onclick = () =>
-              showReview(bridge, r, beds[project.bed]);
+              showReview(bridge, r, beds[project.bed], download);
           }
         } catch (e) {
           $("jobStatus").textContent = e.message;

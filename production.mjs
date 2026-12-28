@@ -61,7 +61,7 @@ export async function sliceNative(
     if ((await stat(path)).size > 192e6) throw Error("Output exceeds 192 MB.");
     const bytes = await readFile(path);
     const text = bytes.toString();
-    const paths = reviewPaths(text, project.bed, tower);
+    const paths = reviewPaths(text, project.bed, tower, conf);
     const stats = parseStats(text, plan, rates);
     return {
       bytes,

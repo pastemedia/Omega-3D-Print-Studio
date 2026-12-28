@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { reviewPaths } from "./path-review.mjs";
 const start =
+  "; filament_diameter = 1.75\n" +
   "M104 S215\nM190 R60\nG21\nG90\nM83\nG28\n;LAYER_CHANGE\nG1 X10 Y12 Z.2 F600\n";
 const job = (lines, bed = "Prusa MK4S") => reviewPaths(start + lines, bed);
 test("layer checkpoints restore XYZ, E, tool and feed on random access", () => {
@@ -175,4 +176,75 @@ test("arc fitting is inherited unless explicitly overridden", () => {
     "arc_fitting = emit_center",
   );
   assert.throws(() => processProfile(ini, conf, { arc_fitting: "other" }));
+});
+test("tool diameters, lower active limits and source lines survive layer jumps", () => {
+  const gcode =
+    "G90\nM83\nG1 X10 Y12 Z0.2 F600\n;LAYER_CHANGE\nG1 X20 E1\nT1\n;LAYER_CHANGE\nG1 E-1\nG1 E1\nG1 Y22 E1\n; filament_diameter = 2,3\n; filament_max_volumetric_speed = 3,0\n; max_volumetric_speed = 6";
+  const r = reviewPaths(gcode, "Prusa XL 2T", null, {
+    filament_diameter: "1.75",
+  });
+  assert.deepEqual(
+    r.summary.flow.map((t) => [t.moves, t.limit, t.over]),
+    [
+      [1, 3, 1],
+      [1, 6, 1],
+    ],
+  );
+  assert.equal(r.summary.peakLayer, 2);
+  assert.equal(r.summary.flowLayers[1].firstOver, 10);
+  assert.equal(r.summary.flowLayers[0].line, 5);
+  assert.ok(Math.abs(r.layer(2).rates[0] - 2.25 * Math.PI) < 1e-5);
+  assert.ok(Math.abs(r.layer(1).rates[0] - Math.PI) < 1e-5);
+  assert.equal(r.layer(2).peakIndex, 0);
+});
+test("helical command uses 3D length and one rate for all preview chords", () => {
+  const r = job(
+    "G2 I5 Z3.2 E2\n; use_volumetric_e = 1\n; max_volumetric_speed = 0.5",
+  );
+  const expected = 20 / Math.hypot(10 * Math.PI, 3);
+  assert.ok(Math.abs(r.summary.peakFlow - expected) < 1e-10);
+  const frame = r.layer(1);
+  assert.equal(frame.rates.length, frame.segments.length / 6);
+  assert.ok(
+    frame.rates.length > 10 &&
+      frame.rates.every((x) => Math.abs(x - expected) < 1e-6),
+  );
+  assert.equal(r.summary.flow[0].over, 1);
+});
+test("relative and absolute E skip travel and retractions and respect 1% margin", () => {
+  const r = job(
+    "M82\nG92 E10\nG1 X20 E11.005\nG1 E10\nG1 X30 E11.02\nG0 X40\n; use_volumetric_e = 1\n; max_volumetric_speed = 1",
+  );
+  assert.equal(r.summary.flow[0].moves, 2);
+  assert.equal(r.summary.flow[0].over, 1);
+  assert.equal(r.layer(1).peakIndex, 6);
+  assert.equal(r.layer(1).rates[2], -1);
+});
+test("unknown diameter, feed and firmware-dependent units stay unknown", () => {
+  for (const setup of ["F600", ""]) {
+    const r = reviewPaths(
+      "M83\n;LAYER_CHANGE\nG1 X10 Y10 Z.2 " + setup + "\nG1 X20 E1",
+      "Prusa MK4S",
+      null,
+      setup ? {} : { filament_diameter: 1.75 },
+    );
+    assert.equal(r.summary.flow[0].unknown, 1);
+    assert.equal(r.summary.peakLayer, 0);
+    assert.equal(r.layer(1).rates[0], -1);
+  }
+  const r = job("M200 D1.75\nG1 X30 E1");
+  assert.equal(r.summary.flow[0].unknown, 1);
+});
+test("flow override accepts decimal limits and preserves profile when blank", () => {
+  const ini = "max_volumetric_speed = 10",
+    conf = { nozzle_diameter: "0.4" };
+  assert.equal(processProfile(ini, conf, { max_volumetric_speed: "" }), ini);
+  assert.equal(
+    processProfile(ini, conf, { max_volumetric_speed: 5.5 }),
+    "max_volumetric_speed = 5.5",
+  );
+  for (const value of [-1, 0, NaN, Infinity, "20", 201])
+    assert.throws(() =>
+      processProfile(ini, conf, { max_volumetric_speed: value }),
+    );
 });

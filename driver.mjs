@@ -196,6 +196,7 @@ export function processProfile(ini, conf, settings = {}) {
     top_solid_layers: [1, 20],
     bottom_solid_layers: [1, 20],
     fill_density: [0, 99],
+    max_volumetric_speed: [0.1, 200],
   };
   const choices = {
     arc_fitting: ["disabled", "emit_center"],
@@ -210,7 +211,8 @@ export function processProfile(ini, conf, settings = {}) {
         !Number.isFinite(value) ||
         value < lo ||
         value > hi ||
-        (key !== "layer_height" && !Number.isInteger(value))
+        (!["layer_height", "max_volumetric_speed"].includes(key) &&
+          !Number.isInteger(value))
       )
         throw Error("Check " + key + " (" + lo + "–" + hi + ").");
     } else if (!Object.hasOwn(choices, key) || !choices[key].includes(value))

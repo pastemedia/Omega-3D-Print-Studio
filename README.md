@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.14.0
+# Omega 3D Print Studio Pro 1.15.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.14.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.15.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 ## Inspect a part before slicing
 
@@ -131,6 +131,18 @@ The job totals show straight and curved XY distances and the highest explicit no
 The review rejects annotated XY extrusions with unknown positions or paths outside the nominal volume. It also rejects unavailable numbered tools, inch mode, explicit XYZ resets, nonpositive feed rates and common heater commands requesting more than 290 °C at a nozzle or 120 °C at the bed. These are software screening limits. Your machine, build surface and material can require lower limits.
 
 Only annotated print layers are drawn. The viewer excludes custom sections. It checks arc extrema independently of preview resolution. It cannot model arbitrary firmware commands, tool offsets, priming, homing, levelling, parking or collision clearance. A successful scan does not establish that a file is safe to print.
+
+### Check commanded volumetric flow
+
+Leave **Print flow limit** blank to inherit the trusted INI. A positive override changes the print setting for this slice. Use a calibrated value for the hotend, material and temperature. The smaller positive limit from the print and filament settings is used per tool. Zero in a profile means that limit is disabled.
+
+Select **Colour by flow** in the native toolpath viewer. Blue through amber indicates increasing commanded flow across the job. Red marks a move more than 1% above its effective limit. The 1% display tolerance reduces rounding noise. Grey means the estimate is unavailable. If no limit is configured, the viewer shows rates without an over-limit judgement.
+
+![Flow review of a two-tool job with the layer peak on the purge tower](docs/flow.png)
+
+Click the graph to examine a layer, select **Go to peak** to find the highest estimated rate, or use **Next flagged layer** to cycle through violations. The white ring marks the start of the highest-flow move on the selected layer. With many layers, a graph column can represent multiple layers and selects a flagged layer first. **Export layer CSV** includes the peak tool and G-code line, count of flagged and unknown moves, first flagged line and peak tool limit. Layer and line numbers start at one.
+
+These are estimates from nominal feed and extrusion commands. Acceleration, firmware overrides, pressure advance and actual melt capacity can change the physical result. The analysis includes annotated purge-tower moves. Pure extrusion, retraction and custom sections are outside the estimate. It does not alter the reviewed file.
 
 ### Upload a reviewed FDM file
 

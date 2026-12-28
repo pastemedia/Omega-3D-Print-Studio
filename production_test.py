@@ -18,9 +18,9 @@ const job=JSON.parse(fs.readFileSync(0,'utf8'))
 const task=job.format==='resin'?sliceResin(process.argv[1],job):sliceNative(process.argv[1],fs.readFileSync('fixture.ini','utf8'),job)
 task.then(({report,layer})=>{
  const previews={}
- if(layer)for(const i of [1,report.path.layers]){
+ if(layer)for(const i of [1,report.path.layers,report.path.peakLayer,...report.path.flowLayers.flatMap((r,i)=>r.over?[i+1]:[])]){
  const r=layer(i)
- previews[i]={...r,segments:[...r.segments],curved:[...r.curved]}
+ previews[i]={...r,segments:[...r.segments],curved:[...r.curved],rates:[...r.rates]}
  }
  console.log(JSON.stringify({report,previews}))
 })
@@ -69,6 +69,7 @@ with sync_playwright() as p:
     page.fill('[name=perimeters]','3')
     page.fill('[name=fill_density]','23')
     page.select_option('[name=fill_pattern]','gyroid')
+    page.fill('[name=max_volumetric_speed]','5.5')
     page.click('#native')
     page.wait_for_selector('#saveJob:enabled')
     assert '3 walls · 23% · gyroid' in page.inner_text('#cost')
@@ -85,6 +86,24 @@ with sync_playwright() as p:
     last=page.locator('#pathLayer').get_attribute('max')
     page.wait_for_selector(f'#pathStatus:has-text("Layer {last} /")')
     page.screenshot(path="dist/Toolpaths.png")
+    page.check('#pathFlow')
+    assert '5.5 limit' in page.inner_text('#flowTools'),page.inner_text('#flowTools')
+    with page.expect_download() as output:
+        page.click('#flowSave')
+    rows=output.value.path().read_text().splitlines()[1:]
+    assert len(rows)==int(last)
+    peak=max(rows,key=lambda line:float(line.split(',')[1] or 0)).split(',')
+    page.click('#peakLayer')
+    page.wait_for_selector(f'#pathStatus:has-text("Layer {peak[0]} /")')
+    assert 'line '+peak[3] in page.inner_text('#flowReadout')
+    page.screenshot(path="dist/Flow.png")
+    flagged=[int(row.split(',')[0]) for row in rows if int(row.split(',')[4])]
+    if flagged:
+        page.click('#nextFlow')
+        selected=next((n for n in flagged if n>int(peak[0])),flagged[0])
+        page.wait_for_selector(f'#pathStatus:has-text("Layer {selected} /")')
+        assert 'First flagged line' in page.inner_text('#flowReadout')
+    page.uncheck('#pathFlow')
     page.locator('#pathProgress').press('Home')
     assert '0 /' in page.inner_text('#pathStatus')
     page.click('#pathClose')
@@ -107,7 +126,8 @@ with sync_playwright() as p:
     assert not page.input_value('#netKey')
     page.fill('#netKey','discard-on-close')
     page.click('#netClose')
-    page.wait_for_function("document.getElementById('netKey').value === ''")
+    from playwright.sync_api import expect
+    expect(page.locator("#netKey")).to_have_value("")
     page.locator('#prices input').first.fill('1900')
     assert page.is_hidden('#transfer')
     assert page.is_hidden("#pathOpen")

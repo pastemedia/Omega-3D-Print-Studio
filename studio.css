@@ -1013,3 +1013,34 @@ button {
   color: #ffbf77;
   overflow-wrap: anywhere;
 }
+#flowPlot {
+  position: static;
+  width: 100%;
+  cursor: crosshair;
+  border-radius: 6px;
+}
+#flowTools {
+  white-space: pre-line;
+  color: #a1ebdb;
+}
+#flowKey p {
+  font-size: 12px;
+}
+.flowRamp {
+  height: 7px;
+  border-radius: 5px;
+  background: linear-gradient(
+    to right,
+    #499ff3,
+    #49efea,
+    #49ef62,
+    #d8ef49,
+    #f3bc49
+  );
+}
+#flowDetails section {
+  margin-block: 6px;
+}
+#paths #flowReadout {
+  color: #cad9ed;
+}
