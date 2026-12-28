@@ -1,3 +1,4 @@
+import { recoveryPanel } from "./recovery.mjs";
 import { showReview } from "./path-panel";
 import { showIslands } from "./island-panel";
 import { inspectionPanel } from "./inspection";
@@ -110,14 +111,8 @@ let project = { version: 1, bed: "Prusa MK4S", parts: [part("Vase")] },
 let past: string[] = [],
   future: string[] = [];
 const snapshot = () => JSON.stringify(project);
-const recovery = "omega3d-draft";
-try {
-  const saved = JSON.parse(localStorage.getItem(recovery) || "null");
-  if (valid(saved)) {
-    rebuild(saved.parts);
-    project = saved;
-  }
-} catch {}
+document.body.inert = true;
+let autosave;
 function view(direction = [0.72, -1, 0.76], focus = false) {
   const [w, d, h] = beds[project.bed],
     o = project.parts[selected];
@@ -532,15 +527,7 @@ function refresh() {
   $("meshRound").disabled = $("roundEdges").disabled = !project.parts[selected];
   updateReport();
   draw();
-  try {
-    localStorage.setItem(recovery, snapshot());
-  } catch {
-    try {
-      localStorage.removeItem(recovery);
-    } catch {}
-    $("status").textContent +=
-      " · Autosave unavailable — save the project manually";
-  }
+  autosave?.(snapshot(), project);
 }
 let down = [0, 0];
 function surface(e) {
@@ -913,6 +900,7 @@ $("exportBtn").onclick = () => {
   download("stl", new STLExporter().parse(objects, { binary: true }));
 };
 window.addEventListener("keydown", (e) => {
+  if (document.body.inert) return;
   if (e.key === "Escape" && stroke) {
     e.preventDefault();
     abortStroke(stroke, "Stroke cancelled.");
@@ -1736,6 +1724,29 @@ $("split").onclick = () => {
   });
   $("join").close();
 };
+autosave = await recoveryPanel({
+  decode(value) {
+    const data = JSON.parse(value);
+    if (!valid(data)) throw Error("Invalid project");
+    rebuild(data.parts);
+    return data;
+  },
+  restore(data, startup = false) {
+    if (startup) {
+      project = data;
+      selected = 0;
+      return true;
+    }
+    const ok = edit(() => {
+      project = data;
+      selected = 0;
+    });
+    if (ok) view();
+    return ok;
+  },
+  download,
+});
+document.body.inert = false;
 refresh();
 view();
 

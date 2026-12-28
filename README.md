@@ -1,6 +1,16 @@
-# Omega 3D Print Studio Pro 1.15.0
+# Omega 3D Print Studio Pro 1.16.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.15.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.16.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Recover a project
+
+Open **History** beside **Save project** to see recent drafts across all projects in this local profile. **Download** saves a separate .omega3d copy. **Restore** replaces the current plate and supports Undo. After an upgrade, the app imports a valid legacy draft when it finds no usable history. It removes that draft only after the new write commits.
+
+![Project history with restore and download controls](docs/recovery.png)
+
+Wait for **History · Saved** before closing. **History · Check** means the app skipped an unreadable draft. Inspect the recovered plate and download a copy. If **Save manually** appears, use **Save project** immediately and check available storage. Local history keeps up to 12 snapshots and 192 MB of serialized projects. Large plates leave room for fewer versions. Rapid edits can share one snapshot. New and Open also use this shared history.
+
+Keep separate files for important projects. Clearing the local profile removes history, and anyone with access to the profile can read those drafts. Avoid editing in multiple windows because the latest committed snapshot opens at startup.
 
 ## Inspect a part before slicing
 
@@ -34,7 +44,7 @@ Choose **Render** with a body selected. Pick one of eight finishes and adjust ro
 
 ## Getting started
 
-Start with the twisted vase or choose New for a blank plate. Pick a printer to set nominal build dimensions. X and Y use the bed centre, Base Z is measured from the plate before tilt. Rotation is about the centre. Use Drop to bed after tilting to set the lowest point to Z zero. Dimensions apply before rotation. Click a part or its list entry to edit it. Save a separate .omega3d project to keep parameters. The last draft is stored automatically. Ctrl+S/O, Ctrl+Z/Y, Ctrl+D and Delete are supported.
+Start with the twisted vase or choose New for a blank plate. Pick a printer to set nominal build dimensions. X and Y use the bed centre, Base Z is measured from the plate before tilt. Rotation is about the centre. Use Drop to bed after tilting to set the lowest point to Z zero. Dimensions apply before rotation. Click a part or its list entry to edit it. Save a separate .omega3d project to keep parameters. Check History for local autosave status. Ctrl+S/O, Ctrl+Z/Y, Ctrl+D and Delete are supported.
 
 Export STL writes all parts as separate triangular shells in millimetres, without colours or Boolean merging. Bounds checks use rotated geometry. Overlap warnings use bounding boxes and can be conservative. For wall screening, use Print inspection. For inter-part gaps, use Motion study. Neither establishes structural strength or slicer compatibility. Inspect the file and configure your actual machine in a dedicated slicer. Use a validated slicer and printer profile for machine-ready output.
 

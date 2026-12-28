@@ -17,8 +17,8 @@
         id="save"
       >
         Save project</button
-      ><span></span><button id="undo">↶ Undo</button
-      ><button id="redo">↷ Redo</button
+      ><button id="versions">History</button><span></span
+      ><button id="undo">↶ Undo</button><button id="redo">↷ Redo</button
       ><button class="primary" id="exportBtn">Export STL ↗</button>
     </header>
     <nav id="ribbon" aria-label="Design tools">
@@ -887,9 +887,15 @@
         </div>
       </div>
     </dialog>
+    <dialog id="historyPanel">
+      <form method="dialog"><button>Close</button></form>
+      <h2>Project history</h2>
+      <p id="historyInfo"></p>
+      <div id="historyList"></div>
+    </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.15.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.16.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

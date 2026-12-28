@@ -143,3 +143,13 @@ For each annotated depositing XY move, divide the positive E change times filame
 Run `node --test path-review.test.mjs` for per-tool diameter, effective limits, absolute and relative extrusion, unknown inputs and helical rates. Run `python production_test.py /path/to/prusa-slicer` to check CSV, navigation, invalidation and the preview. The native test compares the highest rate with its preview segment and emitted source line and reconciles tool counts with layer counts. No test fixture should be printed.
 
 The Windows 2.9.8 synthetic two-tool test under Wine reported 6.3992 mm³/s on layer 2, line 514, with a 5.5 mm³/s print setting. The separate 100-layer browser fixture flagged five commands, three on T0 and two on T1. These measurements describe the generated toolpaths, not the machine's sustainable output. The warning leaves the G-code unchanged.
+
+## 1.16 · Local project recovery
+
+Using Fusion's version history as a reference for finding, opening and recovering earlier work, my local recovery score rose from **4/10 to 8/10**. This is an engineering judgment, with two points each for failure isolation, integrity checks, history navigation, independent backups and recovery across devices. The old single draft supported basic reopening and manual export but could be deleted by a failed replacement. The new design scores 2, 2, 2, 2 and 0 respectively. It still depends on one local profile. The overall studio assessment remains **8.7/10** pending hardware qualification and broader CAD coverage.
+
+Run `npm run build` and `python recovery_test.py` with Playwright and Chromium. The fixture uses a 6 MB padded project to isolate storage from geometry performance. It checks reopening, legacy migration, download, undoable restore, fallback after corruption, rapid changes, interrupted writes, unavailable storage and the 12-entry limit. Metadata and content share one IndexedDB transaction. Startup checks SHA-256 and the project schema before rebuilding. This detects accidental damage and does not authenticate the author. The browser test cannot verify the native Electron close prompt or durability during a physical power failure.
+
+Chromium can cache storage grants. The quota test sets a one-byte limit before the app opens its database and verifies that the legacy draft is still available. A separate test aborts a replacement transaction on an existing 6 MB draft.
+
+One Windows PrusaSlicer 2.9.8 run under Wine rejected line 305 of the two-cylinder toolpath with arc fitting disabled during G-code review. The original output was unavailable for analysis. The full rerun and six additional slices passed with the same validation enabled. The underlying cause remains open. Keep this build in testing.

@@ -1044,3 +1044,39 @@ button {
 #paths #flowReadout {
   color: #cad9ed;
 }
+#versions.attention {
+  color: #ffd388;
+  border-color: #996a34;
+}
+#historyPanel {
+  width: min(720px, 94vw);
+}
+#historyPanel form {
+  float: right;
+}
+#historyPanel h2 {
+  margin-top: 4px;
+}
+#historyList {
+  max-height: 62vh;
+  overflow: auto;
+}
+#historyList > div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 13px 6px;
+  border-top: 1px solid #354251;
+}
+#historyList > div > div {
+  flex: 1;
+}
+#historyList > div > div > div,
+#historyInfo {
+  font-size: 13px;
+  color: #a5b4c6;
+  margin-top: 5px;
+}
+#historyList button:last-child {
+  color: #54dfc2;
+}
