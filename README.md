@@ -1,6 +1,16 @@
-# Omega 3D Print Studio Pro 1.20.0
+# Omega 3D Print Studio Pro 1.21.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.20.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.21.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Preview a fillet in 1.21
+
+Open **Edge fillet** or **Mesh fillet**, choose edges, set the radius and select **Preview**. Drag to orbit or scroll to zoom. Switch between **Original** and **Result** without changing the camera. **Edges** returns to the selectable wireframe. You can still use **Apply to mesh** directly if you want to skip the preview.
+
+![Shaded comparison of a rounded box with a readout of the volume change](docs/fillet-preview.png)
+
+The readout compares the local mesh volumes in mm³ and gives the result’s triangle count. A negative change indicates material removed. A positive change indicates material added. This is a net change for the selected part. It does not predict how much filament or resin the slicer will use.
+
+Choose **Apply result** to commit the inspected mesh, even if you’re viewing the original. **Close** discards the preview. Changing the selection, radius or transition option clears the cached result. Switching the list filter alone keeps it. Preview shows a single part in local coordinates. Check the assembly, linked copies and plate placement after applying. Undo restores the previous project.
 
 ## Blend outside corners in 1.20
 

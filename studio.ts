@@ -1,3 +1,4 @@
+import { filletPreview } from "./fillet-preview.mjs";
 import { recoveryPanel } from "./recovery.mjs";
 import { showReview } from "./path-panel";
 import { showIslands } from "./island-panel";
@@ -1783,7 +1784,12 @@ function roundEdges(direct) {
   cam.up.set(0, 0, 1);
   const orbit = new OrbitControls(cam, canvas);
   orbit.enablePan = false;
-  const render = () => display.render(lines, cam);
+  const comparison = filletPreview(g, lines, display, cam);
+  const preview = $("roundPreview");
+  apply.textContent = "Apply to mesh";
+  $("filletViews").inert = true;
+  let previewing = false;
+  const render = comparison.render;
   orbit.addEventListener("change", render);
   let timeout;
   let busy = false;
@@ -1805,26 +1811,44 @@ function roundEdges(direct) {
   filter.disabled = true;
   const list = $("edgeList");
   list.replaceChildren();
+  function setBusy(value) {
+    busy = value;
+    for (const el of [
+      $("edgeRadius"),
+      $("variable"),
+      transition,
+      filter,
+      selectCorners,
+      $("resetEdges"),
+      list,
+    ])
+      el.inert = value;
+    preview.disabled = apply.disabled = value || !chosen.size;
+  }
   function fail(message) {
-    busy = false;
+    setBusy(false);
     clearTimeout(timeout);
     msg.textContent = message;
-    apply.disabled = !chosen.size;
   }
   function run(data) {
-    busy = true;
-    apply.disabled = true;
+    setBusy(true);
     msg.textContent = "Building geometry…";
     timeout = setTimeout(() => {
       worker.terminate();
       fail("Operation timed out. Close and retry with a simpler body.");
-      apply.disabled = true;
+      preview.disabled = apply.disabled = true;
     }, 120000);
     worker.postMessage({ edgeJob: data });
   }
   dialog.onclose = () => {
     clearTimeout(timeout);
     worker.terminate();
+    setBusy(false);
+    preview.onclick = apply.onclick = null;
+    comparison.dispose();
+    $("resetEdges").onclick = null;
+    list.replaceChildren();
+    $("edgeSizes").replaceChildren();
     filter.onchange = null;
     selectCorners.onclick = null;
     transition.onchange = null;
@@ -1907,11 +1931,18 @@ function roundEdges(direct) {
     paint();
   }
   function revisedRadius() {
+    preview.disabled = busy || !chosen.size;
+    apply.textContent = "Apply to mesh";
+    comparison.reset();
     if (!busy && chosen.size)
       msg.textContent = "Radius changed · Apply to check clearance";
   }
   $("edgeRadius").oninput = revisedRadius;
-  function paint() {
+  function paint(invalidate = true) {
+    if (invalidate) {
+      comparison.reset();
+      apply.textContent = "Apply to mesh";
+    }
     $("edgeSizes").replaceChildren();
     for (const i of chosen) {
       const row = document.createElement("section");
@@ -1995,6 +2026,7 @@ function roundEdges(direct) {
           ? " · Allow up to two corner radii of space per end"
           : " · Use the same constant radius at each junction");
     apply.disabled = !chosen.size;
+    preview.disabled = !chosen.size || !!comparison.solid;
     render();
   }
   selectCorners.onclick = () => {
@@ -2015,6 +2047,7 @@ function roundEdges(direct) {
   let start;
   canvas.onpointerdown = (e) => (start = [e.clientX, e.clientY]);
   canvas.onclick = (e) => {
+    if (!comparison.picking || busy) return;
     if (!start || Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 4)
       return;
     const ray = new T.Raycaster();
@@ -2041,8 +2074,9 @@ function roundEdges(direct) {
   worker.onerror = () => fail("CAD engine unavailable.");
   worker.onmessage = ({ data }) => {
     clearTimeout(timeout);
+    if (!dialog.open) return;
     if (data.error) return fail(data.error);
-    busy = false;
+    setBusy(false);
     if (data.lines) {
       edgeCount = data.lines.length;
       inside = data.inside ?? [];
@@ -2076,7 +2110,7 @@ function roundEdges(direct) {
                     ({ id }) => inside[id] === (filter.value === "inside"),
                   ),
           );
-          if (!busy) paint();
+          if (!busy) paint(false);
         };
         if (rims.length) showEdges(loops);
       }
@@ -2112,6 +2146,7 @@ function roundEdges(direct) {
         .normalize()
         .multiplyScalar(bounds.getSize(new T.Vector3()).length() * 1.58);
       orbit.update();
+      $("filletViews").inert = false;
       paint();
       return;
     }
@@ -2120,13 +2155,26 @@ function roundEdges(direct) {
       const solid = fromTriangles(kernel, data.points);
       const { x, y, z, color, angle, roll, pitch } = source;
       Object.assign(solid, { x, y, z, color, angle, roll, pitch });
-      if (edit(() => replaceBody(selected, solid))) dialog.close();
-      else fail("Could not replace this body. Check assembly constraints.");
+      if (previewing) {
+        comparison.inspect(solid);
+        apply.textContent = "Apply result";
+        preview.disabled = true;
+        msg.textContent =
+          "Preview only · Compare Original and Result, or choose Edges to edit the selection.";
+      } else commit(solid);
     } catch (e) {
       fail(e.message);
     }
   };
-  apply.onclick = () =>
+  function commit(solid) {
+    if (project.parts[selected] !== source)
+      return fail("Selection changed. Close and try again.");
+    if (edit(() => replaceBody(selected, solid))) dialog.close();
+    else fail("Could not replace this body. Check assembly constraints.");
+  }
+  function calculate(asPreview) {
+    if (busy || !chosen.size) return;
+    previewing = asPreview;
     run({
       chosen: [...chosen],
       transition: direct && transition.checked,
@@ -2142,6 +2190,10 @@ function roundEdges(direct) {
         ]),
       ),
     });
+  }
+  preview.onclick = () => calculate(true);
+  apply.onclick = () =>
+    comparison.solid ? commit(comparison.solid) : calculate(false);
   run(job);
 }
 

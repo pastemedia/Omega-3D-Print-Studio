@@ -212,3 +212,11 @@ Using the variable blends in Fusion and SolidWorks as reference capabilities, I 
 For a 30 mm cube with 1, 2 and 3 mm radii along the three axis directions, the calculation predicted 421.494 mm³ removed. The 12,960-triangle mesh removed 423.255 mm³, a +0.418% difference. The reference splits the cut into eight 3 mm corner regions and twelve edge spans. Each edge has an 18 mm middle section and two 3 mm transition regions. For a cubic transition from a to b using h(t) = 3t² − 2t³, the mean square radius is ab + 13(b−a)²/35. Multiply this by the transition length and (1 − π/4) to obtain the ideal volume removed from the straight edge.
 
 The geometry suite checks both selection orders, unique directed edges with reverse partners, Euler characteristic, tapered ends and insufficient room. Browser checks exercise rejection before opt-in, retry, undo and redo. The native regression uses a 30 × 24 × 20 mm box with 1, 2 and 3 mm radii and checks every layer for toolpaths. All fixtures are for simulation.
+
+## 1.21 · Fillet inspection
+
+Using the preview-before-commit workflow in Fusion and SolidWorks as a reference, I rate fillet inspection **4/10 before and 8/10 after**. Earlier versions displayed selectable edges and supported Undo after committing. Both CAD and mesh fillets now have a shaded result, same-camera comparison, net volume change and explicit cancellation. Preview requires a button press and covers a single part. Linked instances and assembly constraints are resolved at commit. Overall studio assessment remains **8.7/10**.
+
+Run `python preview_fillet_test.py` after `npm run build`. The 36 mm cube with eight corners rounded to 5 mm changed from 46,656 to 44,496.629 mm³ with 3,356 output triangles. The test independently recomputes volume from the saved vertices and indexed faces, compares cropped viewport pixels across view switches, checks cache invalidation and exercises cancellation and undo. The reported volume is based on triangle geometry and can be unreliable on open or inconsistently wound input.
+
+The browser test counts geometry requests to ensure that committing a preview does not submit another job. The inside-bracket fixture in `fillet_test.py` confirms a +30.169 mm³ gain and checks that an individual radius edit clears the previous result.

@@ -68,6 +68,11 @@ with sync_playwright() as p:
     page.locator("#edgeSizes input").first.fill("1")
     page.locator("#edgeSizes input").last.fill("4")
     page.screenshot(path="dist/InsideFillet.png")
+    page.click("#roundPreview")
+    expect(page.locator("#filletStats")).to_contain_text("Δ +30.169 mm³", timeout=30000)
+    page.locator("#edgeSizes input").last.fill("3")
+    expect(page.locator("[data-view=result]")).to_be_disabled()
+    page.locator("#edgeSizes input").last.fill("4")
     page.click("#roundApply")
     page.wait_for_selector("#roundDialog", state="hidden")
     result = parts()[0]

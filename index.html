@@ -147,7 +147,15 @@
         ><button id="roundClose">Close</button>
       </section>
       <div id="edgeLayout">
-        <div id="edgeView"></div>
+        <div id="filletStage">
+          <div id="edgeView"></div>
+          <section id="filletViews" aria-label="Fillet comparison">
+            <button data-view="edges">Edges</button
+            ><button data-view="original">Original</button
+            ><button data-view="result">Result</button>
+          </section>
+          <div id="filletStats" role="status" hidden></div>
+        </div>
         <div id="edgeList"></div>
       </div>
       <details id="variable">
@@ -177,6 +185,7 @@
         >
           Select corners</button
         ><button id="resetEdges">Clear selection</button
+        ><button id="roundPreview">Preview</button
         ><button id="roundApply" class="primary">Apply to mesh</button>
       </section>
     </dialog>
@@ -915,7 +924,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.20.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.21.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>
