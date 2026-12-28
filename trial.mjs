@@ -33,7 +33,23 @@ function xyz(values, key) {
     "Invalid " + key + " XYZ measurements",
   );
 }
+function measurementBound(plan) {
+  if (!Object.hasOwn(plan, "measurementBoundMm")) return 0;
+  const bound = plan.measurementBoundMm;
+  assert(
+    Number.isFinite(bound) && bound > 0 && bound < Math.min(...plan.nominalMm),
+    "Invalid measurementBoundMm",
+  );
+  return bound;
+}
+function interval(value, margin) {
+  return value === null ? null : [Math.max(0, value - margin), value + margin];
+}
+function difference([low, high], [refLow, refHigh]) {
+  return [low - refHigh, high - refLow];
+}
 export function evaluate(plan, runs, allowEmpty = false) {
+  const bound = measurementBound(plan);
   assert(
     Array.isArray(runs) &&
       (allowEmpty || runs.length > 0) &&
@@ -64,11 +80,23 @@ export function evaluate(plan, runs, allowEmpty = false) {
     const spreadMm =
       values.length > 1 ? Math.max(...values) - Math.min(...values) : null;
     const axis = "XYZ"[i];
-    if (maxErrorMm !== null && maxErrorMm > plan.toleranceMm + 1e-9)
-      issues.push(axis + " exceeds tolerance");
-    if (spreadMm !== null && spreadMm > plan.maxSpreadMm + 1e-9)
-      issues.push(axis + " exceeds repeatability limit");
-    return { axis, maxErrorMm, spreadMm };
+    const errorRangeMm = interval(maxErrorMm, bound);
+    const spreadRangeMm = interval(spreadMm, 2 * bound);
+    for (const [range, limit, label] of [
+      [errorRangeMm, plan.toleranceMm, "tolerance"],
+      [spreadRangeMm, plan.maxSpreadMm, "repeatability limit"],
+    ]) {
+      if (!range) continue;
+      if (range[0] > limit + 1e-9) issues.push(axis + " exceeds " + label);
+      else if (range[1] > limit + 1e-9)
+        issues.push(axis + " inconclusive at " + label);
+    }
+    return {
+      axis,
+      maxErrorMm,
+      spreadMm,
+      ...(bound ? { errorRangeMm, spreadRangeMm } : {}),
+    };
   });
   return {
     outcome: issues.length ? "outside-criteria" : "within-criteria",
@@ -129,6 +157,7 @@ export async function trial(action, candidate, folder) {
         plan[key] < Math.min(...plan.nominalMm),
       "Invalid " + key,
     );
+  measurementBound(plan);
   const fdm = row.technology === "FDM";
   const profile = file(fdm ? "profile.ini" : "settings.json");
   const job = file("job." + (fdm ? "gcode" : row.native[0].format));
@@ -266,11 +295,28 @@ export async function trial(action, candidate, folder) {
         "Operator-reported conditions. Reference file hashed only. Positive deltas mean larger Omega errors or spread.",
       reference: { ...reference, runs: other, runsSha256: runsHash },
       deltaMm: complete
-        ? result.axes.map(({ axis, maxErrorMm, spreadMm }, i) => ({
-            axis,
-            maxError: maxErrorMm - reference.axes[i].maxErrorMm,
-            spread: spreadMm - reference.axes[i].spreadMm,
-          }))
+        ? result.axes.map(
+            (
+              { axis, maxErrorMm, spreadMm, errorRangeMm, spreadRangeMm },
+              i,
+            ) => ({
+              axis,
+              maxError: maxErrorMm - reference.axes[i].maxErrorMm,
+              spread: spreadMm - reference.axes[i].spreadMm,
+              ...(errorRangeMm
+                ? {
+                    maxErrorRange: difference(
+                      errorRangeMm,
+                      reference.axes[i].errorRangeMm,
+                    ),
+                    spreadRange: difference(
+                      spreadRangeMm,
+                      reference.axes[i].spreadRangeMm,
+                    ),
+                  }
+                : {}),
+            }),
+          )
         : null,
     };
   }

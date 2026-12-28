@@ -91,3 +91,13 @@ Use the same source geometry, machine, firmware, material lot, instrument and me
 Use the usual prepare and review commands. The planned repeat count applies to each group. Record Omega attempts in runs.json and reference attempts in reference-runs.json using the same fields and distinct attempt IDs across both groups. If testing stops before one group starts, use [] for that group. Never resume unsafe testing to finish a comparison.
 
 In review.json, omegaOutcome and comparison.reference.outcome show separate results. Either group missing criteria fails the combined review. For each axis, comparison.deltaMm subtracts the reference maximum absolute error and spread from the corresponding Omega values. For example, errors of 0.12 and 0.08 mm give +0.04 mm, meaning Omega had the larger worst error. Incomplete runs or failed shutdown observations suppress deltas. These statistics describe this sample only.
+
+## Account for measurement error
+
+Before preparing a trial, optionally add `"measurementBoundMm": 0.02` to the top level of plan.json. Use a documented upper bound on absolute error for each reading under the actual measurement conditions. The example assumes ±0.02 mm. Instrument display resolution alone cannot establish that bound. Use the same bound for all axes and both groups. Omitting the field retains the original point-value checks.
+
+For a nominal 20 mm cube with a 0.20 mm tolerance, a 20.19 mm reading gives an error range of 0.17–0.21 mm. The review reports an inconclusive tolerance check because that range crosses the limit. The spread between two readings can change by twice the bound, since the endpoints can move in opposite directions. Error and spread ranges stop at zero on the low side.
+
+A range entirely above its limit is a definite failure. A range touching the limit from below passes. Inconclusive checks hold the trial outside criteria and identify the affected axis in issues. Retain that review and resolve measurement uncertainty before claiming conformity.
+
+For paired trials, maxErrorRange and spreadRange in each deltaMm entry give conservative bounds on Omega minus reference. A range containing zero leaves the ordering unresolved. These are worst-case bounds under the supplied assumption. They do not estimate statistical confidence or variation across future prints.

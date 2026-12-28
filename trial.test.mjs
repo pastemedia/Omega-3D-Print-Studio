@@ -417,10 +417,11 @@ test("resin trial stores actual mask span separately from measurement dimensions
     assert.ok(Math.abs(span - 19.98675) < 1e-9);
 });
 
-async function paired(t) {
+async function paired(t, settings = {}) {
   const context = await setup(t);
   await context.save("plan.json", {
     ...plan,
+    ...settings,
     reference: {
       slicer: "Synthetic",
       version: "1",
@@ -506,4 +507,51 @@ test("FDM retains dimensional differences outside tolerance and checks both shut
   const review = JSON.parse(await readFile(path("review.json")));
   assert.deepEqual(review.issues, ["Reference X exceeds tolerance"]);
   assert.ok(Math.abs(review.comparison.deltaMm[0].maxError + 0.9) < 1e-9);
+});
+test("guard both ends of the observed spread without changing raw measurements", () => {
+  const guarded = (bound) =>
+    evaluate(
+      {
+        ...plan,
+        technology: "Resin",
+        measurementBoundMm: bound,
+        maxSpreadMm: 0.15,
+      },
+      runs,
+    );
+  assert.equal(guarded(0.025).outcome, "within-criteria");
+  const result = guarded(0.03);
+  assert.deepEqual(result.issues, ["X inconclusive at repeatability limit"]);
+  assert.ok(Math.abs(result.axes[0].spreadRangeMm[1] - 0.16) < 1e-9);
+  assert.deepEqual(result.axes[1].errorRangeMm, [0, 0.03]);
+});
+test("distinguish uncertain error from definite failure", () => {
+  const inspect = (x) =>
+    evaluate(
+      { ...plan, technology: "Resin", measurementBoundMm: 0.02 },
+      runs.map((r) => ({ ...r, measuredMm: [x, 20, 20] })),
+    );
+  assert.equal(inspect(20.18).outcome, "within-criteria");
+  assert.deepEqual(inspect(20.21).issues, ["X inconclusive at tolerance"]);
+  assert.deepEqual(inspect(20.23).issues, ["X exceeds tolerance"]);
+});
+test("reject invalid bounds before recording the baseline", async (t) => {
+  const { save, perform } = await setup(t);
+  for (const measurementBoundMm of [null, 0, -1, "0.02", 20]) {
+    await save("plan.json", { ...plan, measurementBoundMm });
+    await assert.rejects(perform("prepare"), /measurementBoundMm/);
+  }
+});
+test("paired deltas include bounds for both measurements", async (t) => {
+  const { save, path, perform } = await paired(t, {
+    measurementBoundMm: 0.02,
+    maxSpreadMm: 0.2,
+  });
+  await save("reference-runs.json", otherRuns);
+  assert.equal(await perform("review"), "within-criteria");
+  const { comparison } = JSON.parse(await readFile(path("review.json")));
+  const [x, y] = comparison.deltaMm;
+  assert.ok(Math.abs(x.maxErrorRange[0] - 0.06) < 1e-9);
+  assert.ok(Math.abs(x.spreadRange[0] - 0.02) < 1e-9);
+  assert.deepEqual(y.spreadRange, [-0.04, 0.04]);
 });
