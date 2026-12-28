@@ -667,3 +667,18 @@ This build-tool update leaves the application version and preview binaries uncha
 PowerShell 7.4.19 on Linux passed positive fixtures and 25 rejection cases. Independently, the actual 1.50.0 public preview certificate was rejected with simulated valid status and timestamp. The preview checksum was unchanged. These tests exercise policy logic. They cannot verify Windows trust, timestamp service behavior, signing-provider integration or installation. A private trust root could still produce a locally valid signature. Approval of the certificate and clean-host acceptance matter.
 
 Subjective release verification **5.5 → 7.5/10**. Overall readiness **8.7 → 8.7/10**. Commercial signing and physical acceptance are still open.
+
+## 1.50.0 printer evidence review
+
+[Recorded software checks](docs/printer-checks-1.50.0.json) used the packaged Windows PrusaSlicer executable under Wine. Compare Omega with [PrusaSlicer](https://www.prusa3d.com/page/prusaslicer_424/) for printer profiles and [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) for calibration workflows. Omega uses PrusaSlicer for native output. Passing these fixtures demonstrates integration and inspection, with no independent print quality comparison.
+
+| Measure | Baseline | Updated |
+| --- | ---: | ---: |
+| Presets with saved structured evidence | 0 | 10 |
+| Positive FDM fixtures without upload holds | 6/8 | 8/8 |
+| Deliberate incomplete XL shutdowns tested and held | 0 | 2/2 |
+| Physical printer trials | 0 | 0 |
+
+The original XL synthetic end sequence switched off only the selected tool. The updated positive fixtures explicitly switch off each tool. The earlier sequence remains a negative control. Shipped profiles and upload rules are unchanged. The supported and plain resin fixtures passed all four mask checks.
+
+Subjective evidence quality rose from 5.5 to 8.0 out of 10 for reproducibility, negative controls and release traceability. Overall readiness stays at 8.7 out of 10. A 9.5 rating needs independent Windows installation and trust checks plus measured print results. For each machine record firmware, material, profile and output hashes, observed shutdown, dimensional error and repeatability using reviewed production settings. Never print these synthetic tests.

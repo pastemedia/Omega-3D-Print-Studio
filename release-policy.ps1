@@ -69,7 +69,7 @@ function Confirm-StudioFiles {
 
 function Confirm-StudioReport {
     param($Report, $Files, [string]$Version, [string]$Fingerprint, [string]$Checksum)
-    if ($Report.schema -ne 1 -or $Report.version -cne $Version -or
+    if ($Report.schema -ne 2 -or $Report.version -cne $Version -or
         $Report.publisherSha256 -cne (Get-StudioPublisherPin $Fingerprint)) {
         throw 'Candidate report does not match this checkout and publisher.'
     }
@@ -83,5 +83,31 @@ function Assert-StudioWindowsTrust {
     $command = Get-Command Get-AuthenticodeSignature -ErrorAction Stop
     if ($command.CommandType -ne 'Cmdlet' -or $command.ModuleName -ne 'Microsoft.PowerShell.Security') {
         throw 'Windows Authenticode cmdlet required.'
+    }
+}
+
+function Confirm-StudioPrinterReport {
+    param([string]$Path, [string]$ExpectedHash, [string]$Version)
+    if ($ExpectedHash -cne (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash) {
+        throw 'Printer report hash mismatch.'
+    }
+    $record = Get-Content -LiteralPath $Path -Encoding UTF8 -Raw | ConvertFrom-Json
+    if ($record.schema -ne 1 -or $record.version -cne $Version -or $record.host -cne 'win32' -or
+        $record.nativeProfiles -ne 6 -or $record.printers.Count -ne 10 -or
+        @($record.printers.printer | Sort-Object -Unique).Count -ne 10 -or
+        @($record.printers | Where-Object { $_.level -ceq 'native-slice' }).Count -ne 6) {
+        throw 'Unexpected printer matrix.'
+    }
+    foreach ($row in $record.printers) {
+        $count = if ($row.level -ceq 'native-slice') { 2 } else { 0 }
+        if ($row.physicalTesting -cne 'not-performed' -or $row.native.Count -ne $count -or
+            $row.level -cnotin 'native-slice','simulation-only','contours-only') {
+            throw 'Unexpected printer evidence.'
+        }
+        foreach ($job in $row.native) {
+            if ($job.layers -le 0 -or $job.uploadHolds.Count -or $job.islandCandidates -or $job.blankLayers) {
+                throw 'Failed printer fixture.'
+            }
+        }
     }
 }

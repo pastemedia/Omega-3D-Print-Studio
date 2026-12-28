@@ -25,12 +25,13 @@ $before = Get-StudioCandidateFiles $output $metadata.productName $pin
 $engine = Resolve-Path "$output/win-unpacked/resources/PrusaSlicer/prusa-slicer-console.exe"
 Invoke-StudioStep 'npm.cmd' @('run','test:native','--',$engine.Path)
 Invoke-StudioStep "node" @("verify-package.mjs","$output/win-unpacked/resources")
-Invoke-StudioStep 'npm.cmd' @('run','test:printers','--',$engine.Path)
+Invoke-StudioStep 'npm.cmd' @('run','test:printers','--',$engine.Path,'--report',"$output/printer-checks.json")
 $files = Get-StudioCandidateFiles $output $metadata.productName $pin
 Confirm-StudioFiles $before $files
 $report = [ordered]@{
-    schema = 1
+    schema = 2
     version = $version
+    printerReportSha256 = (Get-FileHash -LiteralPath "$output/printer-checks.json" -Algorithm SHA256).Hash
     publisherSha256 = $pin
     checkedUtc = [DateTime]::UtcNow.ToString('o')
     files = $files

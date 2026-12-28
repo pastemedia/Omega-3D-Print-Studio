@@ -13,4 +13,5 @@ Assert-StudioWindowsTrust
 $checksum = Get-Content -LiteralPath (Join-Path $Directory 'SHA256.txt') -Raw
 $files = Get-StudioCandidateFiles $Directory $metadata.productName $pin
 Confirm-StudioReport $report $files $metadata.version $pin $checksum
+Confirm-StudioPrinterReport (Join-Path $Directory 'printer-checks.json') $report.printerReportSha256 $metadata.version
 Write-Output "Verified local candidate $($metadata.version) for Windows acceptance testing."

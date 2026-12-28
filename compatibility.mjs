@@ -11,7 +11,17 @@ const template = await readFile(
   new URL("./fixture.ini", import.meta.url),
   "utf8",
 );
-const engine = process.argv[2];
+import {
+  reportOptions,
+  printerReport,
+  saveReport,
+  fdmEvidence,
+} from "./printer-report.mjs";
+const { engine, path } = reportOptions(process.argv.slice(2));
+const rows = [];
+const { version } = JSON.parse(
+  await readFile(new URL("./package.json", import.meta.url), "utf8"),
+);
 for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
   const spec = machines[bed];
   const o = { ...part("Box"), w: 12, d: 12, h: 1 };
@@ -24,6 +34,14 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
       () => prepare({ ...project, parts: [{ ...o, ...outside }] }, job.step),
       /Outside/,
     );
+  const row = {
+    printer: bed,
+    technology: tech,
+    buildVolumeMm: [w, d, h],
+    previewLayers: job.count,
+    boundsChecked: ["X", "Y", "Z"],
+    native: [],
+  };
   let result = job.count + " layers · XYZ bounds checked";
   if (spec) {
     const list = (value) => Array(spec.tools).fill(value).join(",");
@@ -46,6 +64,11 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
         ini.replace(/^printer_model = .*$/m, "printer_model = WRONG"),
       ),
     );
+    row.profile = {
+      model: spec.models[0],
+      tools: spec.tools,
+      wrongModelRejected: true,
+    };
     if (engine) {
       const { report, bytes } = await sliceNative(engine, ini, {
         project,
@@ -53,6 +76,7 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
         rates: Array(spec.tools).fill(1200),
       });
       assert.ok(report.grams[0] > 0 && bytes.toString().includes("G1 X"));
+      row.native.push(fdmEvidence("single", report));
       result += " · native T0 · " + report.grams[0] + " g";
       if (bed === "Prusa MK4S") {
         const out = await sliceNative(
@@ -73,6 +97,10 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
           ),
           ["M572 S0.03", "M572 S0.035", "M572 S0.04", "M572 S0.035"],
         );
+        row.native.push({
+          ...fdmEvidence("pressure", out.report),
+          pressureRestored: true,
+        });
         result += " · pressure restore";
       }
       if (spec.tools > 1) {
@@ -81,16 +109,44 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
           x: (i - (spec.tools - 1) / 2) * 22,
           color: "#11000" + i,
         }));
-        const multi = await sliceNative(engine, ini, {
+        const multiJob = {
           project: { ...project, parts },
           slots: Object.fromEntries(parts.map((p, i) => [p.color, i + 1])),
           width: 90,
           rates: Array(spec.tools).fill(1200),
-        });
+        };
+        let positive = ini;
+        if (!spec.mmu) {
+          // Keep the incomplete synthetic shutdown as a negative control.
+          const held = await sliceNative(engine, ini, multiJob);
+          row.negativeControl = {
+            expected: "upload-held",
+            ...fdmEvidence("incomplete-shutdown", held.report),
+          };
+          assert.equal(row.negativeControl.uploadHolds.length, spec.tools - 1);
+          assert.ok(
+            row.negativeControl.uploadHolds.every((reason) =>
+              /^T\d+ · 200 °C/.test(reason),
+            ),
+          );
+          const shutdown = Array.from(
+            { length: spec.tools },
+            (_, i) => "M104 T" + i + " S0",
+          ).join("\\n");
+          positive = ini.replace(
+            /^end_gcode = .*$/m,
+            "end_gcode = " + shutdown + "\\nM140 S0",
+          );
+        }
+        const multi = await sliceNative(engine, positive, multiJob);
         const text = multi.bytes.toString();
         for (let i = 0; i < spec.tools; i++)
           assert.match(text, new RegExp("^T" + i + "\\b", "m"));
         assert.ok(multi.report.purge > 0);
+        row.native.push({
+          ...fdmEvidence("multi", multi.report),
+          toolsChecked: spec.tools,
+        });
         result +=
           " · " + spec.tools + " tools · " + multi.report.changes + " changes";
       }
@@ -100,6 +156,7 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
       exposure({ bottom: 20, normal: 2, base: 4 }, job.count).totalSeconds,
       112,
     );
+    row.exposureSeconds = 112;
     result += " · resin contours and timing";
     if (engine && slaMachines[bed]) {
       for (const trees of [false, true]) {
@@ -108,6 +165,13 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
           settings: { normal: 2.5, bottom: 30, step: 0.05, fade: 5, trees },
         });
         assert.equal(report.layers, trees ? 160 : 20);
+        row.native.push({
+          kind: trees ? "supports" : "plain",
+          format: report.ext,
+          layers: report.layers,
+          islandCandidates: report.islands.count,
+          blankLayers: report.islands.blank,
+        });
         result +=
           " · " +
           report.layers +
@@ -125,5 +189,14 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
     assert.ok(text.includes("G1 X") && !/NaN|Infinity/.test(text));
     result += " · simulation only";
   }
+  rows.push(row);
   console.log(bed + " · " + result);
 }
+const report = printerReport(version, engine, rows);
+if (path) await saveReport(path, report);
+console.log(
+  report.nativeProfiles +
+    " native profiles · " +
+    rows.length +
+    " software checks · no hardware tests",
+);

@@ -625,6 +625,17 @@ Inspect any blank layers, add supports or change orientation where needed, then 
 
 Run `npm run test:printers -- /path/to/prusa-slicer-console.exe` to exercise all ten built-in presets with synthetic geometry. Without an executable this command checks profiles and previews only. The four Prusa FDM configurations run native single-tool tests. The MMU3 and both XL configurations additionally exercise all tools with a 90 mm tower. A 45 mm tower exceeded the reserved depth in the five-material MMU3 fixture. Review actual purge and material settings independently. Ender and Kobra checks cover simulation G-code. Mars and Saturn checks cover contours and timing. Both SL1 series models exercise archive export with and without supports. These tests do not qualify hardware.
 
+Append `--report new-file.json` to the native command to save the results. Run `npm run test:printers -- --report preview.json` for preview checks alone. Both commands refuse to overwrite an existing report.
+
+[Recorded 1.50.0 results under Wine](docs/printer-checks-1.50.0.json) cover ten presets. Never print the synthetic fixtures.
+
+| Configurations | Software evidence |
+| --- | --- |
+| MK4S, MK4S MMU3, XL 2T and XL 5T | Eight native jobs passed without upload holds. Both deliberately incomplete XL shutdown sequences triggered holds. |
+| SL1 and SL1S SPEED | Four native archives passed mask checks, including supported jobs. |
+| Ender-3 V3 SE and Kobra S1 | Simulation only |
+| Mars 5 Ultra and Saturn 4 Ultra 16K | Contours and timing only |
+
 The test-signed build uses a short-lived self-signed Authenticode certificate for the app and installer. Windows does not trust it by default. The public PEM is for independent inspection. Do not add it to a trusted root store. The preview has no trusted timestamp. For local reproduction, stage the unpacked build as below, then run `bash sign-preview.sh` with OpenSSL and osslsigncode installed. The script generates a temporary key, verifies signatures against the test certificate, writes separate SHA-256 sums for the signed output and removes the key.
 
 ## Development
@@ -642,7 +653,7 @@ $env:OMEGA_PUBLISHER_SHA256 = Read-Host 'Approved certificate SHA-256 fingerprin
 ./release-windows.ps1
 ```
 
-The release script runs policy fixtures, builds into a unique directory with publishing disabled and requires a valid embedded Authenticode signature with a timestamp on the app and installer. Both must match the approved certificate. It checks their hashes and those of the application archive and slicer executable before and after package and slicing tests. After successful checks, the directory contains `SHA256.txt` and `acceptance.json`. The report records the version, check time, expected publisher fingerprint and four file hashes.
+The release script runs policy fixtures, builds into a unique directory with publishing disabled and requires a valid embedded Authenticode signature with a timestamp on the app and installer. Both must match the approved certificate. It checks their hashes and those of the application archive and slicer executable before and after package and slicing tests. After successful checks, the directory contains `SHA256.txt`, `printer-checks.json` and `acceptance.json`. The schema 2 acceptance record includes the version, check time, expected publisher fingerprint, four package hashes and the printer report hash. Verification requires a Windows report from this version with six native profiles and ten software checks. Keep the acceptance record in trusted storage. Its hash checks alone cannot detect replacement of both JSON files.
 
 Before acceptance, recheck the intact build directory with the same approved fingerprint. The verifier does not run the installer.
 

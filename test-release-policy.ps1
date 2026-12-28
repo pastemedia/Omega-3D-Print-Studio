@@ -85,7 +85,7 @@ try {
     $initial = Get-StudioCandidateFiles $dir Fixture $validPin
     $saved = $initial | ConvertTo-Json -Depth 5 | ConvertFrom-Json
     Confirm-StudioFiles $saved (Get-StudioCandidateFiles $dir Fixture $validPin)
-    $report = [pscustomobject]@{ schema = 1; version = '1.2.3'; publisherSha256 = $validPin; files = $saved }
+    $report = [pscustomobject]@{ schema = 2; version = '1.2.3'; publisherSha256 = $validPin; files = $saved }
     $sum = "$($initial.installer.sha256)  Setup.exe"
     Confirm-StudioReport $report $initial '1.2.3' $validPin $sum
     Assert-Rejected { Confirm-StudioReport $report $initial '1.2.4' $validPin $sum } 'checkout and publisher'
@@ -96,6 +96,25 @@ try {
         Assert-Rejected { Confirm-StudioFiles $saved (Get-StudioCandidateFiles $dir Fixture $validPin) } "changed $role"
         [IO.File]::WriteAllText($paths[$role],'fixture')
     }
+    $path = "$dir/printer-checks.json"
+    $matrix = Get-Content -LiteralPath "$PSScriptRoot/docs/printer-checks-1.50.0.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+    function Save-TestMatrix {
+        $matrix | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $path -Encoding UTF8
+        return (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+    }
+    Assert-Rejected { Confirm-StudioPrinterReport $path (Save-TestMatrix) $matrix.version } 'printer matrix'
+    $matrix.host = 'win32'
+    $hash = Save-TestMatrix
+    Confirm-StudioPrinterReport $path $hash $matrix.version
+    Assert-Rejected { Confirm-StudioPrinterReport $path '' $matrix.version } 'hash mismatch'
+    Assert-Rejected { Confirm-StudioPrinterReport $path $hash 'wrong' } 'printer matrix'
+    $matrix.printers[0].physicalTesting = 'passed'
+    Assert-Rejected { Confirm-StudioPrinterReport $path (Save-TestMatrix) $matrix.version } 'printer evidence'
+    $matrix.printers[0].physicalTesting = 'not-performed'
+    $matrix.printers[0].native[0].uploadHolds = @('hold')
+    Assert-Rejected { Confirm-StudioPrinterReport $path (Save-TestMatrix) $matrix.version } 'Failed printer fixture'
+    $matrix.nativeProfiles = 5
+    Assert-Rejected { Confirm-StudioPrinterReport $path (Save-TestMatrix) $matrix.version } 'printer matrix'
     [IO.File]::WriteAllText("$dir/Extra.exe",'fixture')
     Assert-Rejected { Get-StudioCandidateFiles $dir Fixture $validPin } 'exactly one'
     [IO.File]::Delete("$dir/Extra.exe")
