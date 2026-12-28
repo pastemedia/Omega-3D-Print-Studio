@@ -66,10 +66,12 @@ with sync_playwright() as p:
     page.screenshot(path="dist/GpuStroke.png")
     assert finish("Raise")==control
     page.fill("#strength","0.5")
-    for action in ["Carve","Flatten","Crease","Pinch"]:
+    for action in ["Inflate","Deflate","Smooth","Carve","Flatten","Crease","Pinch"]:
+        page.set_checked("#frontOnly",action in ["Inflate","Smooth"])
         drag(action,False)
         expected=finish(action)
         low=drag(action,True)
+        if action=="Inflate": page.screenshot(path="dist/GpuInflate.png")
         assert finish(action)==expected,action
         page.fill("#strength","2")
         assert drag(action,True)!=low,action
@@ -77,20 +79,17 @@ with sync_playwright() as p:
         page.mouse.up()
         assert parts()==before
         page.fill("#strength","0.5")
-    for action in ["Smooth","Inflate","Deflate"]:
-        page.select_option("#brush",action)
-        assert page.is_disabled("#gpuPreview")
     page.select_option("#brush","Raise")
     page.check("#dynamic")
     assert page.is_disabled("#gpuPreview")
     page.uncheck("#dynamic")
     assert page.is_enabled("#gpuPreview")
     page.check("#frontOnly")
-    assert page.is_disabled("#gpuPreview")
+    assert page.is_enabled("#gpuPreview")
     page.select_option("#brush","Raise")
     page.mouse.move(x,y)
     page.mouse.down()
-    assert "GPU preview" not in page.inner_text("#hint")
+    assert "GPU preview" in page.inner_text("#hint")
     page.keyboard.press("Escape")
     page.mouse.up()
     assert parts()==before

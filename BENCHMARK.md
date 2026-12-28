@@ -539,3 +539,21 @@ Run `npm run build`, then `python gpu_test.py` and `python stroke_test.py` in an
 | Overall readiness | 8.7/10 | 8.7/10 |
 
 These are functional tests under Chromium SwiftShader. A canvas change establishes a visible response. It does not measure hardware frame rates or prove every provisional position equals the final mesh. The renderer uses flat shading during the provisional stage. Large strokes can still be expensive and final geometry processing remains on the CPU.
+
+## 1.45 surface-aware sculpt previews
+
+Blender's Inflate and Smooth brushes are workflow references for direct manipulation along a surface and local smoothing. This comparison tracks functional coverage in Omega. No competitor timing was measured.
+
+| Fixed topology | 1.44 | 1.45 |
+| --- | ---: | ---: |
+| Brushes with provisional vertex deformation | 5/8 | 8/8 |
+| Brushes eligible with front filtering | 0/8 | 8/8 |
+| GPU-on and GPU-off saved parts compared successfully | 5 | 8 |
+| Subjective sculpt workflow | 8.3/10 | 8.5/10 |
+| Overall readiness | 8.7/10 | 8.7/10 |
+
+Run `node --test render.test.mjs` for the indexed and split octahedron reference. Each vertex has a unit outward normal and four neighbors whose mean is the origin. The sphere test checks finite data, rigid reuse and invalidation on resize. Two three-component float fields add 24 bytes per displayed vertex in CPU arrays before upload. Temporary CPU memory for the neighborhood calculation is additional.
+
+Run `npm run build` and `python gpu_test.py` with Chromium and Playwright. The test holds the worker, compares canvas captures and checks committed project parts with GPU preview toggled. It exercises front filtering on Inflate, Smooth and Raise, mirrored strokes, cancellation, undo and the dynamic-topology fallback. Software WebGL verifies shader behavior here. No physical GPU frame rate is claimed.
+
+Surface fields use area-weighted triangle normals and one outgoing neighbor per incident oriented face. Matching rounded positions bridges display seams. Boundaries, nearly coincident shells and triangulation changes during validation can affect the final result. Dynamic remeshing and final commits remain worker operations.

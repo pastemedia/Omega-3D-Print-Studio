@@ -1,3 +1,4 @@
+import { brushSurface } from "./brush-surface.mjs";
 import * as T from "three";
 
 // Shading only. Geometry is borrowed from the active viewport or preview.
@@ -72,11 +73,19 @@ export function footprint(source, options, radius) {
 
 // Evaluate against the original mesh. Never read preview positions back into
 // picking, undo, the worker or the exported geometry.
-const previewModes = ["Raise", "Carve", "Flatten", "Crease", "Pinch"];
-export function gpuAvailable(renderer, action, dynamic, frontOnly) {
+const previewModes = [
+  "Raise",
+  "Carve",
+  "Flatten",
+  "Crease",
+  "Pinch",
+  "Inflate",
+  "Deflate",
+  "Smooth",
+];
+export function gpuAvailable(renderer, action, dynamic) {
   return (
     !dynamic &&
-    !frontOnly &&
     renderer.capabilities.maxVertexUniforms >= 384 &&
     previewModes.includes(action)
   );
@@ -85,11 +94,13 @@ export function gpuStroke(s, renderer) {
   const mode = previewModes.indexOf(s.action);
   const { strength, falloff, mirror, dynamic, frontOnly } = s.options;
   if (
-    !gpuAvailable(renderer, s.action, dynamic, frontOnly) ||
+    !gpuAvailable(renderer, s.action, dynamic) ||
     !(strength >= 0.01 && strength <= 10 && s.radius >= 0.5 && s.radius <= 100)
   )
     return;
   const source = s.object;
+  const surface = mode >= 5 || frontOnly;
+  if (surface) brushSurface(source.geometry);
   const points = new Float32Array(128 * 4),
     directions = new Float32Array(128 * 3);
   const uniforms = {
@@ -98,6 +109,7 @@ export function gpuStroke(s, renderer) {
     omegaPoints: { value: points },
     omegaDirections: { value: directions },
     omegaCount: { value: 0 },
+    omegaFront: { value: frontOnly },
     omegaMode: { value: mode },
     omegaRadius: { value: s.radius },
     omegaStrength: { value: strength },
@@ -108,6 +120,11 @@ export function gpuStroke(s, renderer) {
     },
   };
   const shader = `
+ ${surface ? "#define OMEGA_SURFACE" : ""}
+ #ifdef OMEGA_SURFACE
+ attribute vec3 omegaNormal,omegaMeanDelta;
+ uniform bool omegaFront;
+ #endif
  uniform vec3 omegaMin,omegaMax;
  uniform vec4 omegaPoints[128];
  uniform vec3 omegaDirections[128];
@@ -138,18 +155,27 @@ export function gpuStroke(s, renderer) {
      }
    }
    if(weight<=0.)return local;
+   #ifdef OMEGA_SURFACE
+   vec3 outward=mat3(modelMatrix)*omegaNormal;
+   if(omegaFront&&dot(outward,n)<=0.)return local;
+   #endif
    float t=1.-sqrt(best)/omegaRadius;
    float f=(omegaRamp==1?t:omegaRamp==2?t*t:smoothstep(0.,1.,t))*omegaStrength*weight;
    vec3 shift=n*(omegaMode==1?-f:f);
    if(omegaMode==2)shift=n*dot(delta,n)*min(1.,f);
    if(omegaMode==3)shift=delta*min(.6,.25*f)-n*f*f/(omegaStrength*weight);
    if(omegaMode==4)shift=delta*min(.7,.25*f);
+   #ifdef OMEGA_SURFACE
+   if(omegaMode==5)return local+omegaNormal*f;
+   if(omegaMode==6)return local-omegaNormal*f;
+   if(omegaMode==7)return local+omegaMeanDelta*min(.8,f);
+   #endif
    return local+inverse(mat3(modelMatrix))*shift;
  }
 `;
   const material = source.material.clone();
   material.flatShading = true;
-  material.customProgramCacheKey = () => "omega-sculpt-preview-1";
+  material.customProgramCacheKey = () => "omega-sculpt-preview-2-" + surface;
   material.onBeforeCompile = (program) => {
     Object.assign(program.uniforms, uniforms);
     program.vertexShader =
@@ -166,6 +192,11 @@ export function gpuStroke(s, renderer) {
   body.frustumCulled = false;
   body.visible = false;
   const tint = s.tint.overlay.material;
+  if (surface)
+    Object.assign(tint.defaultAttributeValues, {
+      omegaNormal: [0, 0, 0],
+      omegaMeanDelta: [0, 0, 0],
+    });
   Object.assign(tint.uniforms, uniforms);
   tint.vertexShader =
     shader +

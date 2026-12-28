@@ -1200,7 +1200,6 @@ $("brush").onchange = () => {
     renderer,
     $("brush").value,
     $("dynamic").checked,
-    $("frontOnly").checked,
   );
   $("hint").textContent = active
     ? $("brush").value + " · Drag to preview · Release to commit"

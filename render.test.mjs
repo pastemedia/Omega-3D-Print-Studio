@@ -66,3 +66,65 @@ test("pose refresh matches fresh geometry for every primitive and releases repla
     assert.equal(releases, 2);
   }
 });
+
+import { brushSurface } from "./brush-surface.mjs";
+import { BufferGeometry, Float32BufferAttribute, Vector3 } from "three";
+test("split and indexed octahedra have equal radial inflation and inward smoothing", () => {
+  const indexed = new BufferGeometry();
+  indexed.setAttribute(
+    "position",
+    new Float32BufferAttribute(
+      [1, 0, 0, 0, 1, 0, -1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1],
+      3,
+    ),
+  );
+  indexed.setIndex([
+    0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4, 1, 0, 5, 2, 1, 5, 3, 2, 5, 0, 3, 5,
+  ]);
+  const split = indexed.toNonIndexed();
+  for (const g of [indexed, split]) {
+    const original = g.attributes.position.array.slice();
+    brushSurface(g);
+    const { position, omegaNormal, omegaMeanDelta } = g.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const p = new Vector3().fromBufferAttribute(position, i);
+      assert.equal(
+        new Vector3().fromBufferAttribute(omegaNormal, i).distanceTo(p),
+        0,
+      );
+      assert.equal(
+        new Vector3().fromBufferAttribute(omegaMeanDelta, i).add(p).length(),
+        0,
+      );
+    }
+    assert.deepEqual(position.array, original);
+  }
+});
+test("preview neighborhoods survive rigid motion and are rebuilt after resizing", () => {
+  const cache = viewportCache(),
+    part1 = part("Sphere");
+  const [obj] = cache.update([part1]);
+  brushSurface(obj.geometry);
+  const fields = obj.geometry.attributes;
+  const normals = fields.omegaNormal,
+    delta = fields.omegaMeanDelta;
+  for (let i = 0; i < normals.count; i++) {
+    assert.ok(
+      Math.abs(new Vector3().fromBufferAttribute(normals, i).length() - 1) <
+        1e-6,
+    );
+    assert.ok(
+      Number.isFinite(new Vector3().fromBufferAttribute(delta, i).length()),
+    );
+  }
+  Object.assign(part1, { roll: 30, pitch: 12, x: 8, z: 4 });
+  const [moved] = cache.update([part1]);
+  brushSurface(moved.geometry);
+  assert.equal(moved.geometry.attributes.omegaNormal, normals);
+  assert.equal(moved.geometry.attributes.omegaMeanDelta, delta);
+  part1.h += 3;
+  const [scaled] = cache.update([part1]);
+  assert.equal(scaled.geometry.attributes.omegaNormal, undefined);
+  brushSurface(scaled.geometry);
+  assert.notEqual(scaled.geometry.attributes.omegaMeanDelta, delta);
+});
