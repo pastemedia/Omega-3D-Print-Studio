@@ -633,3 +633,20 @@ Use `node --test cad.test.mjs` and `python design_test.py` after building. The r
 The browser test places C at (0, −25) from a pinned A and confirms that one degree of freedom remains. Tests also check reversed anchors, midpoint preservation, invalid inputs, two pinned endpoints and incompatible offsets.
 
 Subjective handling of coincident endpoints **4.0 → 8.0/10**. Overall readiness **8.7 → 8.7/10**. The test covers consistent signed offsets. Other nonlinear systems can have multiple solutions or fail to converge. The start angle changes draft coordinates and is not saved as a constraint.
+
+## 1.50 sketch vertex editing
+
+The reference workflow is editing a constrained polygon in a parametric modeler such as Fusion or FreeCAD. An unrelated dimension should retain its endpoints when the polygon is renumbered. This regression compares Omega versions only.
+
+Delete each vertex individually from a fresh default five-point sketch. Solve and compare every remaining position with the original list minus the deleted vertex. Version 1.49 kept a rule on the edge entering the deleted point, even though the replacement edge had different endpoints.
+
+| Result | 1.49 | 1.50 |
+| --- | ---: | ---: |
+| Original surviving coordinates preserved | 1/5 | 5/5 |
+| Unexpected coordinate change | 1/5 (24 mm) | 0/5 |
+| Intersection or unresolved constraints | 3/5 | 0/5 |
+| Edges available for insertion | Closing edge | Any edge |
+
+Run `node --test cad.test.mjs` for deletion, insertion, dimension remapping, references across the closing edge and the solid volume check. Fifty combinations vary the edit type, vertex index and referenced edge. The extrusion test compares each result against the polygon area times the extrusion height, allowing 0.01 mm³. Run `python design_test.py` after building to exercise insertion on AB, the cleared-rule list, one-step restoration and CAD export.
+
+Subjective sketch vertex editing **4.5 → 8.0/10**. Overall readiness **8.7 → 8.7/10**. The restoration snapshot covers the latest vertex edit only. A concave or narrow profile may require repositioning the inserted vertex before extrusion.

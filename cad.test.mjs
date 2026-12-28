@@ -1430,3 +1430,88 @@ test("coincident pins, invalid angles, range violations and incompatible offsets
   f.dimensions.push({ kind: "ΔX", a: 0, b: 1, value: 9 });
   assert.throws(() => solve(f), /Conflicting/);
 });
+
+import { editVertex, sketchSnapshot } from "./sketch-edit.mjs";
+test("vertex deletion clears both lost edges and redirects only surviving references", () => {
+  const f = {
+    ...defaults("Sketch"),
+    rules: ["H", "V", "Turn:0:90", "Parallel:0", "Equal:1"],
+    lengths: [64, 24, 0, 38, 13],
+    dimensions: [
+      { a: 0, b: 3, kind: "ΔY", value: 42 },
+      { a: 1, b: 3, kind: "Distance", value: 10 },
+    ],
+  };
+  const copy = structuredClone(f);
+  const { profile, cleared } = editVertex(f, "remove", 1);
+  assert.deepEqual(profile.rules, ["", "", "", ""]);
+  assert.deepEqual(profile.lengths, [0, 0, 38, 0]);
+  assert.deepEqual(profile.dimensions, [{ a: 0, b: 2, kind: "ΔY", value: 42 }]);
+  assert.ok(
+    cleared.includes("AB H") &&
+      cleared.includes("EA Equal") &&
+      cleared.includes("Dimension 2"),
+  );
+  assert.deepEqual(f, copy);
+});
+test("insertions and removals preserve the physical endpoints across all edges and references", () => {
+  for (const action of ["insert", "remove"])
+    for (let i = 0; i < 5; i++)
+      for (let ref = 0; ref < 5; ref++) {
+        const f = defaults("Sketch"),
+          j = (ref + 2) % 5;
+        f.rules[j] = "Turn:" + ref + ":-35";
+        // Pinned vertices deliberately keep the conflicting draft coordinates.
+        f.locks = f.points.map(() => true);
+        const { profile } = editVertex(f, action, i);
+        const id = (k) =>
+          profile.points.findIndex(
+            (q) => q[0] === f.points[k][0] && q[1] === f.points[k][1],
+          );
+        const exists = (k) =>
+          id(k) >= 0 && (id(k) + 1) % profile.points.length === id((k + 1) % 5);
+        if (id(j) >= 0)
+          assert.equal(
+            profile.rules[id(j)],
+            exists(j) && exists(ref) ? "Turn:" + id(ref) + ":-35" : "",
+          );
+        assert.equal(profile.locks[0], true);
+      }
+});
+test("editing solved vertices preserves partial dimensional edits and builds a closed solid", () => {
+  const f = defaults("Sketch");
+  f.lengths[0] = 70;
+  const saved = sketchSnapshot(f);
+  const { profile } = editVertex(f, "insert", 0);
+  assert.ok(Math.abs(profile.points[2][0] - 70) < 1e-6);
+  assert.equal(profile.lengths[0], 0);
+  const body = fromTriangles(k, tessellate({ ...f, ...profile }));
+  assert.equal(inspectMesh(mesh(body).geometry).boundary, 0);
+  profile.points[0][0] = 12;
+  assert.deepEqual(sketchSnapshot(f), saved);
+  assert.throws(
+    () => editVertex({ ...f, points: f.points.slice(0, 3) }, "remove", 0),
+    /3–20/,
+  );
+  assert.throws(() => editVertex(f, "insert", -1), /Choose/);
+});
+test("each single deletion on the default profile keeps all surviving coordinates and extrudes to the expected volume", () => {
+  const f = defaults("Sketch");
+  for (let i = 0; i < 5; i++) {
+    const { profile } = editVertex(f, "remove", i);
+    const p = f.points.filter((_, j) => i !== j);
+    assert.deepEqual(solve(profile), p);
+    const twiceArea = p.reduce((sum, [x, y], j) => {
+      const [u, v] = p[(j + 1) % p.length];
+      return sum + x * v - y * u;
+    }, 0);
+    const body = fromTriangles(k, tessellate({ ...f, ...profile }));
+    const geometry = mesh(body).geometry;
+    assert.equal(inspectMesh(geometry).boundary, 0);
+    assert.ok(
+      Math.abs(
+        measures(geometry).volume - (Math.abs(twiceArea) * f.height) / 2,
+      ) < 0.01,
+    );
+  }
+});

@@ -1,6 +1,16 @@
-# Omega 3D Print Studio Pro 1.49.0
+# Omega 3D Print Studio Pro 1.50.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.49.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.50.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Editing sketch vertices in 1.50
+
+Select an edge in the sketch toolbar and click **+ Vertex**. The new point starts a quarter of the edge length to the right of its midpoint, looking from the first letter to the second. Edit its X and Y coordinates to place it precisely. Use the minus button on a vertex row to remove it.
+
+![Inserting a point on AB and reviewing the removed horizontal and length constraints](docs/vertex-edit.png)
+
+The editor uses solved coordinates when available. When a sketch cannot solve, the entered coordinates remain available for repairs. Rules stay attached to surviving edges. A new edge starts free. Point dimensions follow their endpoints even if the letters change. Removing A pins the next vertex as the new A.
+
+Review the list of cleared constraints, which uses the previous lettering. **Restore previous profile** restores the draft immediately before the most recent vertex edit, including its rules and dimensions. It also discards subsequent profile edits. Height, fillet radius and feature history are separate. Reopening the editor clears this one-step restore point.
 
 ## Starting a point distance in 1.49
 

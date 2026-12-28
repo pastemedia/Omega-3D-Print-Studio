@@ -1,3 +1,4 @@
+import { sketchSnapshot, editVertex } from "./sketch-edit.mjs";
 import { sketchReview } from "./sketch-review.mjs";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -57,7 +58,8 @@ export function featureEditor(getKernel, save) {
     svg = $("drawing"),
     status = $("cadStatus"),
     stage = $("stage");
-  let draft,
+  let previousProfile,
+    draft,
     worker,
     timer,
     preview,
@@ -440,30 +442,7 @@ export function featureEditor(getKernel, save) {
       };
       const del = row.querySelector("button");
       del.disabled = draft.points.length === 3;
-      del.onclick = () => {
-        for (const key of ["points", "rules", "lengths", "locks"])
-          draft[key].splice(i, 1);
-        draft.dimensions = draft.dimensions.filter(
-          (d) => d.a !== i && d.b !== i,
-        );
-        for (const d of draft.dimensions)
-          for (const k of ["a", "b"]) if (d[k] > i) d[k]--;
-        draft.locks[0] = true;
-        draft.rules = draft.rules.map((r) => {
-          const [kind, idx = "0", angle] = r.split(":");
-          if (!["Equal", "Parallel", "Perpendicular", "Turn"].includes(kind))
-            return r;
-          if (+idx === i) return "";
-          return (
-            kind +
-            ":" +
-            (+idx > i ? +idx - 1 : +idx) +
-            (kind === "Turn" ? ":" + angle : "")
-          );
-        });
-        renderFields();
-        invalidate();
-      };
+      del.onclick = () => changeVertex("remove", i);
       const pin = document.createElement("button");
       pin.textContent = name;
       pin.title = "Fix " + name + " at entered coordinates";
@@ -480,18 +459,32 @@ export function featureEditor(getKernel, save) {
     const add = document.createElement("button");
     add.textContent = "+ Vertex";
     add.disabled = draft.points.length >= 20;
-    add.onclick = () => {
-      const [x, y] = draft.points.at(-1),
-        [u, v] = draft.points[0];
-      draft.points.push([(x + u) / 2 + (v - y) / 4, (y + v) / 2 + (x - u) / 4]);
-      draft.rules[draft.rules.length - 1] = "";
-      draft.lengths[draft.lengths.length - 1] = 0;
-      draft.rules.push("");
-      draft.lengths.push(0);
-      draft.locks.push(false);
-      renderFields();
-      invalidate();
-    };
+    const choose = document.createElement("select");
+    choose.setAttribute("aria-label", "Insert vertex on edge");
+    draft.points.forEach((_, i) =>
+      choose.add(
+        new Option(
+          String.fromCharCode(65 + i) +
+            " → " +
+            String.fromCharCode(65 + ((i + 1) % draft.points.length)),
+          String(i),
+        ),
+      ),
+    );
+    choose.selectedIndex = draft.points.length - 1;
+    choose.disabled = add.disabled;
+    add.onclick = () => changeVertex("insert", +choose.value);
+    function changeVertex(action, i) {
+      try {
+        const { cleared, profile } = editVertex(draft, action, i);
+        previousProfile = { snapshot: sketchSnapshot(draft), cleared };
+        Object.assign(draft, profile);
+        renderFields();
+        invalidate();
+      } catch (e) {
+        message(e.message, true);
+      }
+    }
     const solveBtn = document.createElement("button");
     solveBtn.textContent = "Apply constraints";
     solveBtn.onclick = () => {
@@ -503,7 +496,30 @@ export function featureEditor(getKernel, save) {
         message(e.message, true);
       }
     };
-    params.append(add, solveBtn);
+    const tools = document.createElement("section");
+    tools.append(choose, add, solveBtn);
+    choose.style.width = "auto";
+    const header = params.querySelector(".edge");
+    header.before(tools);
+    if (previousProfile) {
+      const info = document.createElement("p");
+      info.setAttribute("role", "status");
+      const removed = previousProfile.cleared;
+      info.textContent =
+        (removed.length
+          ? "Cleared from previous profile · " + removed.join(", ")
+          : "All previous constraints retained") +
+        ". Restoring also reverts later profile edits.";
+      const restore = document.createElement("button");
+      restore.textContent = "Restore previous profile";
+      restore.onclick = () => {
+        Object.assign(draft, previousProfile.snapshot);
+        previousProfile = null;
+        renderFields();
+        invalidate();
+      };
+      header.before(info, restore);
+    }
     const addDim = document.createElement("button");
     addDim.textContent = "+ Point dimension";
     addDim.disabled = draft.dimensions.length >= 40;
@@ -705,6 +721,7 @@ export function featureEditor(getKernel, save) {
     if (preview && save(preview, source)) dialog.close();
   };
   return function open(type, original = null) {
+    previousProfile = null;
     source = original;
     draft = structuredClone(original?.feature || defaults(type));
     if (draft.type === "Sketch") draft.dimensions ??= [];

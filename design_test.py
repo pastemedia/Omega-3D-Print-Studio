@@ -19,6 +19,16 @@ with sync_playwright() as p:
         return info.value.path().read_bytes()
     page.click('#fresh')
     page.click('#Sketch')
+    page.get_by_label("Insert vertex on edge").select_option("0")
+    page.get_by_text("+ Vertex",exact=True).click()
+    assert page.locator("#drawing circle").count()==6
+    assert page.get_by_label("B Y",exact=True).input_value()=="-16"
+    assert page.get_by_label("A length",exact=True).input_value()=="0"
+    assert "AB H, AB length" in page.inner_text("#params")
+    page.screenshot(path="dist/VertexEdit.png")
+    page.get_by_text("Restore previous profile",exact=True).click()
+    assert page.locator("#drawing circle").count()==5
+    assert page.get_by_label("A length",exact=True).input_value()=="64"
     for _ in range(2):
         page.get_by_title('Remove vertex',exact=True).last.click()
     page.locator('#params .edge select').nth(1).select_option('')
