@@ -51,14 +51,19 @@ try {
   console.log("Installed preview loaded both sample parts offline");
   const output = join(profile, "trial.stl");
   await app.evaluate(({ session }, path) => {
-    session.defaultSession.once("will-download", (_, item) =>
-      item.setSavePath(path),
-    );
+    globalThis.omegaTestSave = new Promise((resolve) => {
+      const timer = setTimeout(() => resolve("timeout"), 30000);
+      session.defaultSession.once("will-download", (_, item) => {
+        item.setSavePath(path);
+        item.once("done", (_, state) => {
+          clearTimeout(timer);
+          resolve(state);
+        });
+      });
+    });
   }, output);
-  const saved = page.waitForEvent("download");
   await page.locator("#exportBtn").click();
-  const download = await saved;
-  assert.equal(await download.failure(), null);
+  assert.equal(await app.evaluate(() => globalThis.omegaTestSave), "completed");
   const bytes = await readFile(output);
   const triangles = bytes.readUInt32LE(80);
   assert(

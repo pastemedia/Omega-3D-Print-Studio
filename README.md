@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.56.0
+# Omega 3D Print Studio Pro 1.57.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.56.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.57.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 ## Resin mask dimensions in 1.56
 
@@ -677,7 +677,7 @@ Run `npm run test:printers -- /path/to/prusa-slicer-console.exe` to exercise all
 
 Append `--report new-file.json` to the native command to save the results. Run `npm run test:printers -- --report preview.json` for preview checks alone. Both commands refuse to overwrite an existing report.
 
-[Recorded 1.56.0 results under Wine](docs/printer-checks-1.56.0.json) cover ten presets. Never print the synthetic fixtures.
+[Recorded 1.57.0 results under Wine](docs/printer-checks-1.57.0.json) cover ten presets. Never print the synthetic fixtures.
 
 | Configurations | Software evidence |
 | --- | --- |

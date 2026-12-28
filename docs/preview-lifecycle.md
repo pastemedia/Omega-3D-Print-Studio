@@ -1,6 +1,14 @@
 # Windows preview lifecycle test
 
-This test targets the local test-signed NSIS previews made by `sign-preview.sh`. It installs two versions and runs the generated uninstaller. Run it only in a fresh disposable Windows Sandbox, with networking disabled and a trusted, read-only checkout. Never run the test on a working installation. The user name check is a guard against mistakes and cannot establish isolation.
+This test targets the local test-signed NSIS previews made by `sign-preview.sh`. It installs two versions and runs the generated uninstaller. For manual testing, run it only in a fresh disposable Windows Sandbox with networking disabled and a trusted, read-only checkout. Never run the test on a working installation. The user name check is a guard against mistakes and cannot establish isolation.
+
+## GitHub-hosted Windows check
+
+The [workflow](../../.github/workflows/windows-preview.yml) runs on a disposable Windows Server 2025 runner after pushes to develop that change the version manifest, dependency lock, packaging tools or workflow. It uses a pinned 1.56.0 checkout as the upgrade source. The current checkout must have a higher version. When changing the upgrade baseline, choose a reviewed earlier commit compatible with the staging script.
+
+The job builds both previews locally, generates a temporary test certificate, checks the current packaged slicer, and invokes the same lifecycle test as the manual procedure. It uses read-only repository permissions. It does not publish builds, install a trust root, use a production signing key or communicate with printers. The hosted check also launches the upgraded application with a temporary profile and software graphics, puts the renderer offline, opens the example, exports STL and generates a layer preview. It runs native slicing regressions against the installed application archive and slicer executable before removal.
+
+A successful job covers its own generated Windows builds. Recheck separately distributed files and production publisher trust independently. A failed run records the failed step in the Actions log. The runner is discarded at job completion.
 
 ## Independent file comparison
 
@@ -22,4 +30,4 @@ The script stops if the target folder, uninstall registry entry, sample project 
 
 Save the console result and Windows build number externally before discarding the sandbox. On any failure, inspect the failure in that sandbox, then discard it. Use a fresh sandbox for the next attempt.
 
-This test does not launch Omega, exercise graphics or open a project. Verify those behaviors separately on a supported Windows system. Use the [publisher verification workflow](../README.md#windows-publisher-verification) for release candidates.
+The manual Sandbox test does not launch Omega, exercise graphics or open a project. Verify those behaviors separately on a supported Windows system. Use the [publisher verification workflow](../README.md#windows-publisher-verification) for release candidates.

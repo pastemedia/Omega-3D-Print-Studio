@@ -179,6 +179,11 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
           spec.tools,
         );
         const text = multi.bytes.toString();
+        assert.equal(
+          text.match(/^; extruder_offset = (.*)$/m)?.[1],
+          list("0x0"),
+          "Expected one exported offset per tool",
+        );
         for (let i = 0; i < spec.tools; i++)
           assert.match(text, new RegExp("^T" + i + "\\b", "m"));
         assert.ok(multi.report.purge > 0);

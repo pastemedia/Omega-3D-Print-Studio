@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { profileFor, checkLayerHeights } from "./driver.mjs";
+import { profileFor, checkLayerHeights, toolOffsets } from "./driver.mjs";
 import { reviewPaths } from "./path-review.mjs";
 import { reviewResin, resinPlan } from "./resin.mjs";
 import { part } from "./model.mjs";
@@ -27,6 +27,11 @@ export function inspectFilament(bytes, printer, conf, expectedMm) {
     "Invalid configuration comments",
   );
   const embedded = profileFor(printer, block.replace(/^; /gm, ""));
+  assert.deepEqual(
+    toolOffsets(embedded),
+    toolOffsets(conf),
+    "Extruder offsets mismatch",
+  );
   for (const key of ["printer_model", "start_gcode", "end_gcode"])
     assert.equal(
       embedded[key] === conf[key],

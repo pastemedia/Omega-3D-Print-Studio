@@ -753,3 +753,9 @@ Subjective file verification coverage improved from 5.5 to 8.5 out of 10. No nat
 The previous unsigned NSIS block comparison established that each expected content digest was present. An independent 7-Zip 25.01 extraction of the 1.56 test-signed preview matched 1,195 application paths and digests plus two installer components. The 1.55 and 1.56 archive listings had the same 1,197 names. Six offline tests include renames, swapped content and duplicate file contents at different paths.
 
 The 32-bit NSIS launcher did not start on the Linux host under Wine. The new Windows Sandbox lifecycle script passed parsing and the unsupported-host rejection check only. Installation, upgrade, shortcuts, registry behavior, project preservation and uninstallation remain unverified. Subjective preview package verification increased from 8.0 to 8.5 out of 10. Overall readiness remains 8.7.
+
+### Native Windows preview lifecycle
+
+[Windows Server 2025 run 52368577185](https://github.com/pastemedia/Omega-3D-Print-Studio/actions/runs/52368577185) installed a test-signed 1.55.0 preview, upgraded to 1.56.0 and uninstalled it. Both installations passed registry and shortcut checks. All 1,193 files matched the Windows runner's staged files after upgrade. Both project copies survived upgrade and removal. The earlier Linux-staged preview had 1,195 files. These are separate builds with separate inventories.
+
+The same run passed 392 Node tests, nine Python tests, 36 negative release-policy cases and ten printer software checks. The ephemeral self-signed certificate demonstrates packaging behavior only. Windows publisher trust, real printer operation and measured accuracy require independent evidence.

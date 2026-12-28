@@ -21,6 +21,7 @@ import {
   profileFor,
   processProfile,
   checkLayerHeights,
+  completeOffsets,
   parseStats,
 } from "./driver.mjs";
 export async function sliceNative(
@@ -67,6 +68,7 @@ export async function sliceNative(
       /^[ \t]*top_solid_layers[ \t]*=.*$/m,
       "top_solid_layers = 0",
     );
+  ini = completeOffsets(ini, profileFor(project.bed, ini));
   const conf = profileFor(project.bed, ini);
   checkLayerHeights(conf, plan.tools);
   const factors =

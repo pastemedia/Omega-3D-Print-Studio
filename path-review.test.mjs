@@ -945,3 +945,9 @@ test("low target on a circular deposition is held", () => {
   const blocks = nozzleJob("M109 R160\nG2 X20 Y12 I5 J0 E1").uploadBlocks;
   assert.match(blocks.join(" "), /T0 extrusion target 160 °C/);
 });
+test("reject non-finite coordinates during wipe tower tool changes", () => {
+  assert.throws(
+    () => job(";TYPE:Wipe tower\nT3\nG1 X-INF Y279.250", "Prusa XL 5T"),
+    /Malformed parameter in G1/,
+  );
+});

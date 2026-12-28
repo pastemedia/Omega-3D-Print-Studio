@@ -864,3 +864,33 @@ test("all 31 five-tool assignments use only their tightest active limit", () => 
     else checkLayerHeights(conf, tools);
   }
 });
+import { completeOffsets, toolOffsets } from "./driver.mjs";
+for (const count of [1, 2, 5])
+  test("one explicit neutral offset per nozzle or slot: " + count, () => {
+    const conf = { nozzle_diameter: Array(count).fill("0.4").join(",") };
+    const expected = Array(count).fill("0x0");
+    assert.deepEqual(toolOffsets(conf), expected);
+    assert.equal(
+      completeOffsets("G", conf),
+      "G\nextruder_offset = " + expected.join(",") + "\n",
+    );
+  });
+test("preserve calibrated offsets and expand a single zero in a Windows profile", () => {
+  const calibrated = fixture + "\nextruder_offset = 0x0,-0.2x0.1\n";
+  assert.equal(
+    completeOffsets(calibrated, profileFor(dual.bed, calibrated)),
+    calibrated,
+  );
+  const original = "\uFEFFextruder_offset = 0x0\r\n" + fixture;
+  assert.equal(
+    completeOffsets(original, profileFor(dual.bed, original)),
+    original.replace("0x0", "0x0,0x0"),
+  );
+});
+for (const value of ["1x0", "0x", "0x0,0x0,0x0", "0x0,NaNx0", "0x0,Infinityx0"])
+  test("reject ambiguous offset " + value, () => {
+    assert.throws(
+      () => profileFor(dual.bed, fixture + "\nextruder_offset = " + value),
+      /offset/,
+    );
+  });

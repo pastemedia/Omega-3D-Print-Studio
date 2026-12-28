@@ -68,6 +68,32 @@ function profileDecimal(raw) {
   const value = Number(text);
   return Number.isFinite(value) ? value : NaN;
 }
+// PrusaSlicer 2.9.8 indexes the wipe-tower offset array by physical tool
+// and by MMU slot. Its default is one zero offset, regardless of tool count.
+export function toolOffsets(conf) {
+  const count = conf.nozzle_diameter.split(",").length;
+  const values = (conf.extruder_offset ?? "0x0").split(",").map((pair) => {
+    const xy = pair.split("x").map(profileDecimal);
+    if (xy.length !== 2 || !xy.every(Number.isFinite))
+      throw Error("Invalid extruder offset. Use XxY millimetres per tool.");
+    return xy.join("x");
+  });
+  if (values.length === 1 && values[0] === "0x0")
+    return Array(count).fill("0x0");
+  if (values.length !== count)
+    throw Error("Specify one extruder offset for every tool.");
+  return values;
+}
+export function completeOffsets(ini, conf) {
+  const line = "extruder_offset = " + toolOffsets(conf).join(",");
+  if (conf.extruder_offset === undefined) return ini + "\n" + line + "\n";
+  if (
+    conf.extruder_offset.split(",").length ===
+    conf.nozzle_diameter.split(",").length
+  )
+    return ini;
+  return ini.replace(/^([\uFEFF \t]*)extruder_offset[ \t]*=.*$/m, "$1" + line);
+}
 export function profileFor(name, ini) {
   const spec = machines[name];
   if (
@@ -112,6 +138,7 @@ export function profileFor(name, ini) {
     (spec.mmu && nozzles.some((n) => n !== nozzles[0]))
   )
     throw Error("Extruder configuration does not match " + name + ".");
+  toolOffsets(conf);
   if (conf.filament_diameter !== undefined) {
     const values = conf.filament_diameter.split(",").map(profileDecimal);
     if (
