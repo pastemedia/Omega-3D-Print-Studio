@@ -1,4 +1,4 @@
-import { Vector3, Triangle } from "three";
+import { Box3, Vector3, Triangle } from "three";
 const edge = (a, b) => (a < b ? a + ":" + b : b + ":" + a);
 function indexed(g) {
   const points = [],
@@ -7,10 +7,12 @@ function indexed(g) {
   const src = g.attributes.position;
   const ids = Array.from({ length: src.count }, (_, i) => {
     const p = new Vector3().fromBufferAttribute(src, i);
-    const key = p
-      .toArray()
-      .map((x) => Math.round(x * 1e5))
-      .join();
+    const key =
+      Math.round(p.x * 1e5) +
+      "," +
+      Math.round(p.y * 1e5) +
+      "," +
+      Math.round(p.z * 1e5);
     if (!map.has(key)) map.set(key, points.push(p) - 1);
     return map.get(key);
   });
@@ -42,31 +44,75 @@ export function inspectMesh(g) {
     nonmanifold: counts.filter((n) => n > 2).length,
   };
 }
+// A sample can touch the interior of a large triangle without touching
+// any vertex. Cull only disjoint boxes, then retain the exact sphere test.
+function strokeTree(samples, radius) {
+  const box = new Box3().setFromPoints(samples).expandByScalar(radius + 1e-8);
+  if (samples.length <= 6) return { box, samples };
+  const size = box.getSize(new Vector3());
+  const axis =
+    size.x >= size.y && size.x >= size.z ? "x" : size.y >= size.z ? "y" : "z";
+  const sorted = samples.slice().sort((a, b) => a[axis] - b[axis]);
+  const m = sorted.length >> 1;
+  return {
+    box,
+    left: strokeTree(sorted.slice(0, m), radius),
+    right: strokeTree(sorted.slice(m), radius),
+  };
+}
+// Vertex IDs are bounded by the editable mesh limit. Pair them without
+// allocating strings for each face on every subdivision pass.
+function splitKey(a, b) {
+  return Math.min(a, b) * 67108864 + Math.max(a, b);
+}
 // Mark edges locally, then bisect every incident face including neighbours
 // outside the footprint so the transition has no hanging vertices.
 export function refineLocal(g, samples, radius, detail) {
   if (!(detail >= 0.2 && detail <= 25 && radius >= 0.5 && radius <= 100))
     throw Error("Detail must be 0.2–25 mm and radius 0.5–100 mm.");
   let { points, faces } = indexed(g);
-  const closest = new Vector3();
-  for (let pass = 0; pass < 20; pass++) {
-    const mid = new Map();
-    for (const f of faces) {
-      const t = new Triangle(...f.map((i) => points[i]));
-      if (
-        !samples.some(
-          (p) =>
-            t.closestPointToPoint(p, closest).distanceToSquared(p) <=
-            radius * radius,
+  const closest = new Vector3(),
+    triangle = new Triangle(),
+    bounds = new Box3(),
+    tree = strokeTree(samples, radius);
+  function intersects(node) {
+    if (!bounds.intersectsBox(node.box)) return false;
+    if (node.samples) {
+      for (const sample of node.samples)
+        if (
+          triangle
+            .closestPointToPoint(sample, closest)
+            .distanceToSquared(sample) <=
+          radius * radius
         )
-      )
-        continue;
-      f.forEach((a, i) => {
-        const b = f[(i + 1) % 3],
-          k = edge(a, b);
-        if (!mid.has(k) && points[a].distanceTo(points[b]) > detail)
-          mid.set(k, points.push(points[a].clone().lerp(points[b], 0.5)) - 1);
-      });
+          return true;
+      return false;
+    }
+    return intersects(node.left) || intersects(node.right);
+  }
+  for (let pass = 0; pass < 20; pass++) {
+    const mid = new Map(),
+      marked = new Uint8Array(points.length);
+    function mark(a, b) {
+      const key = splitKey(a, b);
+      if (mid.has(key)) return;
+      mid.set(key, points.push(points[a].clone().lerp(points[b], 0.5)) - 1);
+      marked[a] = marked[b] = 1;
+    }
+    for (const [a, b, c] of faces) {
+      const u = points[a],
+        v = points[b],
+        w = points[c];
+      const ab = u.distanceTo(v) > detail,
+        bc = v.distanceTo(w) > detail,
+        ca = w.distanceTo(u) > detail;
+      if (!(ab || bc || ca)) continue;
+      bounds.makeEmpty().expandByPoint(u).expandByPoint(v).expandByPoint(w);
+      triangle.set(u, v, w);
+      if (!intersects(tree)) continue;
+      if (ab) mark(a, b);
+      if (bc) mark(b, c);
+      if (ca) mark(c, a);
     }
     if (!mid.size) break;
     const next = [];
@@ -74,9 +120,9 @@ export function refineLocal(g, samples, radius, detail) {
       // A fully marked triangle has four similar children. Sequential
       // bisection here produces slivers and needless refinement passes.
       const [a, b, c] = f;
-      const ab = mid.get(edge(a, b)),
-        bc = mid.get(edge(b, c)),
-        ca = mid.get(edge(c, a));
+      const ab = mid.get(splitKey(a, b)),
+        bc = mid.get(splitKey(b, c)),
+        ca = mid.get(splitKey(c, a));
       if (ab !== undefined && bc !== undefined && ca !== undefined) {
         next.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]);
         return;
@@ -85,7 +131,7 @@ export function refineLocal(g, samples, radius, detail) {
         const a = f[i],
           b = f[(i + 1) % 3],
           c = f[(i + 2) % 3],
-          m = mid.get(edge(a, b));
+          m = mid.get(splitKey(a, b));
         if (m !== undefined) {
           split([a, m, c]);
           split([m, b, c]);
@@ -95,14 +141,17 @@ export function refineLocal(g, samples, radius, detail) {
       next.push(f);
     }
     for (const f of faces) {
-      split(f);
+      if (marked[f[0]] + marked[f[1]] + marked[f[2]] >= 2) split(f);
+      else next.push(f);
       if (next.length > 100000)
         throw Error("Increase detail size to stay below 100,000 triangles.");
     }
     faces = next;
   }
-  return {
-    vertProperties: Float32Array.from(points.flatMap((p) => p.toArray())),
-    triVerts: Uint32Array.from(faces.flat()),
-  };
+  const vertProperties = new Float32Array(points.length * 3),
+    triVerts = new Uint32Array(faces.length * 3);
+  for (let i = 0; i < points.length; i++)
+    points[i].toArray(vertProperties, i * 3);
+  for (let i = 0; i < faces.length; i++) triVerts.set(faces[i], i * 3);
+  return { vertProperties, triVerts };
 }

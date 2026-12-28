@@ -1,6 +1,12 @@
-# Omega 3D Print Studio Pro 1.45.0
+# Omega 3D Print Studio Pro 1.46.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.45.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.46.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Faster dynamic topology in 1.46
+
+In **Sculpt & hollow**, enable **Dynamic topology** to subdivide large faces under a stroke. **Detail** controls the target edge length in millimetres. Smaller values add more triangles. If the result would exceed 100,000 triangles, increase Detail or reduce the brush radius.
+
+On a 40 mm cube, a circular 128-sample stroke took 10.92 ms to subdivide, down from 157.65 ms in 1.45. Both versions produced the same 11,412 faces. This [benchmark](BENCHMARK.md#146-dynamic-topology) measures subdivision alone. Mesh validation, deformation and drawing add time. Dynamic topology still runs in a worker.
 
 ## GPU sculpt previews for all eight brushes in 1.45
 

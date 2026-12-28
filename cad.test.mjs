@@ -1153,3 +1153,54 @@ test("coupled assembly respects 0.5 mm on both driving mates across six resizes"
     }
   }
 });
+
+import { BufferGeometry, BufferAttribute } from "three";
+test("dynamic subdivision includes a tangent brush inside a large face and excludes a lifted brush", () => {
+  const g = new BoxGeometry(20, 20, 20);
+  const target = new Vector3(3, 1, 11);
+  const far = Array.from(
+    { length: 127 },
+    (_, i) => new Vector3(i - 63, 40, 60),
+  );
+  const samples = [...far, target];
+  const snapshot = samples.map((p) => p.clone());
+  const cut = refineLocal(g, samples, 1, 1);
+  assert.deepEqual(samples, snapshot);
+  assert.ok(cut.triVerts.length > 36);
+  assert.deepEqual(cut, refineLocal(g, [target], 1, 1));
+  assert.deepEqual(cut, refineLocal(g, samples.slice().reverse(), 1, 1));
+  assert.equal(
+    refineLocal(g, [...far, new Vector3(3, 1, 11.0001)], 1, 1).triVerts.length,
+    36,
+  );
+  const refined = new BufferGeometry();
+  refined.setAttribute("position", new BufferAttribute(cut.vertProperties, 3));
+  refined.setIndex(new BufferAttribute(cut.triVerts, 1));
+  const result = inspectMesh(refined);
+  assert.equal(result.boundary, 0);
+  assert.equal(result.nonmanifold, 0);
+  assert.equal(result.degenerate, 0);
+  assert.ok(Math.abs(result.area - 2400) < 1e-6);
+});
+test("mirrored multi-point subdivision preserves closed edges across cube corners", () => {
+  const g = new BoxGeometry(10, 10, 10, 5, 5, 5);
+  const samples = [];
+  for (let i = 0; i < 128; i++) {
+    const p = new Vector3(5, -5 + (10 * i) / 127, 5);
+    samples.push(p, p.clone().setX(-5));
+  }
+  const cut = refineLocal(g, samples, 1.25, 0.6);
+  const refined = new BufferGeometry();
+  refined.setAttribute("position", new BufferAttribute(cut.vertProperties, 3));
+  refined.setIndex(new BufferAttribute(cut.triVerts, 1));
+  const result = inspectMesh(refined);
+  assert.equal(result.boundary + result.nonmanifold + result.degenerate, 0);
+  assert.ok(result.faces > 300);
+  assert.ok(Math.abs(result.area - 600) < 1e-6);
+});
+test("local subdivision still rejects oversized outputs", () => {
+  assert.throws(
+    () => refineLocal(new BoxGeometry(40, 40, 40), [new Vector3()], 100, 0.2),
+    /100,000 triangles/,
+  );
+});

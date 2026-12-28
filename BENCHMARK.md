@@ -557,3 +557,27 @@ Run `node --test render.test.mjs` for the indexed and split octahedron reference
 Run `npm run build` and `python gpu_test.py` with Chromium and Playwright. The test holds the worker, compares canvas captures and checks committed project parts with GPU preview toggled. It exercises front filtering on Inflate, Smooth and Raise, mirrored strokes, cancellation, undo and the dynamic-topology fallback. Software WebGL verifies shader behavior here. No physical GPU frame rate is claimed.
 
 Surface fields use area-weighted triangle normals and one outgoing neighbor per incident oriented face. Matching rounded positions bridges display seams. Boundaries, nearly coincident shells and triangulation changes during validation can affect the final result. Dynamic remeshing and final commits remain worker operations.
+
+## 1.46 dynamic topology
+
+Blender's Dyntopo is the reference for adding local detail under a stroke. Omega subdivides long edges and splits neighboring faces to preserve a closed surface. It does not collapse short edges during the stroke. This benchmark compares the same operation in two Omega versions.
+
+The new worker groups brush samples into a tree of bounding boxes. It skips triangles whose edges are already short enough, rejects disjoint sample groups and applies the original closest-point test to the remaining candidates. Shared edge splits keep the original face order. The worker writes final positions and indices directly into typed arrays.
+
+| Stroke on a 40 mm cube | 1.45 median | 1.46 median | Faces |
+| --- | ---: | ---: | ---: |
+| Single dab | 31.66 ms | 28.25 ms | 7,156 |
+| Circular path, 128 samples | 157.65 ms | 10.92 ms | 11,412 |
+
+The input has 6,912 triangles, radius 2 mm and target edge length 0.8 mm. The script alternates execution order, discards one warm-up pair, takes five timings per version and compares every vertex and triangle index. The table measures subdivision before running other checks. In a second run overlapping packaging and browser tests, the long stroke took 573.63 and 73.31 ms respectively. Load affects both absolute time and speedup.
+
+Run from a clean checkout with a spare filename for the baseline module.
+
+```sh
+git show 2f21452:topology.mjs > baseline-topology.mjs
+node topology-benchmark.mjs baseline-topology.mjs
+```
+
+The additional 24 cases matched exactly across indexed and split cubes, spheres and tori. Node tests cover tangency on the face interior, a 0.0001 mm miss, mirrored corners, closed edges, area conservation and the 100,000-face limit. Full brush latency also includes deformation, validation, worker communication and drawing.
+
+Subjective sculpt workflow **8.5 → 8.6/10**. Overall readiness **8.7 → 8.7/10**. The improvement applies to CPU subdivision. Physical GPU and printer qualification remain open.
