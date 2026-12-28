@@ -22,6 +22,12 @@
       ><button class="primary" id="exportBtn">Export STL ↗</button>
     </header>
     <aside>
+      <input type="file" id="stl" accept=".stl" hidden /><button
+        id="importSTL"
+        title="ASCII or binary STL in millimetres"
+      >
+        Import STL ↑
+      </button>
       <h3>Add shape</h3>
       <section id="palette"></section>
       <hr />
@@ -110,7 +116,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Offline　 /　 v0.3.0
+      <span></span>Millimetres　 /　 Offline　 /　 v0.4.0-dev.1
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

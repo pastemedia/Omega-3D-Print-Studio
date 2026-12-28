@@ -1,3 +1,4 @@
+import { importSTL, measures, maxBytes } from "./stl.mjs";
 import init from "manifold-3d";
 import wasmBinary from "manifold-3d/manifold.wasm";
 import { combine } from "./boolean.mjs";
@@ -62,7 +63,7 @@ function view(direction = [0.72, -1, 0.76], focus = false) {
   let distance = Math.max(w, d) * 1.78;
   if (focus && o) {
     target.set(o.x, o.y, o.z + o.h / 2);
-    distance = Math.max(o.w, o.d, o.h) * 2.6;
+    distance = Math.hypot(o.w, o.d, o.h) * 2.05;
   }
   camera.position
     .fromArray(direction)
@@ -213,6 +214,49 @@ function refresh() {
   editor.replaceChildren();
   if (o) {
     editor.innerHTML = "<h2>" + o.kind + " " + (selected + 1) + "</h2>";
+    const m = measures(objects.children[selected].geometry);
+    const info = document.createElement("p");
+    info.id = "metrics";
+    info.textContent =
+      m.triangles.toLocaleString() +
+      " triangles · " +
+      (m.volume / 1000).toFixed(3) +
+      " cm³ · " +
+      (m.area / 100).toFixed(2) +
+      " cm²";
+    info.title =
+      "Mesh volume and surface area. Material usage depends on print settings.";
+    editor.append(info);
+    if (o.kind === "Solid") {
+      const fit = document.createElement("button");
+      fit.textContent = "Centre & fit to bed";
+      fit.onclick = () => {
+        const box = new T.Box3().setFromObject(
+          objects.children[selected],
+          true,
+        );
+        const scale = Math.min(
+          1,
+          (w - 2) / (2 * Math.max(o.x - box.min.x, box.max.x - o.x)),
+          (d - 2) / (2 * Math.max(o.y - box.min.y, box.max.y - o.y)),
+          (h - 1) / o.h,
+        );
+        if (Math.min(o.w, o.d, o.h) * scale < 1)
+          return alert("Scaling would reduce a dimension below 1 mm.");
+        edit(() =>
+          Object.assign(o, {
+            x: 0,
+            y: 0,
+            z: 0,
+            w: o.w * scale,
+            d: o.d * scale,
+            h: o.h * scale,
+          }),
+        );
+        view(undefined, true);
+      };
+      editor.append(fit);
+    }
     function fields(title, keys, labels) {
       const row = document.createElement("section");
       editor.insertAdjacentHTML("beforeend", "<h3>" + title + "</h3>");
@@ -337,6 +381,22 @@ $("fresh").onclick = () => {
   view();
 };
 $("save").onclick = () => download("omega3d", snapshot());
+$("importSTL").onclick = () => $("stl").click();
+$("stl").onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    if (file.size > maxBytes) throw Error("Choose an STL up to 24 MB.");
+    if (!kernel)
+      throw Error("Geometry engine unavailable. Try again after loading.");
+    const solid = importSTL(kernel, await file.arrayBuffer());
+    add(solid);
+    view(undefined, true);
+  } catch (error) {
+    alert(error.message);
+  }
+};
 $("open").onclick = () => $("file").click();
 $("file").onchange = async (e) => {
   const f = e.target.files[0];

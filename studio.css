@@ -229,3 +229,10 @@ dialog::backdrop {
   max-height: 95vh;
   overflow: auto;
 }
+#importSTL {
+  width: 100%;
+  color: #62e5c7;
+}
+#metrics {
+  line-height: 1.6;
+}

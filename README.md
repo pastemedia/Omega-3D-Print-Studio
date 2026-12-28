@@ -1,10 +1,18 @@
-# Omega 3D Print Studio Pro 0.3.0
+# Omega 3D Print Studio Pro 0.4.0-dev.1
 
-Standalone offline preview for Windows x64 with WebGL 2. The unsigned Omega3D-0.3.0-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone offline preview for Windows x64 with WebGL 2. The unsigned Omega3D-0.4.0-dev.1-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 Start with the twisted vase or choose New for a blank plate. Pick a printer to set nominal build dimensions. X and Y use the bed centre, Base Z uses the plate surface. Dimensions apply before rotation. Click a part or its list entry to edit it. Save a separate .omega3d project to keep parameters. The last draft is stored automatically. Ctrl+S/O, Ctrl+Z/Y, Ctrl+D and Delete are supported.
 
 Export STL writes all parts as separate triangular shells in millimetres, without colours or Boolean merging. Bounds checks use rotated geometry. Overlap warnings use bounding boxes and can be conservative. The editor does not check wall thickness, structural strength, clearances, or slicer compatibility. Inspect the file and configure your actual machine in a dedicated slicer. Use a validated slicer and printer profile for machine-ready output.
+
+## Importing STL files
+
+Choose **Import STL** to add a binary or ASCII STL to the current plate. Use **New** first to start with an empty plate. The studio interprets coordinates in millimetres, preserves the model dimensions and treats all shells in one file as one Solid. Open surfaces, invalid coordinates and non-positive overall volume fail validation. This check does not detect every self-intersection or overlapping shell.
+
+Select **Centre & fit to bed** to move the selected solid to the centre at Z zero. Oversized models shrink uniformly with 1 mm clearance at the edges and top. Check the resulting dimensions before manufacturing. Undo restores the previous placement and scale. The command may reposition a solid over other objects, so check the plate status.
+
+The properties panel reports triangle count, enclosed mesh volume and surface area. These geometric measurements exclude process settings such as infill and supports. Each STL is limited to 24 MB, 100,000 triangles, 50,000 unique vertices and 1–1000 mm per dimension. The full project must fit the 16 million character save limit.
 
 ## CAD and slicing preview
 
@@ -41,3 +49,5 @@ Resin ZIP files contain 0.1 mm inspection PNGs, manifest.json and exposure.csv. 
 Use Node 24 and npm ci in this directory. Run npm start for Electron, npm test for geometry tests and npm run dist on Windows for an NSIS build. For browser smoke tests run npm run build followed by python smoke.py on Linux with Pillow, Playwright and /usr/bin/chromium.
 
 For cross-packaging without Wine use npx electron-builder --win --dir --x64 then python setup.py with NSIS 3 installed. Set MAKENSIS to its executable path if outside PATH. This installer runs per user with a fixed destination. Check installation, project round trips, STL export and uninstallation on a disposable Windows machine before distribution.
+
+After running setup.py, use Python 3.11 or later to run `python verify_setup.py`. This checks the unsigned zlib NSIS checksum and matches each unpacked file's contents against installer blocks. It writes a SHA-256 sidecar in dist. It does not verify installed paths, shortcut creation or Windows launch behavior.

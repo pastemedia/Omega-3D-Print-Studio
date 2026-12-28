@@ -180,3 +180,57 @@ test("exposure validation and base-layer clamping", () => {
   );
   assert.throws(() => exposure({ normal: 3, bottom: 2, base: 4 }, 10));
 });
+
+import { importSTL, measures } from "./stl.mjs";
+test("STL round trips all primitives with placement reset", async () => {
+  const kernel = await Module();
+  kernel.setup();
+  for (const kind of shapes) {
+    const obj = mesh({ ...part(kind), x: 17, z: 4 });
+    const bytes = new STLExporter().parse(obj, { binary: true }).buffer;
+    const result = importSTL(kernel, bytes);
+    assert.equal(result.x, 0);
+    assert.equal(result.z, 0);
+    assert.ok(
+      Math.abs(
+        measures(mesh(result).geometry).volume / measures(obj.geometry).volume -
+          1,
+      ) < 0.001,
+    );
+  }
+});
+test("ASCII STL preserves scale through save, reopen and slicing", async () => {
+  const kernel = await Module();
+  kernel.setup();
+  const stl = new STLExporter().parse(
+    mesh({ ...part("Box"), w: 10, d: 20, h: 30 }),
+  );
+  const solid = importSTL(kernel, new TextEncoder().encode(stl).buffer);
+  const project = JSON.parse(JSON.stringify(plate(solid)));
+  assert.ok(valid(project));
+  const stats = measures(mesh(project.parts[0]).geometry);
+  assert.equal(stats.area, 2200);
+  assert.equal(stats.volume, 6000);
+  assert.equal(prepare(project, 0.2).count, 150);
+  assert.ok(layer(prepare(project, 0.2), 0).length > 0);
+});
+test("invalid, open and oversized STL inputs are rejected", async () => {
+  const kernel = await Module();
+  kernel.setup();
+  const encode = (o) =>
+    new STLExporter().parse(mesh(o), { binary: true }).buffer;
+  const buf = encode(part("Box"));
+  assert.throws(() => importSTL(kernel, buf.slice(0, -1)));
+  const open = buf.slice(0, -50);
+  new DataView(open).setUint32(80, 11, true);
+  assert.throws(() => importSTL(kernel, open), /closed/);
+  new DataView(buf).setFloat32(96, NaN, true);
+  assert.throws(() => importSTL(kernel, buf), /invalid/);
+  assert.throws(
+    () => importSTL(kernel, encode({ ...part("Box"), w: 1500 })),
+    /Dimensions/,
+  );
+  assert.throws(() =>
+    importSTL(kernel, new TextEncoder().encode("solid x\nendsolid").buffer),
+  );
+});
