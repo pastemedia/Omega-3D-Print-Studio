@@ -706,3 +706,9 @@ Heater review coverage increased from 8.5 to 8.8 out of 10 by subjective assessm
 The 1.52 parser accepted 14 malformed or incompatible FDM configurations in a focused regression set. The 1.53 parser rejects all 14. Positive controls preserve decimal formatting, Windows line endings, a UTF-8 byte order mark, shared MMU nozzle values written with different precision and independent XL nozzle sizes. Compatibility checks now inject six invalid settings per native FDM configuration, alongside the existing wrong-model check.
 
 Subjective profile validation increased from 7.0 to 8.5 out of 10. Matching an exported profile to expected geometry and slot count cannot verify installed hardware or the material-specific layer range. Overall readiness remains 8.7 out of 10.
+
+## 1.54 mixed nozzle layer review
+
+Nine invalid profile cases reached executable lookup under 1.53. All nine are rejected before launching the slicer under 1.54. Cases include oversized nominal and first layers, invalid percentages, nonpositive heights and incompatible per-tool limits. The same review passed all 31 nonempty tool selections on a synthetic five-nozzle configuration. Tests also cover parked nozzles, support and interface assignments, rafts and recalculation of percentage first layers after an override.
+
+Subjective profile validation improved from 8.5 to 8.8 out of 10. This preflight compares requested settings against declared limits. It cannot determine installed hardware, actual layer participation or every automatic slicer decision. Overall readiness stays at 8.7 pending hardware and Windows qualification.

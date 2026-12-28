@@ -232,13 +232,100 @@ export function calibration(readings) {
   return readings.map((n) => 20 / n);
 }
 
+// Plan tool numbers and PrusaSlicer support selectors are one-based.
+// Selector zero uses the current extruder.
+export function layerTools(conf, assigned, support = conf.support_material) {
+  const tools = new Set(assigned);
+  if (
+    support === "1" ||
+    +conf.raft_layers > 0 ||
+    +conf.support_material_enforce_layers > 0
+  ) {
+    for (const key of [
+      "support_material_extruder",
+      "support_material_interface_extruder",
+    ]) {
+      if (conf[key] === undefined) continue;
+      const n = profileDecimal(conf[key]);
+      if (n !== 0) tools.add(n);
+    }
+  }
+  const count = conf.nozzle_diameter.split(",").length;
+  if (
+    !tools.size ||
+    [...tools].some((t) => !Number.isInteger(t) || t < 1 || t > count)
+  )
+    throw Error("Invalid tool for layer height review.");
+  return [...tools];
+}
+
+export function checkLayerHeights(conf, assigned) {
+  const nozzles = conf.nozzle_diameter.split(",").map(profileDecimal);
+  const nominal = profileDecimal(conf.layer_height);
+  const raw = conf.first_layer_height;
+  const first =
+    raw === undefined
+      ? undefined
+      : raw.endsWith("%")
+        ? (nominal * profileDecimal(raw.slice(0, -1))) / 100
+        : profileDecimal(raw);
+  if (first !== undefined && !(Number.isFinite(first) && first > 0))
+    throw Error(
+      "First layer height must be positive in millimetres or percent.",
+    );
+  function limits(key) {
+    const values = (conf[key] ?? "0").split(",").map(profileDecimal);
+    if (
+      (values.length !== 1 && values.length !== nozzles.length) ||
+      values.some((v) => !(v >= 0))
+    )
+      throw Error("Invalid layer height limits in " + key + ".");
+    return values;
+  }
+  const min = limits("min_layer_height"),
+    max = limits("max_layer_height");
+  for (const tool of layerTools(conf, assigned)) {
+    const i = tool - 1,
+      d = nozzles[i];
+    const low = min[i] ?? min[0],
+      high = Math.min(d, (max[i] ?? max[0]) || d);
+    if (nominal < low - 1e-9 || nominal > high + 1e-9)
+      throw Error(
+        "Tool " +
+          tool +
+          " layer height " +
+          nominal +
+          " mm outside " +
+          low +
+          "–" +
+          high +
+          " mm. Check the profile and tool assignment.",
+      );
+    if (first !== undefined && first > d + 1e-9)
+      throw Error(
+        "Tool " +
+          tool +
+          " first layer height " +
+          first +
+          " mm exceeds its " +
+          d +
+          " mm nozzle.",
+      );
+  }
+}
+
 // No user-supplied option names or free-form CLI arguments.
-export function processProfile(ini, conf, settings = {}) {
+export function processProfile(ini, conf, settings = {}, assigned) {
+  const diameters = conf.nozzle_diameter.split(",").map(Number);
+  const active = assigned
+    ? layerTools(
+        conf,
+        assigned,
+        settings.support_material || conf.support_material,
+      ).map((t) => diameters[t - 1])
+    : diameters;
   const limits = {
-    layer_height: [
-      0.05,
-      Math.min(...conf.nozzle_diameter.split(",").map(Number)) * 0.8,
-    ],
+    layer_height: [0.05, Math.min(...active) * 0.8],
     perimeters: [1, 12],
     top_solid_layers: [1, 20],
     bottom_solid_layers: [1, 20],

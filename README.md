@@ -1,6 +1,14 @@
-# Omega 3D Print Studio Pro 1.53.0
+# Omega 3D Print Studio Pro 1.54.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.53.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.54.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Mixed nozzle layer checks in 1.54
+
+Omega checks the final nominal layer height against each assigned nozzle and its explicit profile limits. It includes the selected support and interface tools when supports, enforced support layers or rafts are enabled. Tool numbers in messages start at 1. A support selector of 0 uses the current tool.
+
+For example, a 0.6 mm nozzle can use a 0.4 mm override while a 0.25 mm nozzle is idle, subject to the profile limits. Assigning the smaller nozzle to a part or enabled support role lowers the override ceiling to 0.2 mm.
+
+An explicit first layer height can be in millimetres or a percentage of the final nominal height. Omega compares it with each active nozzle diameter. This conservative check can flag a tool that only starts printing on a later layer. An omitted first layer, automatic limits and variable heights still depend on the slicer. Review its output before printing.
 
 ## Imported FDM profiles in 1.53
 
@@ -419,7 +427,7 @@ The Windows installer includes the standalone [PrusaSlicer 2.9.8](https://github
 1. In PrusaSlicer, configure the correct machine, nozzles, filaments, temperature limits, start/end routines, supports, purge volumes and print settings. Export a single configuration INI. Only use trusted files. Configuration files can embed arbitrary printer commands. Scripts and substitutions are rejected. Do not use the repository test fixture on hardware.
 2. Select Prusa MK4S, MK4S MMU3, XL 2T or XL 5T in Omega. Place parts on the bed. A bounding-box test allows touching faces but rejects intersecting bounds, including some interlocking assemblies. Select **Production & cost**. Colours default to consecutive tools. Explicitly assign any additional colours to shared tools. Change assignments as needed. The native engine uses these assignments and the INI, independently of simulation settings.
 3. For multiple assigned tools, review the amber tower reserve. Omega chooses coordinates clear of the body bounds, sets the width and requests a wipe tower. PrusaSlicer determines actual depth and purge volumes. If it cannot fit, move the objects or adjust the width. With one assigned tool Omega disables the tower.
-4. Open **Print settings** for optional job overrides. Set layer height, perimeter count, top and bottom solid layers, infill density and pattern, or support generation. Blank fields inherit the trusted profile. Overrides are written to a temporary configuration and cleared when you reopen Production. Layer height overrides must be at least 0.05 mm and at most 80% of the smallest nozzle diameter. Verify your machine and filament limits separately.
+4. Open **Print settings** for optional job overrides. Set layer height, perimeter count, top and bottom solid layers, infill density and pattern, or support generation. Blank fields inherit the trusted profile. Overrides are written to a temporary configuration and cleared when you reopen Production. Layer height overrides must be at least 0.05 mm and at most 80% of the smallest active nozzle diameter. Verify your machine and filament limits separately.
 5. Select **Slice with PrusaSlicer**, then choose your exported INI. The run uses a temporary project, keeps XY placement, requests text G-code and times out after five minutes. The profile must match the model, rectangular bed, height and tool count. G-code over 192 MB, reported collision errors, missing tool mass or unconfirmed tower generation block saving.
 6. **Save G-code for review** and inspect it in an independent viewer. Confirm all configured tools, temperature settings, extrusion, priming, bed and tower clearance, support and purge behavior before any supervised trial. Tower checking covers annotated linear extrusion endpoints only. It is not full collision detection or hardware certification.
 
@@ -657,7 +665,7 @@ Run `npm run test:printers -- /path/to/prusa-slicer-console.exe` to exercise all
 
 Append `--report new-file.json` to the native command to save the results. Run `npm run test:printers -- --report preview.json` for preview checks alone. Both commands refuse to overwrite an existing report.
 
-[Recorded 1.53.0 results under Wine](docs/printer-checks-1.53.0.json) cover ten presets. Never print the synthetic fixtures.
+[Recorded 1.54.0 results under Wine](docs/printer-checks-1.54.0.json) cover ten presets. Never print the synthetic fixtures.
 
 | Configurations | Software evidence |
 | --- | --- |

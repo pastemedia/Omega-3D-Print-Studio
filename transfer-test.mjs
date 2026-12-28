@@ -90,7 +90,12 @@ try {
               ? "end_gcode = M104 I1 S0"
               : "end_gcode = M104 T0 S201",
           );
-        if (badProfile === "bed")
+        if (badProfile === "first")
+          args[1] = args[1].replace(
+            "first_layer_height = 0.2",
+            "first_layer_height = 250%",
+          );
+        else if (badProfile === "bed")
           args[1] = args[1].replace("bed_shape = 0x0", "bed_shape = x0");
         else if (badProfile)
           args[1] = args[1].replace(
@@ -262,6 +267,14 @@ try {
   assert.equal(received, undefined);
   assert.equal(confirmation, undefined);
   crossing = false;
+  badProfile = "first";
+  const oversized = await handlers["job:slice"](event, job);
+  assert.match(oversized.error, /Tool 1 first layer height 0.5 mm exceeds/);
+  assert.ok((await handlers["job:layer"](event, 1)).error);
+  assert.equal(await handlers["job:save"](event), false);
+  assert.ok((await handlers["job:network"](event, { target })).error);
+  assert.equal(confirmation, undefined);
+  assert.equal(received, undefined);
   badProfile = "bed";
   const invalid = await handlers["job:slice"](event, job);
   assert.match(invalid.error, /build volume differs/);

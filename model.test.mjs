@@ -770,3 +770,97 @@ test("profile accepts BOM, CRLF, decimal coordinates and conventional spacing", 
     "XL2",
   );
 });
+
+const mixedProfile = configValue(fixture, "nozzle_diameter", "0.6,0.25");
+for (const [key, value] of [
+  ["layer_height", "0.3"],
+  ["first_layer_height", "0.3"],
+  ["first_layer_height", "150%"],
+  ["first_layer_height", "-5%"],
+  ["first_layer_height", "NaN"],
+  ["first_layer_height", "0"],
+  ["max_layer_height", "0.5,0.15"],
+  ["min_layer_height", "0.1,0.22"],
+  ["max_layer_height", "0.5,0.3,0.2"],
+])
+  test(
+    "reject mixed-tool " + key + " " + value + " before executable lookup",
+    async () => {
+      const { sliceNative } = await import("./production.mjs");
+      const ini = fixture.includes("\n" + key + " =")
+        ? configValue(mixedProfile, key, value)
+        : mixedProfile + "\n" + key + " = " + value + "\n";
+      await assert.rejects(
+        sliceNative("unused", ini, { project: dual, slots }),
+        /layer height/i,
+      );
+    },
+  );
+
+import { processProfile, checkLayerHeights, layerTools } from "./driver.mjs";
+const mixedConfig = profileFor(dual.bed, mixedProfile);
+test("a parked nozzle does not limit a single-tool layer override", () => {
+  const change = { layer_height: 0.4 };
+  const ini = processProfile(mixedProfile, mixedConfig, change, [1]);
+  const conf = profileFor(dual.bed, ini);
+  checkLayerHeights(conf, [1]);
+  assert.throws(() => checkLayerHeights(conf, [1, 2]), /Tool 2/);
+  assert.throws(
+    () => processProfile(mixedProfile, mixedConfig, change, [2]),
+    /layer_height/,
+  );
+});
+test("percentage first layers follow final overrides", () => {
+  const ini = configValue(mixedProfile, "first_layer_height", "150%");
+  const original = profileFor(dual.bed, ini);
+  assert.throws(() => checkLayerHeights(original, [2]), /Tool 2 first layer/);
+  const changed = processProfile(ini, original, { layer_height: 0.15 }, [2]);
+  checkLayerHeights(profileFor(dual.bed, changed), [2]);
+  checkLayerHeights({ ...original, first_layer_height: "125%" }, [2]);
+});
+for (const setting of [
+  "support_material_extruder",
+  "support_material_interface_extruder",
+])
+  test(setting + " respects support overrides and raft selection", () => {
+    const conf = { ...mixedConfig, [setting]: "2", support_material: "0" };
+    assert.deepEqual(layerTools(conf, [1]), [1]);
+    assert.deepEqual(layerTools({ ...conf, raft_layers: "1" }, [1]), [1, 2]);
+    assert.deepEqual(layerTools({ ...conf, [setting]: "0" }, [1], "1"), [1]);
+    assert.throws(
+      () => layerTools({ ...conf, [setting]: "3" }, [1], "1"),
+      /Invalid tool/,
+    );
+    assert.throws(
+      () =>
+        processProfile(
+          mixedProfile,
+          conf,
+          { support_material: "1", layer_height: 0.3 },
+          [1],
+        ),
+      /layer_height/,
+    );
+    assert.doesNotThrow(() =>
+      processProfile(
+        mixedProfile,
+        { ...conf, support_material: "1" },
+        { support_material: "0", layer_height: 0.3 },
+        [1],
+      ),
+    );
+  });
+test("all 31 five-tool assignments use only their tightest active limit", () => {
+  const conf = {
+    ...mixedConfig,
+    nozzle_diameter: "0.25,0.3,0.4,0.5,0.6",
+    min_layer_height: "0.1",
+    max_layer_height: "0.15,0.16,0.19,0.2,0.25",
+  };
+  for (let mask = 1; mask < 32; mask++) {
+    const tools = [1, 2, 3, 4, 5].filter((n) => mask & (1 << (n - 1)));
+    if (mask & 7)
+      assert.throws(() => checkLayerHeights(conf, tools), /layer height/);
+    else checkLayerHeights(conf, tools);
+  }
+});

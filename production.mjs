@@ -20,6 +20,7 @@ import {
   assignedPlate,
   profileFor,
   processProfile,
+  checkLayerHeights,
   parseStats,
 } from "./driver.mjs";
 export async function sliceNative(
@@ -60,13 +61,14 @@ export async function sliceNative(
     trial = changed.report;
   }
   const plan = planPlate(project, slots, width, cubeReadings);
-  ini = processProfile(ini, profileFor(project.bed, ini), settings);
+  ini = processProfile(ini, profileFor(project.bed, ini), settings, plan.tools);
   if (trial?.kind === "pressure")
     ini = ini.replace(
       /^[ \t]*top_solid_layers[ \t]*=.*$/m,
       "top_solid_layers = 0",
     );
   const conf = profileFor(project.bed, ini);
+  checkLayerHeights(conf, plan.tools);
   const factors =
     cubeReadings === undefined ? undefined : calibration(cubeReadings);
   if (
