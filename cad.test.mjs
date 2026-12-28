@@ -381,3 +381,77 @@ test("selected mesh edge accepts variable radii", () => {
   assert.ok(fromTriangles(k, out.points).faces.length > 36);
   assert.throws(() => edgeJob({ points, chosen: [0], radii: { 0: [1, -1] } }));
 });
+import { addLoop } from "./design.mjs";
+import { surfaceAnchor } from "./pose.mjs";
+import { meshRoundSession } from "./mesh-round.mjs";
+test("distance loop drives a gap after resizing and round trip", () => {
+  const parts = [part("Box"), part("Box"), part("Box")];
+  mate(parts, 1, 0, "Side", 3);
+  mate(parts, 2, 1, "Side", 4);
+  addLoop(parts, 0, 2, 0, 85);
+  const saved = JSON.parse(JSON.stringify(parts));
+  saved[1].w = 40;
+  rebuild(saved);
+  assert.equal(saved[2].x, 85);
+  assert.equal(saved[0].links[0].gap, 5);
+  assert.ok(valid(project(saved)));
+  assert.throws(() => addLoop(saved, 1, 2, 0, 65), /path/);
+});
+test("surface picks align opposite tangent planes after tilt and resize", () => {
+  const a = part("Box"),
+    b = { ...part("Cylinder"), pitch: 24 };
+  const pickA = surfaceAnchor(a, new Vector3(0, 0, -18), new Vector3(0, 0, -1));
+  const pickB = surfaceAnchor(b, new Vector3(18, 0, 3), new Vector3(1, 0, 0));
+  mate([a, b], 0, 1, "Surface", 2, [pickA, pickB]);
+  a.h = 50;
+  b.w = 42;
+  rebuild([a, b]);
+  const pa = center(a).add(
+    new Vector3(0, 0, -25).applyQuaternion(orientation(a)),
+  );
+  const pb = center(b).add(
+    new Vector3(23, 0, 3).applyQuaternion(orientation(b)),
+  );
+  assert.ok(pa.distanceTo(pb) < 1e-6);
+  assert.ok(
+    new Vector3(0, 0, -1)
+      .applyQuaternion(orientation(a))
+      .dot(new Vector3(1, 0, 0).applyQuaternion(orientation(b))) < -0.999999,
+  );
+});
+test("direct variable mesh rounding merges split creases and removes volume", () => {
+  const g = new BoxGeometry(30, 30, 30, 16, 16, 16).toNonIndexed();
+  const round = meshRoundSession(k, g.attributes.position.array);
+  assert.equal(round({}).lines.length, 12);
+  const solid = fromTriangles(
+    k,
+    round({ chosen: [0], radii: { 0: [1, 3] } }).points,
+  );
+  const v = measures(mesh(solid).geometry).volume;
+  assert.ok(v < 26999 && v > 26900);
+});
+
+test("loop checks reject an unreachable distance and a contradictory second loop", () => {
+  const p = [part("Box"), part("Box"), part("Box")];
+  mate(p, 1, 0, "Side", 1);
+  mate(p, 2, 1, "Stack", 1);
+  assert.throws(() => addLoop(structuredClone(p), 0, 2, 0, 1), /unreachable/);
+  addLoop(p, 0, 2, 0, 60);
+  assert.throws(() => addLoop(structuredClone(p), 0, 2, 0, 70), /Conflicting/);
+  const remaining = p.slice(0, 2);
+  detachRemoved(remaining, p);
+  rebuild(remaining);
+  assert.equal(remaining[0].links.length, 1);
+});
+test("surface normals are validated when a saved assembly is loaded", () => {
+  const p = [part("Box"), part("Box")];
+  const anchor = surfaceAnchor(
+    p[0],
+    new Vector3(18, 0, 0),
+    new Vector3(1, 0, 0),
+  );
+  mate(p, 1, 0, "Surface", 0, [anchor, anchor]);
+  assert.ok(valid(project(p)));
+  p[0].links[0].pickA.n = [0, 0, 0];
+  assert.equal(valid(project(p)), false);
+});

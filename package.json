@@ -1,7 +1,7 @@
 {
   "name": "omega-3d-print-studio-pro",
   "productName": "Omega 3D Print Studio Pro",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "main": "main.cjs",
   "scripts": {
@@ -9,7 +9,8 @@
     "start": "npm run build && electron .",
     "test": "node --test model.test.mjs cad.test.mjs",
     "dist": "python bundle_slicer.py && npm run build && electron-builder --win nsis --x64",
-    "test:native": "node native-test.mjs"
+    "test:native": "node native-test.mjs",
+    "test:printers": "node compatibility.mjs"
   },
   "build": {
     "appId": "in.omega.printstudio",

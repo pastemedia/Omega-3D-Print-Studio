@@ -1,3 +1,5 @@
+import { adjustable, addLoop } from "./design.mjs";
+import { center, surfaceAnchor } from "./pose.mjs";
 import { inspectMesh } from "./topology.mjs";
 import { featureEditor } from "./editor";
 import {
@@ -124,10 +126,18 @@ function edit(fn: () => void) {
     past.shift();
   const previous = project;
   const oldMembers = project.parts.slice();
-  fn();
-  if (previous === project && oldMembers.length > project.parts.length)
-    detachRemoved(project.parts, oldMembers);
-  rebuild(project.parts);
+  try {
+    fn();
+    if (previous === project && oldMembers.length > project.parts.length)
+      detachRemoved(project.parts, oldMembers);
+    rebuild(project.parts);
+  } catch (error) {
+    project = JSON.parse(before);
+    past.pop();
+    refresh();
+    alert(error.message);
+    return;
+  }
   for (const member of project.parts)
     if (
       member.group &&
@@ -215,7 +225,14 @@ function clear(group) {
   }
   group.clear();
 }
+let picking;
+function endPicking() {
+  if (!picking) return;
+  picking = null;
+  $("brush").onchange();
+}
 function refresh() {
+  endPicking();
   if (stroke) finishStroke({ pointerId: stroke.id, type: "cancel" });
   selected = Math.max(0, Math.min(selected, project.parts.length - 1));
   clear(objects);
@@ -465,7 +482,7 @@ function refresh() {
       });
     $("remove").onclick = () => edit(() => project.parts.splice(selected, 1));
   }
-  $("roundEdges").disabled = !project.parts[selected];
+  $("meshRound").disabled = $("roundEdges").disabled = !project.parts[selected];
   updateReport();
   draw();
   try {
@@ -635,6 +652,36 @@ viewport.onclick = (e) => {
   )
     return;
   const hit = surface(e);
+  if (picking) {
+    const { a, b, gap, picks } = picking;
+    const index = picks.length ? b : a;
+    if (!hit || objects.children[index] !== hit.object) {
+      $("hint").textContent =
+        "Pick component " + (index + 1) + " · Esc cancels";
+      return;
+    }
+    picks.push(
+      surfaceAnchor(
+        project.parts[index],
+        hit.object.worldToLocal(hit.point.clone()),
+        hit.face.normal,
+      ),
+    );
+    if (picks.length === 1) {
+      $("hint").textContent =
+        "Pick reference surface on component " + (b + 1) + " · Esc cancels";
+      return;
+    }
+    endPicking();
+    try {
+      const next = structuredClone(project);
+      mate(next.parts, a, b, "Surface", gap, picks);
+      edit(() => (project = next));
+    } catch (err) {
+      alert(err.message);
+    }
+    return;
+  }
   if (hit) {
     selected = objects.children.indexOf(hit.object);
     refresh();
@@ -747,6 +794,7 @@ $("exportBtn").onclick = () => {
   download("stl", new STLExporter().parse(objects, { binary: true }));
 };
 window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") endPicking();
   if (document.querySelector("dialog[open]")) return;
   if (e.target instanceof HTMLInputElement) return;
   const action = e.ctrlKey
@@ -1317,14 +1365,64 @@ $("assembly").onclick = () => {
     fixed = $("fixed");
   $("joints").replaceChildren();
   const root = project.parts.find((p) => p.group === current.group && p.links);
+  const target = $("loopTarget"),
+    driver = $("driverGap");
+  target.replaceChildren();
+  driver.replaceChildren();
+  $("loopPanel").hidden = !root;
+  if (root) {
+    project.parts.forEach((p, i) => {
+      if (i !== selected && p.group === current.group)
+        target.add(new Option("Component " + (i + 1), String(i)));
+    });
+    target.onchange = () =>
+      ($("loopLength").value = +center(current)
+        .distanceTo(center(project.parts[+target.value]))
+        .toFixed(6));
+    target.onchange();
+    $("closeLoop").onclick = () => {
+      try {
+        const next = structuredClone(project);
+        addLoop(
+          next.parts,
+          selected,
+          +target.value,
+          +driver.value,
+          $("loopLength").valueAsNumber,
+        );
+        edit(() => (project = next));
+        $("join").close();
+      } catch (e) {
+        alert(e.message);
+      }
+    };
+  }
   for (const link of root?.links || []) {
     const number = (id) => project.parts.findIndex((p) => p.uid === id) + 1;
     const row = document.createElement("label");
     row.textContent =
       number(link.a) + " → " + number(link.b) + " · " + link.mode;
-    if (
-      ["Side", "Left", "Front", "Back", "Stack", "Below"].includes(link.mode)
-    ) {
+    if (link.mode === "Loop") {
+      const value = document.createElement("input"),
+        remove = document.createElement("button");
+      value.type = "number";
+      value.step = "any";
+      value.value = link.distance;
+      value.onchange = () => {
+        edit(() => (link.distance = value.valueAsNumber));
+        $("join").close();
+      };
+      remove.textContent = "Remove loop";
+      remove.onclick = () => {
+        edit(() => root.links.splice(root.links.indexOf(link), 1));
+        $("join").close();
+      };
+      row.append(" · mm", value, remove);
+      $("joints").append(row);
+      continue;
+    }
+    if (adjustable(link)) {
+      driver.add(new Option(row.textContent, String(root.links.indexOf(link))));
       const field = document.createElement("input");
       field.type = "number";
       field.step = ".1";
@@ -1332,11 +1430,16 @@ $("assembly").onclick = () => {
         "aria-label",
         "Mate clearance " + number(link.a) + " to " + number(link.b),
       );
-      field.value = link.gap;
+      field.value = +link.gap.toFixed(5);
+      field.disabled = root.links.some(
+        (l) =>
+          l.mode === "Loop" && l.driverA === link.a && l.driverB === link.b,
+      );
+      if (field.disabled) row.append(" · Driven");
       field.onchange = () => {
         const gap = field.valueAsNumber;
         if (!Number.isFinite(gap) || Math.abs(gap) > 1000) {
-          field.value = link.gap;
+          field.value = +link.gap.toFixed(5);
           return;
         }
         edit(() => (link.gap = gap));
@@ -1365,8 +1468,12 @@ $("assembly").onclick = () => {
       edit(() => (link.turn = angle));
       $("join").close();
     };
-    row.append(" · Z rotation °", turn);
+    row.append(
+      link.mode === "Surface" ? " · Twist °" : " · Z rotation °",
+      turn,
+    );
     $("joints").append(row);
+    if (link.mode === "Surface") continue;
     const tilts = document.createElement("section");
     for (const [key, title] of [
       ["roll", "Relative X"],
@@ -1392,6 +1499,7 @@ $("assembly").onclick = () => {
     }
     $("joints").append(tilts);
   }
+  $("closeLoop").disabled = !driver.options.length;
   fixed.replaceChildren();
   project.parts.forEach((o, i) => {
     if (i !== selected && (!current.group || current.group !== o.group))
@@ -1407,6 +1515,8 @@ $("assembly").onclick = () => {
     (current.group ? " · Assembly " + current.group : "");
   $("mate").disabled = fixed.disabled = !fixed.options.length;
   $("split").disabled = !current.group;
+  $("joinControls").hidden = $("mate").hidden = !fixed.options.length;
+  $("loopPanel").open = false;
   $("gap").value = 0;
   $("relation").onchange = () =>
     ($("offsetLabel").hidden = ![
@@ -1416,12 +1526,26 @@ $("assembly").onclick = () => {
       "Back",
       "Stack",
       "Below",
+      "Surface",
     ].includes($("relation").value));
   $("relation").onchange();
   $("join").showModal();
 };
 $("cancelJoin").onclick = () => $("join").close();
 $("mate").onclick = () => {
+  if ($("relation").value === "Surface") {
+    const gap = $("gap").valueAsNumber;
+    if (!Number.isFinite(gap) || Math.abs(gap) > 1000)
+      return alert("Check surface clearance.");
+    $("join").close();
+    $("brush").value = "Off";
+    $("brush").onchange();
+    picking = { a: selected, b: +$("fixed").value, gap, picks: [] };
+    viewport.style.cursor = "crosshair";
+    $("hint").textContent =
+      "Pick moving surface on component " + (selected + 1) + " · Esc cancels";
+    return;
+  }
   try {
     const next = structuredClone(project);
     mate(
@@ -1449,7 +1573,12 @@ $("split").onclick = () => {
 refresh();
 view();
 
-$("roundEdges").onclick = () => {
+$("roundEdges").onclick = () => roundEdges(false);
+$("meshRound").onclick = () => roundEdges(true);
+function roundEdges(direct) {
+  $("roundTitle").textContent = direct
+    ? "Mesh fillet · Convex creases"
+    : "Edge fillet";
   const dialog = $("roundDialog"),
     host = $("edgeView"),
     msg = $("edgeMessage"),
@@ -1457,10 +1586,13 @@ $("roundEdges").onclick = () => {
   const source = project.parts[selected];
   if (!source) return;
   const g = objects.children[selected].geometry;
-  const job = source.feature
-    ? { feature: source.feature }
-    : { points: (g.index ? g.toNonIndexed() : g).attributes.position.array };
-  const worker = new Worker("cad-engine.js", { type: "module" });
+  const job =
+    !direct && source.feature
+      ? { feature: source.feature }
+      : { points: (g.index ? g.toNonIndexed() : g).attributes.position.array };
+  const worker = new Worker(direct ? "hollow.js" : "cad-engine.js", {
+    type: "module",
+  });
   const chosen = new Set<number>();
   const lines = new T.Group(),
     cam = new T.PerspectiveCamera(38, 1, 0.01, 100000);
@@ -1507,6 +1639,37 @@ $("roundEdges").onclick = () => {
     canvas.remove();
   };
   $("roundClose").onclick = () => dialog.close();
+  let batch,
+    edgeCount = 0;
+  // Batch straight mesh segments in one draw call. Page the list separately.
+  function showEdges(items, offset = 0) {
+    list.replaceChildren();
+    list.scrollTop = 0;
+    const pageButton = (label, start) => {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.onclick = () => showEdges(items, start);
+      list.append(b);
+    };
+    if (offset) pageButton("Previous 200", offset - 200);
+    items.slice(offset, offset + 200).forEach((line, j) => {
+      const i = j + offset,
+        b = document.createElement("button");
+      const length = line
+        .slice(1)
+        .reduce(
+          (sum, p, n) =>
+            sum + new T.Vector3(...p).distanceTo(new T.Vector3(...line[n])),
+          0,
+        );
+      b.textContent = "Edge " + (i + 1) + "  ·  " + length.toFixed(2) + " mm";
+      b.dataset.edge = i;
+      b.setAttribute("aria-pressed", String(chosen.has(i)));
+      b.onclick = () => toggle(i);
+      list.append(b);
+    });
+    if (offset + 200 < items.length) pageButton("Next edges", offset + 200);
+  }
   const radii = {};
   $("edgeSizes").replaceChildren();
   $("variable").open = false;
@@ -1540,16 +1703,28 @@ $("roundEdges").onclick = () => {
       $("edgeSizes").append(row);
     }
 
-    Array.from(list.children).forEach((el: HTMLElement, i) =>
-      el.setAttribute("aria-pressed", String(chosen.has(i))),
-    );
-    lines.children.forEach((l, i) =>
-      l.material.color.set(chosen.has(i) ? 0xffb348 : 0x60d9e2),
-    );
+    list
+      .querySelectorAll("[data-edge]")
+      .forEach((el) =>
+        el.setAttribute("aria-pressed", String(chosen.has(+el.dataset.edge))),
+      );
+    if (batch) {
+      const color = new T.Color(),
+        attr = batch.geometry.attributes.color;
+      for (let i = 0; i < edgeCount; i++) {
+        color.set(chosen.has(i) ? 0xffb348 : 0x60d9e2);
+        color.toArray(attr.array, i * 6);
+        color.toArray(attr.array, i * 6 + 3);
+      }
+      attr.needsUpdate = true;
+    } else
+      lines.children.forEach((l, i) =>
+        l.material.color.set(chosen.has(i) ? 0xffb348 : 0x60d9e2),
+      );
     msg.textContent =
       chosen.size +
       " of " +
-      lines.children.length +
+      edgeCount +
       " edges selected · Click to toggle · Drag to orbit · Scroll to zoom";
     apply.disabled = !chosen.size;
     render();
@@ -1576,7 +1751,7 @@ $("roundEdges").onclick = () => {
     );
     const hit = ray.intersectObjects(lines.children)[0];
     if (!hit) return;
-    const i = lines.children.indexOf(hit.object);
+    const i = batch ? hit.index / 2 : lines.children.indexOf(hit.object);
     toggle(i);
   };
   worker.onerror = () => fail("CAD engine unavailable.");
@@ -1585,29 +1760,33 @@ $("roundEdges").onclick = () => {
     if (data.error) return fail(data.error);
     busy = false;
     if (data.lines) {
-      data.lines.forEach((line, i) => {
-        const button = document.createElement("button");
-        const length = line
-          .slice(1)
-          .reduce(
-            (sum, p, j) =>
-              sum + new T.Vector3(...p).distanceTo(new T.Vector3(...line[j])),
-            0,
-          );
-        button.textContent =
-          "Edge " + (i + 1) + "  ·  " + length.toFixed(2) + " mm";
-        button.onclick = () => toggle(i);
-        list.append(button);
-      });
-      for (const line of data.lines)
-        lines.add(
-          new T.Line(
-            new T.BufferGeometry().setFromPoints(
-              line.map((p) => new T.Vector3(...p)),
-            ),
-            new T.LineBasicMaterial(),
-          ),
+      edgeCount = data.lines.length;
+      showEdges(data.lines);
+      if (direct) {
+        const geo = new T.BufferGeometry();
+        geo.setAttribute(
+          "position",
+          new T.Float32BufferAttribute(data.lines.flat(2), 3),
         );
+        geo.setAttribute(
+          "color",
+          new T.BufferAttribute(new Float32Array(edgeCount * 6), 3),
+        );
+        batch = new T.LineSegments(
+          geo,
+          new T.LineBasicMaterial({ vertexColors: true }),
+        );
+        lines.add(batch);
+      } else
+        for (const line of data.lines)
+          lines.add(
+            new T.Line(
+              new T.BufferGeometry().setFromPoints(
+                line.map((p) => new T.Vector3(...p)),
+              ),
+              new T.LineBasicMaterial(),
+            ),
+          );
       const bounds = new T.Box3().setFromObject(lines);
       lines.position.copy(bounds.getCenter(new T.Vector3())).negate();
       cam.position
@@ -1641,4 +1820,4 @@ $("roundEdges").onclick = () => {
       ),
     });
   run(job);
-};
+}

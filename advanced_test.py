@@ -105,4 +105,40 @@ with sync_playwright() as p:
     width.fill('35')
     width.blur()
     assert [p['w'] for p in parts()]==[41,35]
+    page.click('#fresh')
+    page.get_by_text('Box',exact=True).click()
+    page.click('#meshRound')
+    page.wait_for_selector('#edgeMessage:has-text("12 edges")')
+    page.locator('#edgeList button').first.click()
+    page.click('#roundApply')
+    page.wait_for_selector('#roundDialog',state='hidden')
+    assert parts()[0]['kind']=='Solid'
+    page.click('#undo')
+    page.click('#copy')
+    for axis,value in [('X','50'),('Y','0')]:
+        field=page.get_by_label(axis,exact=True)
+        field.fill(value)
+        field.blur()
+    page.click('#topView')
+    page.click('#assembly')
+    page.select_option('#relation','Surface')
+    page.fill('#gap','3')
+    page.click('#mate')
+    canvas=page.locator('main canvas')
+    b=canvas.bounding_box()
+    canvas.click(position=dict(x=b['width']/2+105,y=b['height']/2))
+    page.wait_for_selector('#hint:has-text("reference surface")')
+    canvas.click()
+    a,b=parts()
+    assert a['links'][0]['mode']=='Surface'
+    assert abs(b['z']-39)<.02
+    page.click('#assembly')
+    page.click('#loopPanel summary')
+    page.fill('#loopLength','47')
+    page.click('#closeLoop')
+    a,b=parts()
+    assert len(a['links'])==2
+    assert abs(((a['x']-b['x'])**2+(a['y']-b['y'])**2+(a['z']-b['z'])**2)**.5-47)<.001
+    page.click('#assembly')
+    page.screenshot(path='dist/SurfaceLoop.png')
     browser.close()

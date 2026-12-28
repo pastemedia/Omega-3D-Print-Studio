@@ -26,6 +26,8 @@
       <button id="Sketch">Sketch</button><button id="Fillet">Fillet</button
       ><button id="Loft">Loft</button><button id="Sweep">Sweep</button>
       <button id="roundEdges">Edge fillet</button
+      ><button id="meshRound" title="Round convex mesh creases directly">
+        Mesh fillet</button
       ><button id="assembly">Assemble</button>
       <span></span>
       <button id="edges">Wireframe</button><button id="gridToggle">Grid</button>
@@ -105,7 +107,7 @@
     </aside>
     <dialog id="roundDialog">
       <section>
-        <h3>Edge fillet</h3>
+        <h3 id="roundTitle">Edge fillet</h3>
         <span></span><button id="roundClose">Close</button>
       </section>
       <div id="edgeLayout">
@@ -185,28 +187,40 @@
     </dialog>
     <dialog id="join">
       <section>
-        <h2>Rigid assembly</h2>
+        <h2>Assembly constraints</h2>
         <span></span><button id="cancelJoin">Close</button>
       </section>
       <p id="joining"></p>
+      <details id="loopPanel">
+        <summary>Close a distance loop</summary>
+        <label>Second centre<select id="loopTarget"></select></label>
+        <label>Adjustable clearance<select id="driverGap"></select></label>
+        <label
+          >Centre distance · mm<input id="loopLength" type="number" step="any"
+        /></label>
+        <button id="closeLoop">Apply distance</button>
+      </details>
       <div id="joints"></div>
-      <label>Reference component<select id="fixed"></select></label>
-      <label
-        >Placement<select id="relation">
-          <option value="Keep">Keep current positions</option>
-          <option value="Side">Right side · align Y and base</option>
-          <option value="Left">Left side</option>
-          <option value="Front">Front · −Y</option>
-          <option value="Back">Back · +Y</option>
-          <option value="Center">Align centres XYZ</option>
-          <option value="Below">Stack below</option>
-          <option value="Stack">Stack above · centre XY</option>
-          <option value="Concentric">Align centre axes · keep Z</option>
-        </select></label
-      >
-      <label id="offsetLabel"
-        >Clearance · mm<input type="number" value="0" step="0.1" id="gap"
-      /></label>
+      <div id="joinControls">
+        <label>Reference component<select id="fixed"></select></label>
+        <label
+          >Placement<select id="relation">
+            <option value="Surface">Pick two surface points</option>
+            <option selected value="Keep">Keep current positions</option>
+            <option value="Side">Right side · align Y and base</option>
+            <option value="Left">Left side</option>
+            <option value="Front">Front · −Y</option>
+            <option value="Back">Back · +Y</option>
+            <option value="Center">Align centres XYZ</option>
+            <option value="Below">Stack below</option>
+            <option value="Stack">Stack above · centre XY</option>
+            <option value="Concentric">Align centre axes · keep Z</option>
+          </select></label
+        >
+        <label id="offsetLabel"
+          >Clearance · mm<input type="number" value="0" step="0.1" id="gap"
+        /></label>
+      </div>
       <p>
         Moving or rotating any member moves the entire assembly. Separate parts
         stay editable.
@@ -399,7 +413,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Offline　 /　 v1.0.0
+      <span></span>Millimetres　 /　 Offline　 /　 v1.1.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

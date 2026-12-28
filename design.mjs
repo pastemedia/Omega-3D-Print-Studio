@@ -1,3 +1,4 @@
+import { center, solveSurface, validAnchor } from "./pose.mjs";
 import { relative, solvePose, rotateParts } from "./pose.mjs";
 export function defaults(type) {
   if (type === "Sketch")
@@ -289,7 +290,7 @@ export function moveGroup(parts, index, field, value) {
     p[field] += delta;
   }
 }
-export function mate(parts, i, j, mode, gap) {
+export function mate(parts, i, j, mode, gap, picks) {
   const a = parts[i],
     b = parts[j];
   assert(
@@ -313,7 +314,14 @@ export function mate(parts, i, j, mode, gap) {
   const moving = tree(parts, a),
     fixed = tree(parts, b);
   delete moving.root.links;
-  fixed.root.links = [...fixed.links, joint(a, b, mode, gap), ...moving.links];
+  const constraint = joint(a, b, mode, gap);
+  if (mode === "Surface")
+    Object.assign(constraint, {
+      pickA: picks?.[0],
+      pickB: picks?.[1],
+      turn: 0,
+    });
+  fixed.root.links = [...fixed.links, constraint, ...moving.links];
   const old = [a.group, b.group].filter(Boolean);
   const id = 1 + Math.max(0, ...parts.map((p) => p.group || 0));
   for (const p of parts)
@@ -404,7 +412,25 @@ export function rebuild(parts, check = false) {
   }
   for (const root of parts.filter((p) => p.links !== undefined)) {
     const members = parts.filter((p) => p.group === root.group);
-    const links = root.links;
+    assert(
+      Array.isArray(root.links) && root.links.length <= members.length + 15,
+      "Invalid assembly size",
+    );
+    const links = root.links.filter((l) => l.mode !== "Loop"),
+      loops = root.links.filter((l) => l.mode === "Loop");
+    for (const loop of loops) {
+      assert(
+        loop.a !== loop.b &&
+          members.some((p) => p.uid === loop.a) &&
+          members.some((p) => p.uid === loop.b) &&
+          Number.isFinite(loop.distance) &&
+          loop.distance > 0 &&
+          loop.distance <= 4000 &&
+          links.some((l) => isDriver(l, loop)),
+        "Invalid loop closure",
+      );
+    }
+
     assert(
       root.uid &&
         Array.isArray(links) &&
@@ -412,100 +438,115 @@ export function rebuild(parts, check = false) {
         members.filter((p) => p.links !== undefined).length === 1,
       "Invalid assembly",
     );
-    const seen = new Set([root]);
-    while (seen.size < members.length) {
-      const count = seen.size;
-      for (const l of links) {
-        const a = ids.get(l.a),
-          b = ids.get(l.b);
-        assert(
-          members.includes(a) &&
-            members.includes(b) &&
-            [
-              "Stack",
-              "Below",
-              "Side",
-              "Left",
-              "Front",
-              "Back",
-              "Center",
-              "Concentric",
-              "Keep",
-            ].includes(l.mode) &&
-            [l.roll, l.pitch].every(
-              (v) =>
-                v === undefined || (Number.isFinite(v) && Math.abs(v) <= 360),
-            ) &&
-            (l.offset === undefined ||
-              (Array.isArray(l.offset) &&
-                l.offset.length === 3 &&
-                l.offset.every(
-                  (v) => Number.isFinite(v) && Math.abs(v) <= 10000,
-                ))) &&
-            (l.turn === undefined ||
-              (Number.isFinite(l.turn) && Math.abs(l.turn) <= 2000)) &&
-            [l.angle, l.gap, l.dx, l.dy, l.dz].every(
-              (x) => Number.isFinite(x) && Math.abs(x) <= 1e6,
-            ),
-          "Invalid mate",
-        );
-        if (seen.has(a) === seen.has(b)) continue;
-        const forward = seen.has(b),
-          fixed = forward ? b : a,
-          moving = forward ? a : b,
-          sign = forward ? 1 : -1;
-        if (
-          !check &&
-          (l.roll ||
-            l.pitch ||
-            fixed.roll ||
-            fixed.pitch ||
-            moving.roll ||
-            moving.pitch)
-        ) {
-          solvePose(a, b, l, forward);
-          seen.add(moving);
-          continue;
-        }
-        if (!check && l.turn !== undefined)
-          moving.angle = fixed.angle + sign * l.turn;
-        const rot = b.angle - l.angle,
-          rad = (rot * Math.PI) / 180;
-        const half = (p, axis = 0) => {
-          const t = ((p.angle - rot - axis) * Math.PI) / 180;
-          return (
-            (Math.abs(p.w * Math.cos(t)) + Math.abs(p.d * Math.sin(t))) / 2
+    function propagate() {
+      const seen = new Set([root]);
+      while (seen.size < members.length) {
+        const count = seen.size;
+        for (const l of links) {
+          const a = ids.get(l.a),
+            b = ids.get(l.b);
+          assert(
+            members.includes(a) &&
+              members.includes(b) &&
+              [
+                "Surface",
+                "Stack",
+                "Below",
+                "Side",
+                "Left",
+                "Front",
+                "Back",
+                "Center",
+                "Concentric",
+                "Keep",
+              ].includes(l.mode) &&
+              (l.mode !== "Surface" ||
+                (validAnchor(l.pickA) &&
+                  validAnchor(l.pickB) &&
+                  Number.isFinite(l.turn))) &&
+              [l.roll, l.pitch].every(
+                (v) =>
+                  v === undefined || (Number.isFinite(v) && Math.abs(v) <= 360),
+              ) &&
+              (l.offset === undefined ||
+                (Array.isArray(l.offset) &&
+                  l.offset.length === 3 &&
+                  l.offset.every(
+                    (v) => Number.isFinite(v) && Math.abs(v) <= 10000,
+                  ))) &&
+              (l.turn === undefined ||
+                (Number.isFinite(l.turn) && Math.abs(l.turn) <= 2000)) &&
+              [l.angle, l.gap, l.dx, l.dy, l.dz].every(
+                (x) => Number.isFinite(x) && Math.abs(x) <= 1e6,
+              ),
+            "Invalid mate",
           );
-        };
-        const x = ["Side", "Left"].includes(l.mode)
-          ? (l.mode === "Left" ? -1 : 1) * (half(a) + half(b) + l.gap)
-          : l.mode === "Keep"
-            ? l.dx
-            : 0;
-        const y = ["Front", "Back"].includes(l.mode)
-          ? (l.mode === "Front" ? -1 : 1) * (half(a, 90) + half(b, 90) + l.gap)
-          : l.mode === "Keep"
-            ? l.dy
-            : 0;
-        const z =
-          l.mode === "Stack"
-            ? b.h + l.gap
-            : l.mode === "Below"
-              ? -a.h - l.gap
-              : l.mode === "Center"
-                ? (b.h - a.h) / 2
-                : ["Keep", "Concentric"].includes(l.mode)
-                  ? l.dz
-                  : 0;
-        if (!check) {
-          moving.x = fixed.x + sign * (x * Math.cos(rad) - y * Math.sin(rad));
-          moving.y = fixed.y + sign * (x * Math.sin(rad) + y * Math.cos(rad));
-          moving.z = fixed.z + sign * z;
+          if (seen.has(a) === seen.has(b)) continue;
+          const forward = seen.has(b),
+            fixed = forward ? b : a,
+            moving = forward ? a : b,
+            sign = forward ? 1 : -1;
+          if (l.mode === "Surface") {
+            if (!check) solveSurface(a, b, l, forward);
+            seen.add(moving);
+            continue;
+          }
+          if (
+            !check &&
+            (l.roll ||
+              l.pitch ||
+              fixed.roll ||
+              fixed.pitch ||
+              moving.roll ||
+              moving.pitch)
+          ) {
+            solvePose(a, b, l, forward);
+            seen.add(moving);
+            continue;
+          }
+          if (!check && l.turn !== undefined)
+            moving.angle = fixed.angle + sign * l.turn;
+          const rot = b.angle - l.angle,
+            rad = (rot * Math.PI) / 180;
+          const half = (p, axis = 0) => {
+            const t = ((p.angle - rot - axis) * Math.PI) / 180;
+            return (
+              (Math.abs(p.w * Math.cos(t)) + Math.abs(p.d * Math.sin(t))) / 2
+            );
+          };
+          const x = ["Side", "Left"].includes(l.mode)
+            ? (l.mode === "Left" ? -1 : 1) * (half(a) + half(b) + l.gap)
+            : l.mode === "Keep"
+              ? l.dx
+              : 0;
+          const y = ["Front", "Back"].includes(l.mode)
+            ? (l.mode === "Front" ? -1 : 1) *
+              (half(a, 90) + half(b, 90) + l.gap)
+            : l.mode === "Keep"
+              ? l.dy
+              : 0;
+          const z =
+            l.mode === "Stack"
+              ? b.h + l.gap
+              : l.mode === "Below"
+                ? -a.h - l.gap
+                : l.mode === "Center"
+                  ? (b.h - a.h) / 2
+                  : ["Keep", "Concentric"].includes(l.mode)
+                    ? l.dz
+                    : 0;
+          if (!check) {
+            moving.x = fixed.x + sign * (x * Math.cos(rad) - y * Math.sin(rad));
+            moving.y = fixed.y + sign * (x * Math.sin(rad) + y * Math.cos(rad));
+            moving.z = fixed.z + sign * z;
+          }
+          seen.add(moving);
         }
-        seen.add(moving);
+        assert(seen.size > count, "Disconnected assembly");
       }
-      assert(seen.size > count, "Disconnected assembly");
     }
+    propagate();
+    if (!check && loops.length) closeLoops(ids, links, loops, propagate);
   }
 }
 export function assembliesOK(parts) {
@@ -525,9 +566,12 @@ export function detachRemoved(parts, previous) {
   for (const id of new Set(lost.map((p) => p.group))) {
     const root = previous.find((p) => p.group === id && p.links);
     if (!root) continue;
+    const originalLoops = root.links.filter((l) => l.mode === "Loop");
     const nodes = parts.filter((p) => p.group === id);
     const byId = new Map(nodes.map((n) => [n.uid, n]));
-    const links = root.links.filter((l) => byId.has(l.a) && byId.has(l.b));
+    const links = root.links.filter(
+      (l) => l.mode !== "Loop" && byId.has(l.a) && byId.has(l.b),
+    );
     const remaining = new Set(nodes);
     while (remaining.size) {
       const anchor = remaining.has(root)
@@ -549,6 +593,13 @@ export function detachRemoved(parts, previous) {
       const next = anchor === root ? id : ++group;
       for (const p of connected) p.group = next;
       anchor.links = links.filter((l) => connected.has(byId.get(l.a)));
+      for (const loop of originalLoops)
+        if (
+          connected.has(byId.get(loop.a)) &&
+          connected.has(byId.get(loop.b)) &&
+          anchor.links.some((l) => isDriver(l, loop))
+        )
+          anchor.links.push(loop);
     }
   }
 }
@@ -575,4 +626,75 @@ export function syncInstances(parts, source) {
       uid,
     };
   }
+}
+
+export const adjustable = (l) =>
+  ["Side", "Left", "Front", "Back", "Stack", "Below", "Surface"].includes(
+    l.mode,
+  );
+function isDriver(l, loop) {
+  return adjustable(l) && l.a === loop.driverA && l.b === loop.driverB;
+}
+export function addLoop(parts, i, j, index, distance) {
+  const a = parts[i],
+    b = parts[j],
+    root = parts.find((p) => p.group === a.group && p.links);
+  const driver = root?.links[index];
+  assert(
+    a !== b && root && a.group === b.group && driver && adjustable(driver),
+    "Select two members and an adjustable mate.",
+  );
+  const graph = new Set([a.uid]);
+  for (const id of graph)
+    for (const l of root.links) {
+      if (l === driver || l.mode === "Loop") continue;
+      if (l.a === id) graph.add(l.b);
+      if (l.b === id) graph.add(l.a);
+    }
+  assert(
+    !graph.has(b.uid),
+    "Choose a clearance on the path between the selected parts.",
+  );
+  root.links.push({
+    mode: "Loop",
+    a: a.uid,
+    b: b.uid,
+    driverA: driver.a,
+    driverB: driver.b,
+    distance,
+  });
+  rebuild(parts);
+}
+// An adjustable gap translates one branch along a line. Intersect that
+// line with the required distance sphere, choosing the nearest solution.
+function closeLoops(ids, links, loops, propagate) {
+  const vector = (l) => center(ids.get(l.a)).sub(center(ids.get(l.b)));
+  const satisfied = (l) => Math.abs(vector(l).length() - l.distance) < 1e-5;
+  for (let pass = 0; pass < 20; pass++) {
+    for (const l of loops) {
+      if (satisfied(l)) continue;
+      const driver = links.find((d) => isDriver(d, l)),
+        initial = driver.gap,
+        r = vector(l);
+      driver.gap = initial + 1;
+      propagate();
+      const axis = vector(l).sub(r);
+      const aa = axis.lengthSq(),
+        b = axis.dot(r),
+        disc = b * b - aa * (r.lengthSq() - l.distance * l.distance);
+      assert(
+        aa > 1e-8 && disc >= -1e-7,
+        "Loop distance unreachable with this clearance.",
+      );
+      const shift =
+        (-b + (b >= 0 ? 1 : -1) * Math.sqrt(Math.max(0, disc))) / aa;
+      driver.gap = initial + shift;
+      assert(Math.abs(driver.gap) <= 1000, "Loop exceeds clearance limits.");
+      propagate();
+    }
+    if (loops.every(satisfied)) return;
+  }
+  throw Error(
+    "Conflicting loop dimensions. Change a distance or its driving mate.",
+  );
 }

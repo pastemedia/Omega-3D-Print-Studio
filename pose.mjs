@@ -82,3 +82,49 @@ export function solvePose(a, b, l, forward) {
   }
   setCenter(moving, center(fixed).addScaledVector(d, forward ? 1 : -1));
 }
+
+// Store the point in unit-box coordinates and the normal as a covector.
+// Inverse-transpose scaling keeps the tangent plane correct after resizing.
+export function surfaceAnchor(part, localPoint, localNormal) {
+  const size = new Vector3(part.w, part.d, part.h);
+  return {
+    p: localPoint.clone().divide(size).toArray(),
+    n: localNormal.clone().multiply(size).normalize().toArray(),
+  };
+}
+export function validAnchor(v) {
+  return (
+    [v?.p, v?.n].every(
+      (a) =>
+        Array.isArray(a) &&
+        a.length === 3 &&
+        a.every((x) => Number.isFinite(x) && Math.abs(x) <= 1.001),
+    ) && Math.abs(Math.hypot(...v.n) - 1) < 1e-5
+  );
+}
+function anchorVectors(part, anchor) {
+  const size = new Vector3(part.w, part.d, part.h);
+  return {
+    p: new Vector3(...anchor.p).multiply(size),
+    n: new Vector3(...anchor.n).divide(size).normalize(),
+  };
+}
+export function solveSurface(a, b, l, forward) {
+  const A = anchorVectors(a, l.pickA),
+    B = anchorVectors(b, l.pickB);
+  const alignment = new Quaternion().setFromUnitVectors(
+    A.n,
+    B.n.clone().negate(),
+  );
+  const relativeQ = new Quaternion()
+    .setFromAxisAngle(B.n, l.turn * rad)
+    .multiply(alignment);
+  if (forward) setRotation(a, orientation(b).multiply(relativeQ));
+  else setRotation(b, orientation(a).multiply(relativeQ.invert()));
+  const delta = B.p
+    .addScaledVector(B.n, l.gap)
+    .applyQuaternion(orientation(b))
+    .sub(A.p.applyQuaternion(orientation(a)));
+  if (forward) setCenter(a, center(b).add(delta));
+  else setCenter(b, center(a).sub(delta));
+}
