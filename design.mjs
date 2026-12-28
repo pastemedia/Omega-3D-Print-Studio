@@ -11,6 +11,7 @@ export function defaults(type) {
         [38, 42],
         [0, 42],
       ],
+      locks: undefined,
       rules: ["H", "V", "", "H", "V"],
       lengths: [64, 24, 0, 38, 42],
     };
@@ -53,6 +54,14 @@ function assert(condition, msg) {
 export function solve(feature) {
   const { points, rules, lengths } = feature;
   const n = points.length;
+  const locks =
+    feature.locks === undefined ? Array(n).fill(false) : feature.locks;
+  assert(
+    Array.isArray(locks) &&
+      locks.length === n &&
+      locks.every((x) => typeof x === "boolean"),
+    "Invalid sketch anchors.",
+  );
   assert(
     n >= 3 && n <= 20 && rules.length === n && lengths.length === n,
     "Sketch needs 3–20 vertices.",
@@ -67,8 +76,18 @@ export function solve(feature) {
   );
   assert(
     lengths.every((l) => Number.isFinite(l) && l >= 0 && l <= 1000) &&
-      rules.every((r) => ["", "H", "V", "Equal"].includes(r)),
+      rules.every(
+        (r) =>
+          typeof r === "string" &&
+          (["", "H", "V", "Equal", "Parallel", "Perpendicular"].includes(r) ||
+            (/^Angle:-?\d{1,3}(\.\d+)?$/.test(r) &&
+              Math.abs(+r.slice(6)) <= 360)),
+      ),
     "Invalid constraint.",
+  );
+  assert(
+    !["Equal", "Parallel", "Perpendicular"].includes(rules[0]),
+    "Choose a different reference edge.",
   );
   const p = points.map((q) => q.slice());
   // Alternating projections onto axis and length constraints. The first point is fixed.
@@ -80,11 +99,33 @@ export function solve(feature) {
         b = p[j];
       const adjust = (axis, diff) => {
         error = Math.max(error, Math.abs(diff));
-        if (i) a[axis] += diff * (j ? 0.5 : 1);
-        if (j) b[axis] -= diff * (i ? 0.5 : 1);
+        const freeA = i && !locks[i],
+          freeB = j && !locks[j];
+        if (freeA) a[axis] += diff * (freeB ? 0.5 : 1);
+        if (freeB) b[axis] -= diff * (freeA ? 0.5 : 1);
       };
       if (rules[i] === "H") adjust(1, b[1] - a[1]);
       if (rules[i] === "V") adjust(0, b[0] - a[0]);
+      const rule = rules[i];
+      if (
+        ["Parallel", "Perpendicular"].includes(rule) ||
+        rule.startsWith("Angle:")
+      ) {
+        const directed = rule.startsWith("Angle:");
+        const t = directed
+          ? (+rule.slice(6) * Math.PI) / 180
+          : Math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0]) +
+            (rule === "Parallel" ? 0 : Math.PI / 2);
+        const x = b[0] - a[0],
+          y = b[1] - a[1],
+          u = Math.cos(t),
+          v = Math.sin(t);
+        const target =
+          (lengths[i] || Math.hypot(x, y)) *
+          (!directed && x * u + y * v < 0 ? -1 : 1);
+        adjust(0, x - u * target);
+        adjust(1, y - v * target);
+      }
       const dx = b[0] - a[0],
         dy = b[1] - a[1],
         len = Math.hypot(dx, dy);
@@ -210,6 +251,10 @@ export function mate(parts, i, j, mode, gap) {
     moveGroup(parts, i, "y", b.y);
     moveGroup(parts, i, "z", b.z);
   }
+  const moving = tree(parts, a),
+    fixed = tree(parts, b);
+  delete moving.root.links;
+  fixed.root.links = [...fixed.links, joint(a, b, mode, gap), ...moving.links];
   const old = [a.group, b.group].filter(Boolean);
   const id = 1 + Math.max(0, ...parts.map((p) => p.group || 0));
   for (const p of parts)
@@ -238,5 +283,151 @@ export function featureOK(o) {
     return true;
   } catch {
     return false;
+  }
+}
+
+// Store each tree once on its fixed component. Traverse either way when
+// an existing subassembly is attached through a non-root member.
+function joint(a, b, mode, gap) {
+  return {
+    a: a.uid,
+    b: b.uid,
+    mode,
+    gap,
+    angle: b.angle,
+    dx: a.x - b.x,
+    dy: a.y - b.y,
+    dz: a.z - b.z,
+  };
+}
+function tree(parts, p) {
+  const members = parts.filter(
+    (q) => q === p || (p.group && p.group === q.group),
+  );
+  let id = Math.max(0, ...parts.map((q) => q.uid || 0));
+  for (const q of members) q.uid ??= ++id;
+  const root = members.find((q) => q.links) || p;
+  return {
+    root,
+    links:
+      root.links ||
+      members.filter((q) => q !== root).map((q) => joint(q, root, "Keep", 0)),
+  };
+}
+export function ungroup(p) {
+  delete p.group;
+  delete p.links;
+  delete p.uid;
+}
+export function rebuild(parts, check = false) {
+  const ids = new Map();
+  for (const p of parts) {
+    if (p.uid !== undefined) {
+      assert(
+        p.group && Number.isSafeInteger(p.uid) && p.uid > 0 && !ids.has(p.uid),
+        "Invalid assembly identity",
+      );
+      ids.set(p.uid, p);
+    }
+  }
+  for (const root of parts.filter((p) => p.links !== undefined)) {
+    const members = parts.filter((p) => p.group === root.group);
+    const links = root.links;
+    assert(
+      root.uid &&
+        Array.isArray(links) &&
+        links.length === members.length - 1 &&
+        members.filter((p) => p.links !== undefined).length === 1,
+      "Invalid assembly",
+    );
+    const seen = new Set([root]);
+    while (seen.size < members.length) {
+      const count = seen.size;
+      for (const l of links) {
+        const a = ids.get(l.a),
+          b = ids.get(l.b);
+        assert(
+          members.includes(a) &&
+            members.includes(b) &&
+            ["Stack", "Side", "Concentric", "Keep"].includes(l.mode) &&
+            [l.angle, l.gap, l.dx, l.dy, l.dz].every(
+              (x) => Number.isFinite(x) && Math.abs(x) <= 1e6,
+            ),
+          "Invalid mate",
+        );
+        if (seen.has(a) === seen.has(b)) continue;
+        const forward = seen.has(b),
+          fixed = forward ? b : a,
+          moving = forward ? a : b,
+          sign = forward ? 1 : -1;
+        const rot = b.angle - l.angle,
+          rad = (rot * Math.PI) / 180;
+        const half = (p) => {
+          const t = ((p.angle - rot) * Math.PI) / 180;
+          return (
+            (Math.abs(p.w * Math.cos(t)) + Math.abs(p.d * Math.sin(t))) / 2
+          );
+        };
+        const x =
+          l.mode === "Side"
+            ? half(a) + half(b) + l.gap
+            : l.mode === "Keep"
+              ? l.dx
+              : 0;
+        const y = l.mode === "Keep" ? l.dy : 0,
+          z = l.mode === "Stack" ? b.h + l.gap : l.mode === "Side" ? 0 : l.dz;
+        if (!check) {
+          moving.x = fixed.x + sign * (x * Math.cos(rad) - y * Math.sin(rad));
+          moving.y = fixed.y + sign * (x * Math.sin(rad) + y * Math.cos(rad));
+          moving.z = fixed.z + sign * z;
+        }
+        seen.add(moving);
+      }
+      assert(seen.size > count, "Disconnected assembly");
+    }
+  }
+}
+export function assembliesOK(parts) {
+  try {
+    rebuild(parts, true);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Split a cut tree into its surviving connected components. Prefer the
+// old root in its component so subsequent edits keep the same anchor.
+export function detachRemoved(parts, previous) {
+  const lost = previous.filter((p) => p.group && !parts.includes(p));
+  let group = Math.max(0, ...previous.map((p) => p.group || 0));
+  for (const id of new Set(lost.map((p) => p.group))) {
+    const root = previous.find((p) => p.group === id && p.links);
+    if (!root) continue;
+    const nodes = parts.filter((p) => p.group === id);
+    const byId = new Map(nodes.map((n) => [n.uid, n]));
+    const links = root.links.filter((l) => byId.has(l.a) && byId.has(l.b));
+    const remaining = new Set(nodes);
+    while (remaining.size) {
+      const anchor = remaining.has(root)
+        ? root
+        : remaining.values().next().value;
+      const connected = new Set([anchor]);
+      for (const p of connected) {
+        remaining.delete(p);
+        delete p.links;
+        for (const l of links) {
+          if (l.a === p.uid) connected.add(byId.get(l.b));
+          if (l.b === p.uid) connected.add(byId.get(l.a));
+        }
+      }
+      if (connected.size === 1) {
+        ungroup(anchor);
+        continue;
+      }
+      const next = anchor === root ? id : ++group;
+      for (const p of connected) p.group = next;
+      anchor.links = links.filter((l) => connected.has(byId.get(l.a)));
+    }
   }
 }

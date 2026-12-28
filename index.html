@@ -25,7 +25,8 @@
       <h3>Model</h3>
       <button id="Sketch">Sketch</button><button id="Fillet">Fillet</button
       ><button id="Loft">Loft</button><button id="Sweep">Sweep</button>
-      <button id="assembly">Assemble</button>
+      <button id="roundEdges">Edge fillet</button
+      ><button id="assembly">Assemble</button>
       <span></span>
       <button id="edges">Wireframe</button><button id="gridToggle">Grid</button>
     </nav>
@@ -46,6 +47,8 @@
             <option>Off</option>
             <option>Raise</option>
             <option>Carve</option>
+            <option>Flatten</option>
+            <option>Crease</option>
             <option>Pinch</option>
             <option>Smooth</option>
           </select></label
@@ -62,7 +65,11 @@
           /></label>
         </section>
         <label><input id="mirror" type="checkbox" /> Mirror X</label
-        ><button id="refine">Subdivide ×4</button>
+        ><label><input type="checkbox" id="dynamic" /> Dynamic topology</label>
+        <label
+          >Detail · mm<input type="number" id="detail" step=".2" value="2"
+        /></label>
+        <button id="refine">Subdivide ×4</button>
         <section>
           <label
             >Wall mm<input type="number" id="wall" value="2" step=".1" /></label
@@ -79,7 +86,44 @@
       <hr />
       <h3>Objects <output id="count"></output></h3>
       <div id="parts"></div>
+      <details id="engineering">
+        <summary>Mesh engineering</summary>
+        <p id="report"></p>
+        <label
+          >Tolerance · mm<input
+            type="number"
+            id="tolerance"
+            value=".1"
+            step=".05"
+        /></label>
+        <section>
+          <button id="simplify">Simplify</button
+          ><button id="hull">Convex hull</button>
+        </section>
+        <p>Both tools convert the selection to a mesh. Hull fills cavities.</p>
+      </details>
     </aside>
+    <dialog id="roundDialog">
+      <section>
+        <h3>Edge fillet</h3>
+        <span></span><button id="roundClose">Close</button>
+      </section>
+      <div id="edgeLayout">
+        <div id="edgeView"></div>
+        <div id="edgeList"></div>
+      </div>
+      <p id="edgeMessage"></p>
+      <section>
+        <label
+          >Radius · mm<input
+            id="edgeRadius"
+            type="number"
+            value="1"
+            step=".25" /></label
+        ><button id="resetEdges">Clear selection</button
+        ><button id="roundApply" class="primary">Apply to mesh</button>
+      </section>
+    </dialog>
     <main>
       <div id="tools">
         <button id="home">Isometric</button><button id="topView">Top</button
@@ -141,6 +185,7 @@
         <span></span><button id="cancelJoin">Close</button>
       </section>
       <p id="joining"></p>
+      <div id="joints"></div>
       <label>Reference component<select id="fixed"></select></label>
       <label
         >Placement<select id="relation">
@@ -304,7 +349,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Offline　 /　 v0.7.0
+      <span></span>Millimetres　 /　 Offline　 /　 v0.8.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

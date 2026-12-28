@@ -532,3 +532,53 @@ button {
   color: #8dcdbf;
   cursor: default;
 }
+#edgeView {
+  width: min(74vw, 760px);
+  height: min(55vh, 480px);
+  background: #101923;
+  border-radius: 8px;
+  overflow: hidden;
+}
+#roundDialog {
+  width: auto;
+}
+#edgeMessage {
+  color: #9cdddf;
+}
+#joints label {
+  margin: 8px 0;
+}
+#dynamic {
+  width: auto;
+}
+#edgeLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 185px;
+  gap: 16px;
+}
+#roundDialog {
+  width: min(96vw, 1020px);
+}
+#edgeView {
+  width: 100%;
+}
+#edgeList {
+  height: min(55vh, 480px);
+  overflow: auto;
+}
+#edgeList button {
+  display: block;
+  width: 100%;
+  margin-bottom: 5px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+#edgeList button[aria-pressed="true"] {
+  background: #ffb348;
+  color: #17232f;
+}
+.edge button[aria-pressed="true"] {
+  color: #ffbc65;
+  border-color: #ffbc65;
+  opacity: 1;
+}

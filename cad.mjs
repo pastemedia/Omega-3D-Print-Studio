@@ -1,4 +1,11 @@
-import { drawRoundedRectangle, drawCircle, Sketcher, makeBox } from "replicad";
+import {
+  makePolygon,
+  makeSolid,
+  drawRoundedRectangle,
+  drawCircle,
+  Sketcher,
+  makeBox,
+} from "replicad";
 import { solve, validateFeature } from "./design.mjs";
 export function buildShape(f) {
   validateFeature(f);
@@ -49,7 +56,9 @@ export function buildShape(f) {
   });
 }
 export function tessellate(f) {
-  const shape = buildShape(f);
+  return trianglesOf(buildShape(f));
+}
+function trianglesOf(shape) {
   try {
     const { vertices, triangles } = shape.mesh({
       tolerance: 0.04,
@@ -60,6 +69,47 @@ export function tessellate(f) {
     return Float32Array.from(
       triangles.flatMap((i) => vertices.slice(i * 3, i * 3 + 3)),
     );
+  } finally {
+    shape.delete();
+  }
+}
+export function edgeJob({ feature, points, chosen, radius }) {
+  let shape;
+  if (feature) shape = buildShape(feature);
+  else {
+    if (!points?.length || points.length > 5400)
+      throw Error("Use a CAD feature or simplify to 600 triangles or fewer.");
+    const faces = [];
+    for (let i = 0; i < points.length; i += 9)
+      faces.push(
+        makePolygon(
+          [0, 3, 6].map((j) => Array.from(points.slice(i + j, i + j + 3))),
+        ),
+      );
+    shape = makeSolid(faces).simplify();
+  }
+  try {
+    const edges = shape.edges;
+    if (!chosen)
+      return {
+        lines: edges.map((e) =>
+          Array.from({ length: e.geomType === "LINE" ? 2 : 33 }, (_, i) =>
+            e.pointAt(i / (e.geomType === "LINE" ? 1 : 32)).toTuple(),
+          ),
+        ),
+      };
+    if (
+      !chosen.length ||
+      !(radius > 0 && radius <= 500) ||
+      chosen.some((i) => !edges[i])
+    )
+      throw Error("Choose edges and a positive radius up to 500 mm.");
+    const targets = chosen.map((i) => edges[i]);
+    return {
+      points: trianglesOf(
+        shape.fillet((e) => (targets.some((t) => t.isSame(e)) ? radius : null)),
+      ),
+    };
   } finally {
     shape.delete();
   }

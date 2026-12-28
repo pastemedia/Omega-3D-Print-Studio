@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 0.7.0
+# Omega 3D Print Studio Pro 0.8.0
 
-Standalone offline preview for Windows x64 with WebGL 2. The unsigned Omega3D-0.7.0-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone offline preview for Windows x64 with WebGL 2. The unsigned Omega3D-0.8.0-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 Start with the twisted vase or choose New for a blank plate. Pick a printer to set nominal build dimensions. X and Y use the bed centre, Base Z uses the plate surface. Dimensions apply before rotation. Click a part or its list entry to edit it. Save a separate .omega3d project to keep parameters. The last draft is stored automatically. Ctrl+S/O, Ctrl+Z/Y, Ctrl+D and Delete are supported.
 
@@ -14,17 +14,21 @@ The Model toolbar opens the feature editors. Use **Preview solid** after changin
 
 | Tool | How to use it |
 |---|---|
-| Sketch | Drag vertices or enter XY values for a closed 3–20 point polygon. A anchors the solve. Each row controls the edge to the next vertex, with the last returning to A. H and V enforce horizontal or vertical orientation. Equal matches the length of AB. Zero length leaves that dimension free. Apply constraints updates solved coordinates. Set the height and optional corner fillet before extrusion. |
+| Sketch | Drag vertices or enter XY values for a closed 3–20 point polygon. A anchors the solve. Each row controls the edge to the next vertex, with the last returning to A. H and V enforce horizontal or vertical orientation. Equal matches the length of AB. Parallel and Perpendicular reference AB. Angle sets a directed angle in degrees from +X. Click a vertex letter to fix or release its entered coordinates. Gold vertices are anchored. Zero length leaves that dimension free. Apply constraints updates solved coordinates. Set the height and optional corner fillet before extrusion. |
 | Fillet | Select a Box to modify it or use the tool with a different selection for a new rounded box. Choose the vertical, top, bottom or complete edge set. Vertical edges accept two radii along each edge's parameter direction. Use one radius for other sets. The editor limits each radius to less than half the smallest dimension. |
 | Loft | Blend three rounded rectangular sections. Waist scales the middle profile by percentage. Control top width, depth, offset, height and rotation. Ruled mode connects adjacent sections with straight segments. |
 | Sweep | Move a circular or square profile along a cubic Bézier rail in the XZ plane. Reach sets the vertical tangent lengths. Tight bends can fold a section over itself. Inspect the result before printing. |
 | Assemble | Choose the moving component, select a reference and keep positions, align centre axes, stack above or place to the right. Stack and side accept a clearance in millimetres. Membership is shown by A and a number in the object list. |
 
-The sketch solver rejects unresolved or crossing profiles. It supports one polygon per feature. Use Boolean subtraction for cut-outs. Fillet operates on native box edges and sketch corners, without arbitrary imported mesh edge selection. A loft or sweep uses the editor's generated sections and rail.
+The sketch solver rejects unresolved or crossing profiles. It supports one polygon per feature. Use Boolean subtraction for cut-outs. Use **Edge fillet** to pick individual edges on an existing body. A loft or sweep uses the editor's generated sections and rail.
 
-**Export STEP** in the editor writes one feature in its own CAD coordinates before plate placement. Save the .omega3d project to retain editable feature definitions, cached meshes and assembly groups. Earlier versions do not interpret the new features. Sculpting, hollowing and Boolean operations replace the edited bodies with independent mesh solids. Keep a project copy for later design revisions.
+**Export STEP** in the editor writes one feature in its own CAD coordinates before plate placement. Save the .omega3d project to retain editable feature definitions, cached meshes and assembly groups. Earlier versions do not interpret the new features. Sculpting, hollowing, selected-edge fillets and Boolean operations bake the geometry into mesh solids. Keep a project copy for later design revisions.
 
-Assemblies are rigid groups. Changing X, Y, base Z or Z rotation moves all members about the selected component. Placement is computed at join time. Resizing does not automatically reapply clearance. Dissolve the assembly to move individual members independently. A duplicate is an independent component. Stacked groups can contain floating or overlapping bodies. Separate and lay them out on the bed for printing.
+**Edge fillet** opens a wireframe. Pick edges in the viewport or toggle them by approximate length in the list. Rotate to separate overlapping edges. Apply one radius to the selection. The worker uses native feature geometry when available. For other bodies it sews up to 600 triangles and merges coplanar faces. Small radii, tangent chains, disconnected shells and intersecting blends can fail. Undo restores the source feature. Save a copy before converting to mesh.
+
+**Assembly updates** follow a tree of component relationships. The reference group stays anchored when joining two groups. Resize the reference or edit a feature and the connected components regenerate their positions. Side uses projected bounding widths along the original placement axis, which rotates with the group. Stack uses reference height. Concentric preserves vertical offset. Keep preserves the initial relative position. Reopen Assemble to edit side and stack gaps. Moving or rotating a component moves the whole group. Copies are independent. Removing a component also removes its incident mates. Surviving connected groups retain their internal mates.
+
+These relationships use component axes and dimensions. Individual faces, arbitrary 3D joint motion and closed constraint loops are unsupported. Older groups have no recorded clearance and retain rigid placement. Dissolve and rejoin to add dimensional mates. Separate stacked groups for printing and inspect clearances.
 
 The CAD worker uses [Replicad](https://github.com/sgenoud/replicad) and its [Open Cascade build](https://www.npmjs.com/package/replicad-opencascadejs). Versions are locked in package-lock.json. See license.replicad.txt and license.replicad-oc.txt. Run npm run build to regenerate the worker after replacing either dependency.
 
@@ -69,7 +73,11 @@ The properties panel reports triangle count, enclosed mesh volume and surface ar
 
 ## Sculpt and hollow
 
-Open **Sculpt & hollow**. Choose Raise or Carve for displacement along the face normal, Pinch to pull towards the click, or Smooth to blend neighbouring vertices. Click the surface once per stroke. Dragging orbits. Mirror X reflects strokes about the plane through the part centre perpendicular to the world X axis. Increase the radius or use Subdivide ×4 when a coarse mesh has too few nearby vertices. Each click is undoable. Use gentle strengths and inspect for self-intersections.
+Open **Sculpt & hollow**. Raise and Carve move the surface along the sampled normal. Flatten projects towards the local tangent plane. Crease pinches and cuts, Pinch draws vertices together and Smooth averages neighbouring vertices. Click or drag across one body. Release to apply up to 128 samples as one undoable stroke. Switch Off to orbit. Mirror X reflects samples across the world X plane through the part centre.
+
+**Dynamic topology** subdivides triangles touching the brush footprint and splits shared edges on neighbouring faces. Detail controls target edge length in millimetres. Start near one quarter of the brush radius. Smaller values use more triangles. Refinement runs on release and only adds detail. Use gentle strengths and inspect for folds or self-intersections.
+
+**Mesh engineering** reports welded vertex count, triangle count, area, boundary edges, edges shared by more than two faces and degenerate triangles. Simplify reduces detail within a selected tolerance. Convex hull encloses all vertices and fills openings and concavities. Both convert the part into a mesh. A zero boundary count alone does not establish printability.
 
 Hollow selected subtracts an interior formed by eroding the body with a faceted sphere of the requested radius. A positive drain diameter cuts centrally from below towards mid-height. Zero creates a sealed shell. The calculation runs in a worker with a 30-second limit. Inspect cross-sections for trapped cavities, adequate vents and wall thickness. Additional drain holes can be cut with Boolean subtraction. Never print a sealed resin cavity. Mesh edits bake the transformed geometry into a Solid.
 
@@ -111,7 +119,7 @@ Resin ZIP files contain 0.1 mm inspection PNGs, manifest.json and exposure.csv. 
 
 ## Development
 
-Use Node 24 and npm ci in this directory. Run npm start for Electron, npm test for geometry tests and npm run dist on Windows for an NSIS build. For browser smoke tests run npm run build followed by python smoke.py, python workflow.py and python design_test.py on Linux with Pillow, Playwright and /usr/bin/chromium.
+Use Node 24 and npm ci in this directory. Run npm start for Electron, npm test for geometry tests and npm run dist on Windows for an NSIS build. For browser smoke tests run npm run build followed by python smoke.py, python workflow.py, python design_test.py and python advanced_test.py on Linux with Pillow, Playwright and /usr/bin/chromium.
 
 For cross-packaging without Wine use npx electron-builder --win --dir --x64 then python setup.py with NSIS 3 installed. Set MAKENSIS to its executable path if outside PATH. This installer runs per user with a fixed destination. Check installation, project round trips, STL export and uninstallation on a disposable Windows machine before distribution.
 

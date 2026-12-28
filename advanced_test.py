@@ -1,0 +1,71 @@
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
+from threading import Thread
+import json
+with sync_playwright() as p:
+    server=ThreadingHTTPServer(('127.0.0.1',0),SimpleHTTPRequestHandler)
+    Thread(target=server.serve_forever,daemon=True).start()
+    browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox','--enable-unsafe-swiftshader'])
+    page=browser.new_page(viewport={'width':1400,'height':890})
+    page.on('pageerror',lambda e:print(e))
+    page.on('dialog',lambda d:(print(d.message),d.dismiss()))
+    page.set_default_timeout(30000)
+    page.goto(f'http://127.0.0.1:{server.server_port}')
+    def download(button):
+        with page.expect_download() as grab:
+            page.click(button)
+        return grab.value.path().read_bytes()
+    def parts():
+        return json.loads(download('#save'))['parts']
+    from PIL import Image
+    from io import BytesIO
+    page.click('#fresh')
+    page.get_by_text('Box',exact=True).click()
+    page.click('#roundEdges')
+    page.wait_for_selector('#edgeMessage:has-text("12 edges")')
+    canvas=page.locator('#edgeView canvas')
+    img=Image.open(BytesIO(canvas.screenshot())).convert("RGB")
+    x,y=next((x,y) for y in range(img.height//2,img.height) for x in range(img.width) if img.getpixel((x,y))[1]>130)
+    canvas.click(position=dict(x=x,y=y))
+    page.wait_for_selector('#roundApply:enabled')
+    page.screenshot(path='dist/EdgeFillet.png')
+    page.click('#roundApply')
+    page.wait_for_selector('#roundDialog',state='hidden')
+    assert parts()[0]['kind']=='Solid'
+    page.click('#undo')
+    page.click('#fit')
+    page.click('#sculpt summary')
+    page.check('#dynamic')
+    page.select_option('#brush','Raise')
+    b=page.locator('main canvas').bounding_box()
+    x,y=b['x']+b['width']/2,b['y']+b['height']/2
+    page.mouse.move(x-35,y)
+    page.mouse.down()
+    page.mouse.move(x+35,y,steps=10)
+    page.mouse.up()
+    assert 'Raise applied' in page.inner_text('#feedback'),page.inner_text('#feedback')
+    page.click('#engineering summary')
+    page.wait_for_selector('#report:has-text("boundary edges")')
+    print(page.inner_text('#report'))
+    assert '0 boundary edges' in page.inner_text('#report').split(' · ')
+    page.click('#undo')
+    assert parts()[0]['kind']=='Box'
+    page.click('#copy')
+    page.click('#assembly')
+    page.select_option('#relation','Stack')
+    page.fill('#gap','2')
+    page.click('#mate')
+    saved=download('#save')
+    page.click('#fresh')
+    page.set_input_files('#file',dict(name='mate.omega3d',mimeType='application/json',buffer=saved))
+    page.wait_for_selector('#parts button:nth-child(2)')
+    height=page.get_by_label('Height',exact=True)
+    height.fill('51')
+    height.blur()
+    assert parts()[1]['z']==53
+    page.click('#assembly')
+    page.fill('#joints input','5')
+    page.locator('#joints input').blur()
+    assert parts()[1]['z']==56
+    browser.close()

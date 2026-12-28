@@ -1,4 +1,4 @@
-import { featureOK } from "./design.mjs";
+import { assembliesOK, featureOK } from "./design.mjs";
 import * as T from "three";
 export const beds = {
   "Prusa MK4S": [250, 210, 220, "FDM"],
@@ -49,6 +49,7 @@ export function valid(p) {
     Object.hasOwn(beds, p.bed) &&
     Array.isArray(p.parts) &&
     p.parts.length <= 50 &&
+    assembliesOK(p.parts) &&
     p.parts.every(
       (o) =>
         o &&

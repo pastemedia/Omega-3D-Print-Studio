@@ -125,3 +125,130 @@ test("STEP solids reopen in independent import worker kernel", async () => {
     }
   }
 });
+import { edgeJob } from "./cad.mjs";
+import { rebuild } from "./design.mjs";
+import { changeShape } from "./tools.mjs";
+import { inspectMesh } from "./topology.mjs";
+test("pick individual edges on sewn mesh and sketch", () => {
+  const g = mesh(part("Box")).geometry;
+  for (const job of [
+    { points: (g.index ? g.toNonIndexed() : g).attributes.position.array },
+    { feature: defaults("Sketch") },
+  ]) {
+    const { lines } = edgeJob(job);
+    assert.equal(lines.length, job.feature ? 15 : 12);
+    const { points } = edgeJob({ ...job, chosen: [0, 1], radius: 1 });
+    assert.ok(fromTriangles(k, points).faces.length > 36);
+  }
+});
+test("local detail produces closed topology and supports engineering edits", () => {
+  const o = { ...part("Box"), w: 40, h: 40, d: 40, x: 0, y: 0, z: 0 };
+  const raised = changeShape(k, o, "Raise", {
+    dynamic: true,
+    detail: 2,
+    radius: 6,
+    strength: 1,
+    point: [0, 0, 40],
+    normal: [0, 0, 1],
+  });
+  assert.ok(raised.h > 40);
+  for (const body of [
+    raised,
+    changeShape(k, raised, "Hull"),
+    changeShape(k, raised, "Simplify", { tolerance: 0.1 }),
+  ]) {
+    const report = inspectMesh(mesh(body).geometry);
+    assert.equal(report.boundary + report.nonmanifold + report.degenerate, 0);
+  }
+});
+test("rotated mates regenerate through nested subassemblies", () => {
+  const p = Array.from({ length: 4 }, () => ({
+    ...part("Box"),
+    w: 20,
+    d: 20,
+    h: 20,
+    x: 0,
+    y: 0,
+    z: 0,
+  }));
+  mate(p, 1, 0, "Side", 2);
+  mate(p, 3, 2, "Stack", 1);
+  mate(p, 1, 3, "Stack", 2);
+  moveGroup(p, 2, "angle", 90);
+  const parts = structuredClone(p);
+  parts[2].h = 30;
+  parts[0].w = 40;
+  rebuild(parts);
+  assert.equal(parts[0].z, 53);
+  assert.equal(parts[0].y, -32);
+});
+test("relative and directed sketch angles", () => {
+  const s = defaults("Sketch");
+  s.rules = ["Angle:0", "Perpendicular", "", "Parallel", "V"];
+  assert.deepEqual(
+    solve(s).map((p) => p.map(Math.round)),
+    s.points,
+  );
+  s.rules.fill("Angle:0");
+  assert.throws(() => solve(s));
+});
+import { detachRemoved, assembliesOK } from "./design.mjs";
+test("cutting a tree retains both subassemblies and rejects cycles", () => {
+  const p = Array.from({ length: 5 }, () => part("Box"));
+  for (let i = 1; i < p.length; i++) mate(p, i, i - 1, "Stack", 1);
+  const next = p.filter((_, i) => i !== 2);
+  detachRemoved(next, p);
+  rebuild(next);
+  assert.notEqual(next[0].group, next[2].group);
+  assert.equal(next[3].group, next[2].group);
+  next[0].links[0].a = next[0].uid;
+  assert.equal(assembliesOK(next), false);
+});
+test("locked sketch vertices reject conflicting dimensions", () => {
+  const s = defaults("Sketch");
+  s.locks = s.points.map((_, i) => i < 2);
+  s.lengths[0] = 70;
+  assert.throws(() => solve(s), /Conflicting/);
+  delete s.locks;
+  assert.ok(Math.abs(solve(s)[1][0] - 70) < 1e-5);
+});
+
+test("directed 45 degree diagonal moves a free point", () => {
+  const sketch = {
+    type: "Sketch",
+    points: [
+      [0, 0],
+      [5, 4],
+      [0, 10],
+    ],
+    rules: ["Angle:45", "", "V"],
+    lengths: [Math.sqrt(50), 0, 10],
+  };
+  const [, b] = solve(sketch);
+  assert.ok(Math.abs(b[0] - 5) < 1e-6 && Math.abs(b[1] - 5) < 1e-6);
+});
+test("mirrored flatten and crease strokes preserve a closed sphere", () => {
+  const sphere = { ...part("Sphere"), w: 40, d: 40, h: 40, x: 0, y: 0, z: 0 };
+  for (const action of ["Flatten", "Crease"]) {
+    const result = changeShape(k, sphere, action, {
+      samples: [
+        { point: [12, 0, 36], normal: [0.6, 0, 0.8] },
+        { point: [12, 1, 36], normal: [0.6, 0, 0.8] },
+      ],
+      mirror: true,
+      strength: 0.25,
+      radius: 7,
+    });
+    const report = inspectMesh(mesh(result).geometry);
+    assert.equal(report.boundary + report.nonmanifold + report.degenerate, 0);
+    assert.ok(Math.abs(result.x) < 1e-4);
+  }
+});
+test("side clearance survives a rotated mesh operation", () => {
+  const p = [part("Box"), part("Box")];
+  mate(p, 1, 0, "Side", 3);
+  moveGroup(p, 0, "angle", 45);
+  const changed = changeShape(k, p[0], "Hull");
+  assert.equal(changed.angle, 45);
+  assert.ok(Math.abs(changed.w - p[0].w) < 0.001);
+});

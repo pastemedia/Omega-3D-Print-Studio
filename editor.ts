@@ -93,7 +93,11 @@ export function featureEditor(getKernel, save) {
     let points = draft.points;
     try {
       points = solve(draft);
-      message("Profile solved · " + points.length + " edges · A anchored");
+      message(
+        "Profile solved · " +
+          points.length +
+          " edges · Click letters to fix points",
+      );
     } catch (e) {
       message(e.message, true);
     }
@@ -142,13 +146,14 @@ export function featureEditor(getKernel, save) {
           '" cy="' +
           y +
           '" r="6" stroke="#13212e" fill="' +
-          (i ? "#69f0d0" : "#ffbc65") +
+          (i && !draft.locks[i] ? "#69f0d0" : "#ffbc65") +
           '" style="cursor:grab"/>',
       );
     });
   }
   svg.onpointerdown = (e) => {
     if (!e.target.hasAttribute("data-id")) return;
+    if (draft.locks[+e.target.dataset.id]) return;
     drag = +e.target.dataset.id;
     svg.setPointerCapture(e.pointerId);
   };
@@ -206,7 +211,7 @@ export function featureEditor(getKernel, save) {
     params.append(note);
     const keys = Object.keys(defaults(draft.type)).filter(
       (k) =>
-        !["type", "points", "rules", "lengths"].includes(k) &&
+        !["type", "points", "rules", "lengths", "locks"].includes(k) &&
         !(k === "end" && draft.group !== "Vertical"),
     );
     let row;
@@ -237,8 +242,10 @@ export function featureEditor(getKernel, save) {
       row.innerHTML =
         "<div>" +
         name +
-        '</div><input type="number" step="any"><input type="number" step="any"><select><option value="">Free</option><option>H</option><option>V</option>' +
-        (i ? "<option>Equal</option>" : "") +
+        '</div><input type="number" step="any"><input type="number" step="any"><select><option value="">Free</option><option>H</option><option>V</option><option>Angle</option>' +
+        (i
+          ? "<option>Equal</option><option>Parallel</option><option>Perpendicular</option>"
+          : "") +
         '</select><input type="number" min="0" step="any"><button title="Remove vertex">−</button>';
       const items = row.querySelectorAll("input");
       items.forEach((input, k) => {
@@ -252,21 +259,48 @@ export function featureEditor(getKernel, save) {
         };
       });
       const select = row.querySelector("select");
-      select.value = draft.rules[i];
+      select.value = draft.rules[i].split(":")[0];
+      if (select.value === "Angle") {
+        const degrees = document.createElement("input");
+        degrees.type = "number";
+        degrees.step = "any";
+        degrees.value = draft.rules[i].slice(6);
+        degrees.setAttribute("aria-label", name + " angle in degrees");
+        degrees.title = "Direction from +X in degrees";
+        degrees.style.gridColumn = "2 / span 2";
+        degrees.oninput = () => {
+          draft.rules[i] = "Angle:" + degrees.value;
+          invalidate();
+        };
+        row.append(degrees, "°");
+      }
       select.onchange = () => {
-        draft.rules[i] = select.value;
+        draft.rules[i] = select.value === "Angle" ? "Angle:0" : select.value;
         renderFields();
         invalidate();
       };
       const del = row.querySelector("button");
       del.disabled = draft.points.length === 3;
       del.onclick = () => {
-        for (const key of ["points", "rules", "lengths"])
+        for (const key of ["points", "rules", "lengths", "locks"])
           draft[key].splice(i, 1);
-        if (draft.rules[0] === "Equal") draft.rules[0] = "";
+        draft.locks[0] = true;
+        if (["Equal", "Parallel", "Perpendicular"].includes(draft.rules[0]))
+          draft.rules[0] = "";
         renderFields();
         invalidate();
       };
+      const pin = document.createElement("button");
+      pin.textContent = name;
+      pin.title = "Fix " + name + " at entered coordinates";
+      pin.setAttribute("aria-pressed", String(draft.locks[i]));
+      pin.disabled = !i;
+      pin.onclick = () => {
+        draft.locks[i] = !draft.locks[i];
+        renderFields();
+        invalidate();
+      };
+      row.firstElementChild.replaceWith(pin);
       params.append(row);
     });
     const add = document.createElement("button");
@@ -280,6 +314,7 @@ export function featureEditor(getKernel, save) {
       draft.lengths[draft.lengths.length - 1] = 0;
       draft.rules.push("");
       draft.lengths.push(0);
+      draft.locks.push(false);
       renderFields();
       invalidate();
     };
@@ -416,6 +451,7 @@ export function featureEditor(getKernel, save) {
   return function open(type, original = null) {
     source = original;
     draft = structuredClone(original?.feature || defaults(type));
+    if (draft.type === "Sketch") draft.locks ??= draft.points.map((_, i) => !i);
     if (original?.kind === "Box") {
       draft.width = original.w;
       draft.depth = original.d;
