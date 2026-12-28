@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { printerReport, reportOptions, saveReport } from "./printer-report.mjs";
 const fixture = JSON.parse(
-  readFileSync(new URL("./docs/printer-checks-1.50.0.json", import.meta.url)),
+  readFileSync(new URL("./docs/printer-checks-1.53.0.json", import.meta.url)),
 );
 const check = (rows) => printerReport(fixture.version, true, rows);
 test("native matrix keeps controls separate from positive results", () => {
@@ -63,6 +63,7 @@ test("preview report cannot overwrite records or claim native qualification", as
 
 import { verifyFixtures } from "./fixture-policy.mjs";
 for (const [label, alter] of [
+  ["missing profile checks", (r) => delete r[1].profileChecks],
   ["wrong tool count", (r) => (r[2].profile.tools = 1)],
   ["lost pressure restore", (r) => (r[0].native[1].pressureRestored = false)],
   ["missed tool change", (r) => r[1].native[1].changes--],

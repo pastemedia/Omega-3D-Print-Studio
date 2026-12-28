@@ -700,3 +700,9 @@ These tests measure detection of selected syntax. They do not establish firmware
 The first ten regression tests were replayed against the previous parser. Nine failed on 1.51 and all ten passed on 1.52. Four exposed low positive targets, four covered M302 changes and one checked a shared nozzle. The remaining test confirmed standby travel, safe M302 forms and the inclusive 170 °C boundary. Additional tests check circular deposition and every combination of 169 and 170 °C for five XL tools. The expected holds matched the exact affected tools in all 32 cases.
 
 Heater review coverage increased from 8.5 to 8.8 out of 10 by subjective assessment. The software screen cannot verify actual temperature, manufacturer material limits or custom startup behavior. Overall readiness remains 8.7 out of 10 pending independent qualification.
+
+## 1.53 profile validation
+
+The 1.52 parser accepted 14 malformed or incompatible FDM configurations in a focused regression set. The 1.53 parser rejects all 14. Positive controls preserve decimal formatting, Windows line endings, a UTF-8 byte order mark, shared MMU nozzle values written with different precision and independent XL nozzle sizes. Compatibility checks now inject six invalid settings per native FDM configuration, alongside the existing wrong-model check.
+
+Subjective profile validation increased from 7.0 to 8.5 out of 10. Matching an exported profile to expected geometry and slot count cannot verify installed hardware or the material-specific layer range. Overall readiness remains 8.7 out of 10.

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const reference = JSON.parse(
   readFileSync(
-    new URL("./docs/printer-checks-1.50.0.json", import.meta.url),
+    new URL("./docs/printer-checks-1.53.0.json", import.meta.url),
     "utf8",
   ),
 );
@@ -37,6 +37,7 @@ export function verifyFixtures(rows) {
       "printer",
       "technology",
       "profile",
+      "profileChecks",
       "level",
       "physicalTesting",
       "buildVolumeMm",

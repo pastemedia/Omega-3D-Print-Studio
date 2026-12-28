@@ -1,6 +1,17 @@
-# Omega 3D Print Studio Pro 1.52.0
+# Omega 3D Print Studio Pro 1.53.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.52.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.53.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Imported FDM profiles in 1.53
+
+Before native slicing, Omega checks the exported PrusaSlicer INI against the selected printer. Use ordinary decimal millimetres for dimensions. Enter both coordinates for every bed corner, including zero. A missing coordinate used to be read as zero.
+
+- An MK4S MMU3 profile must describe one nozzle diameter across all five slots. XL tools can have different diameters.
+- Set single_extruder_multi_material to 1 for MMU3 or 0 for independent tools. An omitted flag defaults to 0.
+- If supplied, filament diameter must be positive, with one shared value or one value per slot.
+- Nominal layer height must be positive and cannot exceed the largest configured nozzle diameter. Confirm the usable layer range for each active nozzle in the profile.
+
+These checks cover configuration consistency. Omega cannot detect which nozzle or filament is physically installed. Export a fresh single configuration after changing hardware.
 
 ## Low nozzle targets in 1.52
 
@@ -646,7 +657,7 @@ Run `npm run test:printers -- /path/to/prusa-slicer-console.exe` to exercise all
 
 Append `--report new-file.json` to the native command to save the results. Run `npm run test:printers -- --report preview.json` for preview checks alone. Both commands refuse to overwrite an existing report.
 
-[Recorded 1.52.0 results under Wine](docs/printer-checks-1.52.0.json) cover ten presets. Never print the synthetic fixtures.
+[Recorded 1.53.0 results under Wine](docs/printer-checks-1.53.0.json) cover ten presets. Never print the synthetic fixtures.
 
 | Configurations | Software evidence |
 | --- | --- |
@@ -674,7 +685,7 @@ $env:OMEGA_PUBLISHER_SHA256 = Read-Host 'Approved certificate SHA-256 fingerprin
 
 The release script runs policy fixtures, builds into a unique directory with publishing disabled and requires a valid embedded Authenticode signature with a timestamp on the app and installer. Both must match the approved certificate. It checks their hashes and those of the application archive and slicer executable before and after package and slicing tests. After successful checks, the directory contains `SHA256.txt`, `printer-checks.json` and `acceptance.json`. The schema 2 acceptance record includes the version, check time, expected publisher fingerprint, four package hashes and the printer report hash. Verification requires a Windows report from this version with six native profiles and ten software checks. Keep the acceptance record in trusted storage. Its hash checks alone cannot detect replacement of both JSON files.
 
-Before acceptance, recheck the intact build directory with the same approved fingerprint using Node 24 and the trusted matching checkout. The verifier compares each machine, build volume, tool sequence counts, shutdown targets and mask results against the checked-in 1.50.0 reference. Review any intentional fixture or slicer changes before updating the reference. The verifier does not run the installer.
+Before acceptance, recheck the intact build directory with the same approved fingerprint using Node 24 and the trusted matching checkout. The verifier compares each machine, build volume, tool sequence counts, shutdown targets and mask results against the checked-in 1.53.0 reference. Review any intentional fixture or slicer changes before updating the reference. The verifier does not run the installer.
 
 ```powershell
 $candidate = Read-Host 'Full path to the release directory'

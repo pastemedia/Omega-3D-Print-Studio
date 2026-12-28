@@ -709,3 +709,64 @@ test("local brush normals and smoothing match a whole-mesh scan at the boundary"
     assert.equal(local.h, full.h, action);
   }
 });
+
+const configValue = (text, key, value) =>
+  text.replace(new RegExp("^" + key + " = .*$", "m"), key + " = " + value);
+for (const [key, value] of [
+  ["bed_shape", "x0,360x0,360x360,0x360"],
+  ["bed_shape", "0x0,360x,360x360,0x360"],
+  ["max_print_height", "0x168"],
+  ["layer_height", "Infinity"],
+  ["layer_height", "1e-1"],
+  ["layer_height", "0.6"],
+  ["single_extruder_multi_material", "true"],
+  ["single_extruder_multi_material", "2"],
+  ["nozzle_diameter", "4e-1,0.4"],
+  ["filament_diameter", "1.75,0"],
+  ["filament_diameter", "1.75,1.75,1.75"],
+  ["filament_diameter", "1.75,"],
+  ["printer_technology", ""],
+])
+  test("profile rejects " + key + " = " + value, () => {
+    const text =
+      key === "printer_technology"
+        ? fixture + "\nprinter_technology = \n"
+        : configValue(fixture, key, value);
+    assert.throws(() => profileFor(dual.bed, text));
+  });
+test("MMU slots share a physical nozzle while independent tools may differ", () => {
+  let text = fixture;
+  for (const [key, value] of Object.entries({
+    bed_shape: "0x0,250x0,250x210,0x210",
+    max_print_height: "220",
+    printer_model: "MK4SMMU3",
+    nozzle_diameter: ".4,0.40,0.400,.4,0.4",
+    filament_diameter: "1.75",
+    single_extruder_multi_material: "1",
+  }))
+    text = configValue(text, key, value);
+  const name = "Prusa MK4S MMU3";
+  assert.equal(profileFor(name, text).printer_model, "MK4SMMU3");
+  assert.throws(() =>
+    profileFor(
+      name,
+      configValue(text, "nozzle_diameter", "0.4,0.4,0.4,0.4,0.6"),
+    ),
+  );
+  assert.equal(
+    profileFor(dual.bed, configValue(fixture, "nozzle_diameter", ".4, .6"))
+      .printer_model,
+    "XL2",
+  );
+});
+test("profile accepts BOM, CRLF, decimal coordinates and conventional spacing", () => {
+  const ini = configValue(
+    fixture,
+    "bed_shape",
+    "0.00x0, 360.0x0, 360x360, 0x360.00",
+  );
+  assert.equal(
+    profileFor(dual.bed, "\uFEFF" + ini.replaceAll("\n", "\r\n")).printer_model,
+    "XL2",
+  );
+});

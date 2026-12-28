@@ -60,9 +60,22 @@ export function assignedPlate(project, slots, tower, readings) {
     );
   return zipSync(files);
 }
+// Do not let JavaScript coerce missing coordinates to zero or interpret
+// hexadecimal and non-finite values differently from the INI reader.
+function profileDecimal(raw) {
+  const text = raw?.trim();
+  if (!text || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text)) return NaN;
+  const value = Number(text);
+  return Number.isFinite(value) ? value : NaN;
+}
 export function profileFor(name, ini) {
   const spec = machines[name];
-  if (!spec || ini.length > 2000000 || /[\0]/.test(ini))
+  if (
+    !Object.hasOwn(machines, name) ||
+    typeof ini !== "string" ||
+    ini.length > 2000000 ||
+    /[\0]/.test(ini)
+  )
     throw Error("Invalid profile.");
   const conf = Object.create(null);
   for (const line of ini.replace(/^\uFEFF/, "").split(/[\r\n]+/)) {
@@ -83,25 +96,39 @@ export function profileFor(name, ini) {
   const [w, d, h] = beds[name];
   const points = conf.bed_shape
     ?.split(",")
-    .map((p) => p.split("x").map(Number).join("x"));
+    .map((p) => p.split("x").map(profileDecimal).join("x"));
   if (
     !spec.models.includes(conf.printer_model) ||
-    +conf.max_print_height !== h ||
+    profileDecimal(conf.max_print_height) !== h ||
     points?.join() !== ["0x0", w + "x0", w + "x" + d, "0x" + d].join()
   )
     throw Error("Printer ID or build volume differs from " + name + ".");
-  const nozzles = conf.nozzle_diameter?.split(",").map(Number);
+  const nozzles = conf.nozzle_diameter?.split(",").map(profileDecimal);
+  const mode = conf.single_extruder_multi_material ?? "0";
   if (
     nozzles?.length !== spec.tools ||
     nozzles.some((n) => !(n > 0 && n <= 2)) ||
-    !!spec.mmu !== (conf.single_extruder_multi_material === "1")
+    mode !== (spec.mmu ? "1" : "0") ||
+    (spec.mmu && nozzles.some((n) => n !== nozzles[0]))
   )
     throw Error("Extruder configuration does not match " + name + ".");
+  if (conf.filament_diameter !== undefined) {
+    const values = conf.filament_diameter.split(",").map(profileDecimal);
+    if (
+      (values.length !== 1 && values.length !== spec.tools) ||
+      values.some((v) => !(v > 0))
+    )
+      throw Error("Expected one positive filament diameter or one per tool.");
+  }
+  const layer = profileDecimal(conf.layer_height);
+  if (!(layer > 0 && layer <= Math.max(...nozzles)))
+    throw Error(
+      "Choose a positive layer height no larger than the largest nozzle.",
+    );
   if (
     !conf.start_gcode ||
     !conf.end_gcode ||
-    !(+conf.layer_height > 0) ||
-    (conf.printer_technology && conf.printer_technology !== "FFF")
+    (conf.printer_technology !== undefined && conf.printer_technology !== "FFF")
   )
     throw Error("Missing FFF start, end or layer settings.");
   return conf;

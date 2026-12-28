@@ -90,7 +90,9 @@ try {
               ? "end_gcode = M104 I1 S0"
               : "end_gcode = M104 T0 S201",
           );
-        if (badProfile)
+        if (badProfile === "bed")
+          args[1] = args[1].replace("bed_shape = 0x0", "bed_shape = x0");
+        else if (badProfile)
           args[1] = args[1].replace(
             "end_gcode = M104 S0",
             "end_gcode = M104 S321",
@@ -260,6 +262,14 @@ try {
   assert.equal(received, undefined);
   assert.equal(confirmation, undefined);
   crossing = false;
+  badProfile = "bed";
+  const invalid = await handlers["job:slice"](event, job);
+  assert.match(invalid.error, /build volume differs/);
+  assert.ok((await handlers["job:layer"](event, 1)).error);
+  assert.equal(await handlers["job:save"](event), false);
+  assert.ok((await handlers["job:network"](event, { target })).error);
+  assert.equal(confirmation, undefined);
+  assert.equal(received, undefined);
   badProfile = true;
   const failed = await handlers["job:slice"](event, job);
   assert.match(failed.error, /Nozzle target outside/);

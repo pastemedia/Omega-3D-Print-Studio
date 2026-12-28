@@ -97,7 +97,7 @@ try {
         [IO.File]::WriteAllText($paths[$role],'fixture')
     }
     $path = "$dir/printer-checks.json"
-    $matrix = Get-Content -LiteralPath "$PSScriptRoot/docs/printer-checks-1.50.0.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+    $matrix = Get-Content -LiteralPath "$PSScriptRoot/docs/printer-checks-1.53.0.json" -Raw -Encoding UTF8 | ConvertFrom-Json
     function Save-TestMatrix {
         $matrix | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $path -Encoding UTF8
         return (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash

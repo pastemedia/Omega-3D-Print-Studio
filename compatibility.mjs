@@ -64,6 +64,28 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
         ini.replace(/^printer_model = .*$/m, "printer_model = WRONG"),
       ),
     );
+    const wrongSettings = {
+      bed_shape: settings.bed_shape.slice(1),
+      max_print_height: "0x" + h.toString(16),
+      nozzle_diameter: list(0.4) + ",0.4",
+      single_extruder_multi_material: spec.mmu ? 0 : 1,
+      filament_diameter: list(0),
+      layer_height: 0.5,
+    };
+    if (spec.mmu)
+      wrongSettings.nozzle_diameter = list(0.4).replace(/0\.4$/, "0.6");
+    for (const [key, value] of Object.entries(wrongSettings)) {
+      const mismatch = ini.replace(
+        new RegExp("^" + key + " = .*$", "m"),
+        key + " = " + value,
+      );
+      assert.notEqual(mismatch, ini);
+      assert.throws(
+        () => profileFor(bed, mismatch),
+        bed + " accepted mismatched " + key,
+      );
+    }
+    row.profileChecks = Object.keys(wrongSettings);
     row.profile = {
       model: spec.models[0],
       tools: spec.tools,
