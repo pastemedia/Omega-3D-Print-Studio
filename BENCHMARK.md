@@ -759,3 +759,17 @@ The 32-bit NSIS launcher did not start on the Linux host under Wine. The new Win
 [Windows Server 2025 run 52368577185](https://github.com/pastemedia/Omega-3D-Print-Studio/actions/runs/52368577185) installed a test-signed 1.55.0 preview, upgraded to 1.56.0 and uninstalled it. Both installations passed registry and shortcut checks. All 1,193 files matched the Windows runner's staged files after upgrade. Both project copies survived upgrade and removal. The earlier Linux-staged preview had 1,195 files. These are separate builds with separate inventories.
 
 The same run passed 392 Node tests, nine Python tests, 36 negative release-policy cases and ten printer software checks. The ephemeral self-signed certificate demonstrates packaging behavior only. Windows publisher trust, real printer operation and measured accuracy require independent evidence.
+
+### Five-tool slicing in 1.57
+
+[Windows run 52369513921](https://github.com/pastemedia/Omega-3D-Print-Studio/actions/runs/52369513921) stopped when the five-tool XL fixture produced a non-finite X coordinate during a wipe-tower move. Omega rejected the file. The fixture had one offset for five tools. [PrusaSlicer 2.9.8 indexes offsets by tool](https://github.com/prusa3d/PrusaSlicer/blob/version_2.9.8/src/libslic3r/GCode/WipeTowerIntegration.cpp#L208-L217), which makes this mismatch a plausible cause.
+
+After normalizing the temporary configuration, 20 consecutive Wine runs returned all five offsets and 20 changes per job. Ten jobs with incomplete shutdowns each produced four upload blocks. The ten with full shutdowns produced none. These synthetic trials test tool changes and shutdown review. They cannot establish physical nozzle alignment or prove the intermittent failure is impossible.
+
+Repeat the synthetic stress test with `node stress-xl.mjs "<path to prusa-slicer-console.exe>"` using PrusaSlicer 2.9.8. Each row reports the iteration, tool changes and upload blocks. Keep these fixtures off production hardware.
+
+### Windows acceptance in 1.57
+
+[Windows Server 2025 run 52370550172](https://github.com/pastemedia/Omega-3D-Print-Studio/actions/runs/52370550172) passed 402 Node tests, nine Python tests, 36 rejection cases and ten synthetic printer checks. After the 1.56 to 1.57 upgrade all 1,193 files matched the Windows staging tree. With the renderer offline, the installed app loaded two parts, exported a 24-triangle binary STL and generated a layer preview. The installed native slicer passed separately. Both project copies survived removal.
+
+My release readiness estimate rose from 8.7 to 9.0 out of 10 based on the installed workflow and the five-tool regression coverage. This is a judgment, not a measured print-quality score. The runner used software graphics and temporary test signing. For 9.5, verify the publisher signature on a clean Windows desktop, exercise hardware graphics and measure physical FDM and resin prints against reference slicers using the same machines and materials.

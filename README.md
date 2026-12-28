@@ -2,6 +2,10 @@
 
 Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.57.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
+## Multi-tool offsets in 1.57
+
+Before slicing, Omega fills in one zero offset per tool when a profile omits offsets or specifies a single zero pair. It preserves complete calibrated offset lists and rejects incomplete or invalid lists. Only the temporary slicing configuration changes. Confirm the physical calibration and firmware compensation on your printer before printing. Omega still rejects non-finite coordinates in generated G-code.
+
 ## Resin mask dimensions in 1.56
 
 After slicing an SL1 or SL1S job, the island review shows the combined X and Y span of exposed pixels. For branching supports and a pad, the measurement starts above 7 mm. The island and blank-layer checks still cover the entire job. Upper support branches and separate objects can enlarge the measured area.

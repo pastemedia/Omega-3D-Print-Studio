@@ -18,12 +18,12 @@ Run `python verify_preview.py /path/to/7z` with Python 3.11 or later and a curre
 
 1. Copy the trusted script, package.json, examples/Rotation.omega3d, current dist/win-unpacked and both locally built test-signed installers into a dedicated staging folder. Keep the original relative paths. Map only that folder read-only into the sandbox. Exclude private keys, printer credentials and personal projects.
 2. Obtain both SHA-256 installer hashes independently from trusted build records. Confirm the filenames and versions. The script refuses a matching or older second version and checks the current version against package.json. Never add a test certificate to a trusted root store.
-3. In 64-bit PowerShell inside the sandbox, change to the staging directory. For the 1.55 to 1.56 test, use the following commands.
+3. In 64-bit PowerShell inside the sandbox, change to the staging directory. For the 1.56 to 1.57 test, use the following commands.
 
 ```powershell
-$oldHash = Read-Host 'Trusted 1.55.0 preview SHA-256'
-$newHash = Read-Host 'Trusted 1.56.0 preview SHA-256'
-./test-preview-lifecycle.ps1 -PreviousInstaller "$PWD/dist/Omega3D-1.55.0-TestSigned-Setup.exe" -PreviousSha256 $oldHash -CurrentInstaller "$PWD/dist/Omega3D-1.56.0-TestSigned-Setup.exe" -CurrentSha256 $newHash
+$oldHash = Read-Host 'Trusted 1.56.0 preview SHA-256'
+$newHash = Read-Host 'Trusted 1.57.0 preview SHA-256'
+./test-preview-lifecycle.ps1 -PreviousInstaller "$PWD/dist/Omega3D-1.56.0-TestSigned-Setup.exe" -PreviousSha256 $oldHash -CurrentInstaller "$PWD/dist/Omega3D-1.57.0-TestSigned-Setup.exe" -CurrentSha256 $newHash
 ```
 
 The script stops if the target folder, uninstall registry entry, sample project or shortcuts already exist. After installation it checks the current-user uninstall registration and both shortcut targets. It creates two copies of the rotation example, one in Documents and one alongside the installed application. After upgrade it checks both projects, compares the installed tree with the current staged application and checks for unexpected files. After removal it verifies that shortcuts, registration and application files are gone and both projects remain unchanged.
