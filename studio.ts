@@ -1,3 +1,4 @@
+import { showIslands } from "./island-panel";
 import { inspectionPanel } from "./inspection";
 import { footprint } from "./brush";
 import { catalog } from "./catalog.mjs";
@@ -1999,6 +2000,7 @@ $("slaOpen").onclick = () => {
   $("slaFade").value = "10";
   $("slaStep").value = "0.05";
   $("slaTrees").checked = false;
+  showIslands();
   slaSave.disabled = true;
   $("slaRun").disabled = !bridge;
   slaStatus.textContent = bridge
@@ -2007,6 +2009,7 @@ $("slaOpen").onclick = () => {
   slaDialog.showModal();
 };
 slaDialog.oninput = () => {
+  showIslands();
   slaSave.disabled = true;
   slaStatus.textContent = "Slice again to apply changes.";
 };
@@ -2030,10 +2033,11 @@ $("slaRun").onclick = async () => {
     return;
   }
   const controls = [...slaControls, $("slaClose"), $("slaRun")];
+  showIslands();
   slaSave.disabled = true;
   slaBusy = true;
   controls.forEach((el) => (el.disabled = true));
-  slaStatus.textContent = "Slicing and checking the archive…";
+  slaStatus.textContent = "Slicing and scanning layer masks for islands…";
   try {
     const { report, error } = await bridge.slice({
       format: "resin",
@@ -2041,6 +2045,7 @@ $("slaRun").onclick = async () => {
       settings,
     });
     if (error) throw Error(error);
+    showIslands(report.islands, download);
     slaStatus.textContent =
       report.layers +
       " layers · " +

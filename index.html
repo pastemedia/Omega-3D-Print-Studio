@@ -569,6 +569,15 @@
         before printing.
       </p>
       <p id="slaStatus" role="status"></p>
+      <div id="islandPanel" hidden>
+        <strong id="islandSummary"></strong>
+        <div id="islandList">
+          <div id="islandTable"></div>
+          <p id="islandLimit"></p>
+          <button id="islandCSV">Export island CSV</button>
+        </div>
+        <p id="islandAdvice"></p>
+      </div>
       <section>
         <button id="slaRun" class="primary">Slice archive</button
         ><button id="slaSave" disabled>Save archive</button>
@@ -801,7 +810,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.11.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.12.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

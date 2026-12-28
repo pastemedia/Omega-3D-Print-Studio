@@ -1,3 +1,4 @@
+import { islandScan } from "./islands.mjs";
 import { crc32 } from "node:zlib";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -112,9 +113,11 @@ export function resinPlan({ project, settings }) {
   };
 }
 
-export function verifyResin(bytes, { spec, config, top, ext }) {
+function* verifyLayers(bytes, { spec, config, top, ext }) {
+  const scan = islandScan(spec, config.layer_height);
   const names = new Set();
-  const batches = [];
+  const batches = [],
+    sizes = new Map();
   let batchBytes = 0,
     count = 0;
   const metadata = unzipSync(bytes, {
@@ -125,12 +128,7 @@ export function verifyResin(bytes, { spec, config, top, ext }) {
         count++;
         if (f.originalSize < 50 || f.originalSize > 8000000)
           throw Error("Invalid layer file size.");
-        if (!batches.length || batchBytes + f.originalSize > 32_000_000) {
-          batches.push(new Set());
-          batchBytes = 0;
-        }
-        batches.at(-1).add(f.name);
-        batchBytes += f.originalSize;
+        sizes.set(f.name, f.originalSize);
         return false;
       }
       if (
@@ -195,6 +193,17 @@ export function verifyResin(bytes, { spec, config, top, ext }) {
   const mask = (i) => "plate" + String(i).padStart(5, "0") + ".png";
   for (let i = 0; i < count; i++)
     if (!names.has(mask(i))) throw Error("Missing resin layer.");
+  // ZIP directory order need not match actual print order.
+  for (let i = 0; i < count; i++) {
+    const name = mask(i),
+      size = sizes.get(name);
+    if (!batches.length || batchBytes + size > 32000000) {
+      batches.push(new Set());
+      batchBytes = 0;
+    }
+    batches.at(-1).add(name);
+    batchBytes += size;
+  }
   // Cap expanded archive data while checking every PNG, including
   // intermediate layers where a damaged chunk may otherwise go unnoticed.
   for (const batch of batches) {
@@ -233,6 +242,8 @@ export function verifyResin(bytes, { spec, config, top, ext }) {
       }
       if (!hasData || !end || offset !== png.length)
         throw Error("Incomplete mask " + name);
+      scan.add(png);
+      yield;
     }
   }
   return {
@@ -241,9 +252,29 @@ export function verifyResin(bytes, { spec, config, top, ext }) {
     ml: info.usedMaterial,
     seconds: info.printTime,
     pixels: spec.pixels,
+    islands: scan.result,
   };
 }
 
+export function verifyResin(bytes, plan) {
+  const layers = verifyLayers(bytes, plan);
+  for (;;) {
+    const item = layers.next();
+    if (item.done) return item.value;
+  }
+}
+export async function reviewResin(bytes, plan) {
+  const layers = verifyLayers(bytes, plan);
+  let next = Date.now() + 25;
+  for (;;) {
+    const item = layers.next();
+    if (item.done) return item.value;
+    if (Date.now() >= next) {
+      await new Promise((resolve) => setImmediate(resolve));
+      next = Date.now() + 25;
+    }
+  }
+}
 export async function sliceResin(exe, job) {
   const plan = resinPlan(job);
   const cwd = await mkdtemp(join(tmpdir(), "omega-sla-"));
@@ -268,7 +299,7 @@ export async function sliceResin(exe, job) {
     if ((await stat(path)).size > 256000000)
       throw Error("Archive exceeds 256 MB.");
     const bytes = await readFile(path);
-    return { bytes, report: verifyResin(bytes, plan) };
+    return { bytes, report: await reviewResin(bytes, plan) };
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

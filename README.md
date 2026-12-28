@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.11.0
+# Omega 3D Print Studio Pro 1.12.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.11.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.12.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 ## Inspect a part before slicing
 
@@ -235,6 +235,16 @@ Choose **Prusa SL1** or **Prusa SL1S SPEED**, then open **Native resin export** 
 4. Open the saved file in an independent compatible viewer before printing. Inspect masks, supports, exposure and printer settings. Physical qualification remains pending. Do not rename these files for other machines. Elegoo profiles still provide inspection images only.
 
 ![Native resin export](docs/native-resin.png)
+
+### Review resin islands
+
+After slicing an SL1 or SL1S archive, review the island and blank-layer counts. The scan reads the actual portrait LCD masks, including native supports and the pad. It treats pixels with a grayscale value of at least 128 as exposed. Pixels must share an edge to form a region. After the plate layer, a region with no exposed pixel directly beneath it is an island candidate.
+
+![SL1 island review with one candidate on layer 21](docs/islands.png)
+
+Use the one-based layer number to locate each candidate in an independent viewer. Z is the top of that layer. XY locates one pixel inside the region in bed-centred millimetres. The table shows up to 100 candidates and **Export island CSV** includes up to 10,000. Counts cover the whole archive. Changing settings clears the report.
+
+Inspect any blank layers, add supports or change orientation where needed, then slice again. A one-pixel overlap counts as contact even if it would be too weak to print. An island that continues into later layers is flagged at its first unsupported layer. This check cannot predict adhesion, peeling, suction or successful printing. It does not modify masks or start a print.
 
 ## Compatibility and signing
 

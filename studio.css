@@ -933,3 +933,44 @@ button {
 #checkCut {
   accent-color: #59d9c1;
 }
+#islandPanel {
+  background: #102c2d;
+  color: #84e1d2;
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 14px;
+}
+#islandPanel.warn {
+  background: #33261d;
+  color: #ffc782;
+}
+#islandTable {
+  max-height: 140px;
+  overflow: auto;
+}
+#islandTable table {
+  width: 100%;
+  color: #f5f7fa;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+#islandTable th {
+  position: sticky;
+  top: 0;
+  background: #33261d;
+}
+#islandTable td,
+#islandTable th {
+  padding: 4px;
+}
+#islandPanel p {
+  margin: 6px 0;
+  font-size: 12px;
+}
+#islandSummary {
+  color: inherit;
+  font-size: 15px;
+  display: block;
+  margin-bottom: 6px;
+}
