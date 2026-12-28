@@ -6,6 +6,7 @@ on:
       - .github/workflows/windows-preview.yml
       - build-preview-ci.ps1
       - test-preview-lifecycle.ps1
+      - installed-ui.mjs
       - package.json
       - package-lock.json
       - setup.py

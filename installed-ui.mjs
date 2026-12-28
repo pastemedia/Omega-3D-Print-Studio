@@ -1,0 +1,82 @@
+// Test only the freshly installed, hash-checked preview on the disposable runner.
+import { _electron as electron } from "playwright-core";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import assert from "node:assert/strict";
+const [executablePath, project] = process.argv.slice(2);
+assert(
+  process.platform === "win32" &&
+    process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
+    executablePath &&
+    project,
+  "Use the Windows preview workflow",
+);
+const metadata = JSON.parse(
+  await readFile(new URL("./package.json", import.meta.url)),
+);
+const profile = await mkdtemp(join(tmpdir(), "omega-ui-"));
+let app;
+try {
+  app = await electron.launch({
+    executablePath,
+    args: [
+      "--user-data-dir=" + profile,
+      "--use-angle=swiftshader",
+      "--enable-unsafe-swiftshader",
+    ],
+    timeout: 60000,
+  });
+  const page = await app.firstWindow({ timeout: 60000 });
+  page.setDefaultTimeout(45000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("dialog", (dialog) => dialog.dismiss());
+  await page.waitForLoadState("domcontentloaded");
+  await app.context().setOffline(true);
+  assert.equal(await page.title(), metadata.productName);
+  assert.equal(
+    await app.evaluate(({ app }) => app.getVersion()),
+    metadata.version,
+  );
+  assert.equal(
+    await page.evaluate(() => typeof window.production?.slice),
+    "function",
+  );
+  await page.locator("#copy").waitFor();
+  await page.locator("#file").setInputFiles(project);
+  await page.locator("#parts button:nth-child(2)").waitFor();
+  assert.equal(await page.locator("#count").innerText(), "2");
+  assert.equal(await page.locator("#printer").inputValue(), "Prusa MK4S");
+  console.log("Installed preview loaded both sample parts offline");
+  const output = join(profile, "trial.stl");
+  await app.evaluate(({ session }, path) => {
+    session.defaultSession.once("will-download", (_, item) =>
+      item.setSavePath(path),
+    );
+  }, output);
+  const saved = page.waitForEvent("download");
+  await page.locator("#exportBtn").click();
+  const download = await saved;
+  assert.equal(await download.failure(), null);
+  const bytes = await readFile(output);
+  const triangles = bytes.readUInt32LE(80);
+  assert(
+    triangles > 0 && bytes.length === 84 + 50 * triangles,
+    "Unexpected binary STL",
+  );
+  console.log("Installed STL export verified", triangles, "triangles");
+  await page.locator("#slice").click();
+  await page.waitForSelector("#generate:enabled");
+  await page.locator("#closeSlice").click();
+  assert.deepEqual(errors, []);
+  console.log("Installed preview generated an offline layer preview");
+} finally {
+  if (app) await app.close();
+  await rm(profile, {
+    recursive: true,
+    force: true,
+    maxRetries: 5,
+    retryDelay: 300,
+  });
+}

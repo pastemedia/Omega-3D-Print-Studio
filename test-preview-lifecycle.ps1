@@ -1,5 +1,5 @@
 # Run only in a new disposable Windows Sandbox or GitHub-hosted Windows runner with a trusted checkout and local preview builds.
-# The test never launches Omega or starts a print.
+# Only the hosted test launches Omega. Neither path starts a print.
 param(
     [Parameter(Mandatory)][string]$PreviousInstaller,
     [Parameter(Mandatory)][string]$PreviousSha256,
@@ -82,6 +82,13 @@ foreach ($file in $files) {
 $actual = @(Get-ChildItem -LiteralPath $target -File -Force -Recurse)
 if ($actual.Count -ne $files.Count + 2) { throw 'Unexpected files after upgrade.' }
 Write-Output "Matched $($files.Count) installed files after upgrade"
+if ($hosted) {
+    & node "$PSScriptRoot/installed-ui.mjs" $exe $project
+    if ($LASTEXITCODE -ne 0) { throw 'Installed application smoke test failed.' }
+    & node "$PSScriptRoot/verify-package.mjs" (Join-Path $target 'resources')
+    if ($LASTEXITCODE -ne 0) { throw 'Installed native slicer regression failed.' }
+    Write-Output 'Installed native slicing passed'
+}
 Invoke-Preview $uninstall (Get-Digest $uninstall)
 foreach ($path in (@($key,$uninstall,$exe) + $links)) {
     if (Test-Path -LiteralPath $path) { throw "Uninstall left $path" }
