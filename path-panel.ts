@@ -110,7 +110,7 @@ export function showReview(bridge, report, bed, download) {
       " / " +
       crossings.length +
       (h.arc ? " · Approximate arc" : "") +
-      "\nTravel L" +
+      (h.deposit ? "\nExtrude L" : "\nTravel L") +
       h.layer +
       " · line " +
       h.line +
@@ -150,7 +150,7 @@ export function showReview(bridge, report, bed, download) {
     download(
       "nozzle.csv",
       [
-        "travel_layer,travel_line,extrusion_layer,extrusion_line,x_mm,y_mm,tip_z_mm,printed_z_mm,arc_approximation,partial,xy_offset_mm,nozzle_diameter_mm,bead_width_mm,estimated_width,head_radius_mm,underside_offset_mm",
+        "move_layer,move_line,extrusion_layer,extrusion_line,x_mm,y_mm,tip_z_mm,printed_z_mm,arc_approximation,partial,xy_offset_mm,nozzle_diameter_mm,bead_width_mm,estimated_width,head_radius_mm,underside_offset_mm,move_kind",
         ...crossings.map((h) =>
           [
             h.layer,
@@ -169,6 +169,7 @@ export function showReview(bridge, report, bed, download) {
             h.estimated,
             h.head?.radius,
             h.head?.height,
+            h.deposit ? "extrusion" : "travel",
           ].join(","),
         ),
       ].join("\r\n") + "\r\n",

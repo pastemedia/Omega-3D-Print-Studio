@@ -471,7 +471,9 @@ export function reviewPaths(
     summary.uploadBlocks.push(
       (first.head
         ? "Head envelope conflict at layer "
-        : "Low nozzle travel at layer ") +
+        : first.deposit
+          ? "Low extrusion at layer "
+          : "Low nozzle travel at layer ") +
         first.layer +
         " · line " +
         first.line +
@@ -482,7 +484,7 @@ export function reviewPaths(
     );
   if (summary.nozzleReview.limited)
     summary.uploadBlocks.push(
-      "Nozzle travel review incomplete · complexity limit",
+      "Nozzle motion review incomplete · complexity limit",
     );
   if (!summary.nozzle)
     summary.uploadBlocks.push("No explicit nozzle heating detected");

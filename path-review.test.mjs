@@ -780,3 +780,71 @@ test("reject invalid housing measurements", () => {
   ])
     assert.throws(() => widthJob(3, { head }), /head radius/);
 });
+
+test("descending extrusion benchmark holds 12 low crossings and clears level and rising passes", () => {
+  for (let x = 11; x <= 22; x++) {
+    const trace = (end) =>
+      reviewPaths(
+        [
+          "M83",
+          "M104 S215",
+          ";LAYER_CHANGE",
+          "G1 X10 Y12 Z2 F600",
+          "G1 X30 E1",
+          "G1 Y6",
+          "G1 X" + x,
+          "G1 Y18 Z" + end + " E1",
+          "M104 S0",
+        ].join("\n"),
+        "Prusa MK4S",
+      ).summary;
+    const r = trace(1);
+    assert.match(
+      r.uploadBlocks[0],
+      /Low extrusion at layer 1 .*line 8 crosses extrusion line 5/,
+    );
+    const [hit] = r.nozzleReview.hits;
+    assert.equal(hit.deposit, true);
+    assert.equal(hit.x, x);
+    assert.equal(hit.tip, 1.5);
+    for (const z of [2, 3]) assert.deepEqual(trace(z).uploadBlocks, []);
+  }
+});
+test("a low depositing arc uses earlier lines and remains a source for later travel", () => {
+  const r = nozzleJob(
+    "G1 X25 E1\nG1 Y9\nG1 X18 Z.1\nG3 X18 Y15 I0 J3 E1\nG1 X19\nG1 Z.05\nG1 Y13",
+  );
+  const [hit] = r.nozzleReview.hits;
+  assert.equal(hit.deposit, true);
+  assert.ok(hit.arc);
+  assert.equal(hit.source, 10);
+  assert.ok(
+    r.nozzleReview.hits.some((h) => h.source === hit.line && !h.deposit),
+  );
+});
+test("one sloping extrusion cannot cause its own collision", () => {
+  for (const end of [0.1, 1])
+    assert.deepEqual(nozzleJob("G1 X25 Z" + end + " E1").uploadBlocks, []);
+});
+test("a depositing pass beside a tall wall can strike just the housing", () => {
+  const text =
+    start + "G1 Z2\nG1 X30 E1\nG1 X50\nG1 Y16 Z1\nG1 X15 E1\nM104 S0\nM140 S0";
+  const run = (head) =>
+    reviewPaths(
+      text,
+      "Prusa MK4S",
+      null,
+      { nozzle_diameter: "0.4" },
+      undefined,
+      head,
+    ).summary;
+  assert.deepEqual(run().uploadBlocks, []);
+  assert.deepEqual(run({ radius: 5, height: 1 }).uploadBlocks, []);
+  const head = { radius: 5, height: 0.5 };
+  const r = run(head);
+  assert.match(r.uploadBlocks[0], /Head envelope conflict/);
+  const [hit] = r.nozzleReview.hits;
+  assert.equal(hit.deposit, true);
+  assert.deepEqual(hit.head, head);
+  assert.equal(hit.separation, 4);
+});

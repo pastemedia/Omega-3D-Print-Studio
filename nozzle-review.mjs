@@ -1,4 +1,4 @@
-// Segment parameters are fractions of travel and deposition respectively.
+// Segment parameters are fractions of motion and prior deposition respectively.
 // Parallel overlapping segments need both ends tested since Z can slope.
 const eps = 1e-8,
   threshold = 0.01;
@@ -28,7 +28,7 @@ function crossing(t, x, y, u, v, z, end) {
     point(Math.max(0, Math.min(f, g))) || point(Math.min(1, Math.max(f, g)))
   );
 }
-// Segment fractions f (travel) and g (extrusion) lie in the unit square.
+// Segment fractions f (motion) and g (extrusion) lie in the unit square.
 // Clip that square by the vertical clearance requirement. Unless the XY
 // centrelines intersect, the closest pair lies on a clipped boundary edge.
 function footprint(t, x, y, u, v, z, end, width, estimated, head) {
@@ -97,7 +97,7 @@ function chords(x, y, u, v, z, end, arc, visit) {
   });
 }
 
-// Index only travels below the highest printed Z. Ordinary monotonic jobs
+// Index only moves below the highest printed Z. Ordinary monotonic jobs
 // require no second replay and store no deposition geometry.
 export function headEnvelope(input) {
   if (input === undefined) return;
@@ -150,15 +150,15 @@ export function nozzleReview(profile = {}, input) {
   }
   function observe(x, y, u, v, deposit, arc, s, rate, z) {
     if (limited || z == null || s.Z == null) return;
-    if (deposit) {
-      peak = Math.max(peak, z, s.Z);
-      return;
-    }
-    if (peak - Math.min(z, s.Z) <= threshold + eps) return;
+    // Compare against the peak before this move. A climb cannot hit itself.
+    const priorPeak = peak;
+    if (deposit) peak = Math.max(peak, z, s.Z);
+    if (priorPeak - Math.min(z, s.Z) <= threshold + eps) return;
     last = s.line;
     chords(x, y, u, v, z, s.Z, arc, (a, b, c, d, h, k) => {
       const candidate = {
         diameter: diameter(s.tool),
+        deposit,
         x: a,
         y: b,
         dx: c - a,
@@ -170,7 +170,7 @@ export function nozzleReview(profile = {}, input) {
         arc: !!arc,
       };
       const pad =
-        head && peak - Math.min(h, k) > head.height + threshold + eps
+        head && priorPeak - Math.min(h, k) > head.height + threshold + eps
           ? Math.max(head.radius, candidate.diameter / 2)
           : candidate.diameter / 2;
       bins(a, b, c, d, pad, (key) => {
@@ -208,6 +208,7 @@ export function nozzleReview(profile = {}, input) {
             hits.set(t.line, {
               ...hit,
               line: t.line,
+              ...(t.deposit ? { deposit: true } : {}),
               layer: t.layer,
               source: s.line,
               sourceLayer: s.layer,

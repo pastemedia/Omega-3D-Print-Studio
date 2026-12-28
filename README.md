@@ -1,16 +1,28 @@
-# Omega 3D Print Studio Pro 1.41.0
+# Omega 3D Print Studio Pro 1.42.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.41.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.42.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Review extrusion clearance in 1.42
+
+**Review native toolpaths → Nozzle clearance** now checks the nozzle during material deposition as well as travel. A low pass through an earlier printed line holds server upload even when the extruder is feeding filament. The optional measured housing check applies to both kinds of movement.
+
+Use **Next flagged move** to find the layer and line. **Extrude** or **Travel** identifies the move under review. **Print** identifies the earlier material. The red circle marks the estimated nozzle position.
+
+![Extrusion on line 19 crossing earlier material on line 6 in a synthetic test](docs/extrusion.png)
+
+CSV migration for `nozzle.csv` — rename `travel_layer` and `travel_line` to `move_layer` and `move_line` in import scripts. The final column `move_kind` contains `travel` or `extrusion`. The existing `extrusion_layer` and `extrusion_line` columns still identify the earlier material.
+
+This check covers annotated XY print moves and travel in the native filament review. Custom sections are excluded. Curves use straight segments and a single G-code move is never compared with itself. Complex jobs may hit the review limit, which holds upload. Inspect saved files independently before use.
 
 ## Check printer-head clearance in 1.41
 
 In **Production & cost**, enable **Check head clearance** for a native filament job. Measure the maximum horizontal reach from the nozzle axis and the vertical distance from the tip to the lowest part of the housing. Use the largest radius and smallest height across all tools. Both measurements are required and reset on reopening the panel.
 
-Omega checks low travel against earlier printed lines. A conflict holds server upload. Open **Review native toolpaths** and select **Next flagged move** to see the location, head radius and underside offset. The CSV includes these measurements for housing hits. Each travel line reports its first detected conflict.
+Omega checks low travel and deposition against earlier printed lines. A conflict holds server upload. Open **Review native toolpaths** and select **Next flagged move** to see the location, head radius and underside offset. The CSV includes these measurements for housing hits. Each motion line reports its first detected conflict.
 
 ![Synthetic head clearance warning at a 5 mm lateral offset](docs/head.png)
 
-This optional cylinder is an estimate. Its underside must fall more than 0.01 mm below the earlier commanded print height to trigger a warning. It can overestimate the reach of asymmetric parts. It excludes deposition moves as potential collisions, fixtures, gantry motion, curled layers and firmware changes. Verify clearances independently before printing.
+This optional cylinder is an estimate. Its underside must fall more than 0.01 mm below the earlier commanded print height to trigger a warning. It can overestimate the reach of asymmetric parts. It excludes fixtures, gantry motion, curled layers and firmware changes. Verify clearances independently before printing.
 
 ## Check travel beside printed lines in 1.40
 

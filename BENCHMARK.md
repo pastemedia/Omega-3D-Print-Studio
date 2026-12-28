@@ -489,3 +489,13 @@ Run `node --test --test-name-pattern="housing" path-review.test.mjs`. With a 0.6
 The browser fixture checks required inputs, navigation and CSV coordinates. The transfer fixture injects a low pass into a disposable profile. Never print these fixtures.
 
 Subjective low-travel review **7.3 → 7.8/10**. Overall readiness **8.7 → 8.7/10**. One shared cylinder cannot model an asymmetric carriage or moving gantry. Physical printer validation and trusted distribution signing remain open.
+
+## 1.42 clearance while extruding
+
+The [PrusaSlicer G-code viewer](https://help.prusa3d.com/article/prusaslicer-g-code-viewer_193152) is the reference for distinguishing travel from extrusion in a layer preview. Omega also associates each flagged movement with an earlier printed line. These results compare Omega versions only.
+
+A horizontal bead at Z 2 mm is crossed at 12 positions by a move feeding filament between Y 6 and Y 18. Its tip starts at Z 2 and ends at Z 1. At the crossing it is 0.5 mm below the bead. The same fixture detected **0/12** in 1.41 and **12/12** in 1.42. In 1.42 all 24 level and rising controls passed. Independent cases cover an arc, a sloped move without earlier material, and a housing passing 4 mm beside a wall.
+
+Run `node --test path-review.test.mjs` and `python nozzle_test.py`. The browser test checks move labels, layer navigation and CSV ordering. All collision fixtures are synthetic and unsafe to print.
+
+Subjective clearance review **7.8 → 8.0/10**. Overall readiness **8.7 → 8.7/10**. This closes a gap during extrusion. It still relies on commanded coordinates, nominal widths and approximated curves. Real machine measurements and verified hardware runs remain necessary.
