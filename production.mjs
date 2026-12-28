@@ -1,3 +1,4 @@
+import { temperatureProfile, temperatureTrace } from "./temperature.mjs";
 import { retractProfile, retractionTrace } from "./retraction.mjs";
 import { flowJob, trialProfile, confirmFlow } from "./flow-calibration.mjs";
 import { reviewPaths } from "./path-review.mjs";
@@ -28,6 +29,7 @@ export async function sliceNative(
       cubeReadings = undefined;
       settings = {
         ...settings,
+        ...(flowTrial.kind === "temperature" ? { layer_height: 0.2 } : {}),
         top_solid_layers: 4,
         bottom_solid_layers: 3,
         fill_density: 20,
@@ -36,7 +38,11 @@ export async function sliceNative(
       };
     }
     const changed = (
-      flowTrial.kind === "retract" ? retractProfile : trialProfile
+      flowTrial.kind === "temperature"
+        ? temperatureProfile
+        : flowTrial.kind === "retract"
+          ? retractProfile
+          : trialProfile
     )(ini, profileFor(project.bed, ini), flowTrial, tools);
     ini = changed.ini;
     trial = changed.report;
@@ -100,10 +106,15 @@ export async function sliceNative(
     const bytes = await readFile(path);
     const text = bytes.toString();
     const trace =
-      trial?.kind === "retract" ? retractionTrace(trial) : undefined;
+      trial?.kind === "temperature"
+        ? temperatureTrace(trial, machines[project.bed].mmu)
+        : trial?.kind === "retract"
+          ? retractionTrace(trial)
+          : undefined;
     if (trial && !trace) confirmFlow(text, conf);
     const paths = reviewPaths(text, project.bed, tower, conf, trace);
-    if (trace) trial.retractions = trace.verify(text);
+    if (trial?.kind === "temperature") trace.verify(paths.summary);
+    else if (trace) trial.retractions = trace.verify(text);
     const stats = parseStats(text, plan, rates);
     return {
       bytes,

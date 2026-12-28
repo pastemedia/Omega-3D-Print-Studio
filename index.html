@@ -868,14 +868,15 @@
           </details>
           <div id="flowSetup">
             <label
-              ><input id="flowEnable" type="checkbox" /> Calibrate flow or
-              retraction</label
+              ><input id="flowEnable" type="checkbox" /> Calibration
+              tests</label
             >
             <div id="flowFields" hidden>
               <label
                 >Calibration<select id="trialKind">
                   <option value="flow">Extrusion multiplier</option>
                   <option value="retract">Retraction distance</option>
+                  <option value="temperature">Temperature tower</option>
                 </select></label
               >
               <section>
@@ -897,6 +898,27 @@
                   >Test tile only · 30 × 30 × 2 mm</span
                 ></label
               >
+              <div id="tempRange" hidden>
+                <section>
+                  <label
+                    >Low · °C<input
+                      type="number"
+                      id="tempLow"
+                      min="170"
+                      max="270"
+                      step="1"
+                  /></label>
+                  <label
+                    >High · °C<input
+                      type="number"
+                      id="tempHigh"
+                      min="180"
+                      max="280"
+                      step="1"
+                  /></label>
+                </section>
+                <p id="tempPlan"></p>
+              </div>
               <p id="flowAdvice"></p>
               <div id="flowHistory"></div>
             </div>
@@ -1016,7 +1038,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.30.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.31.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

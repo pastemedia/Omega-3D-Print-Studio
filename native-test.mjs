@@ -96,6 +96,28 @@ console.log(
   "Two-tool plate after retraction trial",
   reuse.report.flowTrial.retractions,
 );
+const heatTower = await sliceNative(
+  exe,
+  ini + "\ntemperature = 210,205\nfirst_layer_temperature = 215,210\n",
+  {
+    ...job,
+    flowTrial: {
+      kind: "temperature",
+      tool: 2,
+      tile: true,
+      low: 195,
+      high: 215,
+    },
+  },
+);
+assert.equal(heatTower.report.layers, 160);
+assert.equal(heatTower.report.tower, null);
+const heatLines = heatTower.bytes.toString().split("\n");
+for (const band of heatTower.report.flowTrial.bands) {
+  assert.equal(heatLines[band.line - 1].trim(), "M104 S" + band.target);
+  assert.ok(Math.abs(heatTower.layer(band.first).z - band.first / 5) < 0.001);
+}
+console.log("Temperature tower", heatTower.report.flowTrial.bands);
 const compensatedJob = {
   ...job,
   project: { ...job.project, parts: [{ ...parts[0], h: 20 }] },

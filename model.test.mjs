@@ -659,3 +659,22 @@ test("retraction posts leave the design intact, route to one tool and use bounde
   for (const delta of [NaN, 0.01, 0.31, -0.35, null, "0.1"])
     assert.throws(() => flowJob(dual, slots, { ...rt, delta }, 2), /0.05/);
 });
+test("temperature tower has three open windows and one shared tool without changing the plate", () => {
+  const saved = structuredClone(dual);
+  const trial = {
+    kind: "temperature",
+    tile: true,
+    tool: 2,
+    low: 190,
+    high: 210,
+  };
+  const t = flowJob(dual, slots, trial, 2);
+  const plan = planPlate(t.project, t.slots);
+  assert.deepEqual(plan.tools, [2]);
+  assert.equal(plan.tower, null);
+  const geometry = mesh(t.project.parts[0]).geometry;
+  assert.ok(
+    Math.abs(measures(geometry).volume - (32 * 32 - 3 * 18 * 8) * 10) < 0.001,
+  );
+  assert.deepEqual(dual, saved);
+});

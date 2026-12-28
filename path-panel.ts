@@ -260,6 +260,14 @@ export function showReview(bridge, report, bed, download) {
       " segments · Peak shown " +
       Math.round(peak / 60) +
       " mm/s";
+    if (report.flowTrial?.kind === "temperature") {
+      const band = report.flowTrial.bands.find(
+        (b) => frame.number >= b.first && frame.number <= b.last,
+      );
+      status.textContent += band
+        ? " · Target " + band.target + " °C"
+        : " · Base · Profile temperatures";
+    }
   }
   async function load() {
     const id = ++serial;

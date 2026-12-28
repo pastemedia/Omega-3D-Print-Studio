@@ -1,6 +1,7 @@
 import { replaceShape } from "./fillet-assembly.mjs";
 import { filletPreview } from "./fillet-preview.mjs";
 import { recoveryPanel } from "./recovery.mjs";
+import { temperatureBands } from "./temperature.mjs";
 import { flowJob } from "./flow-calibration.mjs";
 import { showReview } from "./path-panel";
 import { showIslands } from "./island-panel";
@@ -1338,9 +1339,12 @@ $("make").onclick = () => {
     "flowDelta",
     "flowTile",
     "trialKind",
+    "tempLow",
+    "tempHigh",
   ].map($);
   const [flowEnable, flowTool, flowDelta, flowTile, trialKind] = trialControls;
   trialKind.value = "flow";
+  $("tempLow").value = $("tempHigh").value = "";
   $("flowSetup").hidden = !machine;
   flowEnable.checked = false;
   flowTile.checked = true;
@@ -1376,7 +1380,16 @@ $("make").onclick = () => {
         "";
     try {
       const tuning = machine && flowEnable.checked;
-      const tile = tuning && flowTile.checked;
+      const temperature = tuning && trialKind.value === "temperature";
+      const tile = tuning && (temperature || flowTile.checked);
+      $("tempRange").hidden = !temperature;
+      $("tempPlan").replaceChildren();
+      $("flowHistory").hidden = !!temperature;
+      flowDelta.parentElement.hidden = !!temperature;
+      flowTile.parentElement.hidden = !!temperature;
+      processFields.find(
+        (el) => el.name === "layer_height",
+      ).parentElement.hidden = !!temperature;
       const retract = trialKind.value === "retract";
       flowDelta.step = retract ? "0.05" : "0.5";
       flowDelta.min = retract ? "-0.3" : "-5";
@@ -1388,10 +1401,16 @@ $("make").onclick = () => {
       const flowTrial = tuning
         ? {
             tool: +flowTool.value,
-            ...(retract
-              ? { kind: "retract", delta: flowDelta.valueAsNumber }
-              : { percent: flowDelta.valueAsNumber }),
-            tile: flowTile.checked,
+            ...(temperature
+              ? {
+                  kind: "temperature",
+                  low: $("tempLow").valueAsNumber,
+                  high: $("tempHigh").valueAsNumber,
+                }
+              : retract
+                ? { kind: "retract", delta: flowDelta.valueAsNumber }
+                : { percent: flowDelta.valueAsNumber }),
+            tile,
             ...(chosenBase === undefined ? {} : { expectedBase: chosenBase }),
           }
         : undefined;
@@ -1419,11 +1438,16 @@ $("make").onclick = () => {
         $("flowAdvice").textContent = tile
           ? "Start at 0 mm change. Compare stringing across the 22 mm gap. Adjust by ±0.05 mm using the same profile."
           : "Changes retraction for the selected tool on this plate. Speed and firmware stay unchanged.";
-      $("native").textContent = tile
-        ? retract
-          ? "Slice retraction posts"
-          : "Slice test tile"
-        : "Slice with PrusaSlicer";
+      if (temperature)
+        $("flowAdvice").textContent =
+          "Tower only · 0.2 mm layers. Enter targets approved for both filament and printer. The 2 mm base uses profile settings. Changes do not wait for cooling.";
+      $("native").textContent = temperature
+        ? "Slice temperature tower"
+        : tile
+          ? retract
+            ? "Slice retraction posts"
+            : "Slice test tile"
+          : "Slice with PrusaSlicer";
       $("jobCalibration").hidden = !machine || tile;
       const enabled = machine && !tile && scaleJob.checked;
       $("jobMeasurements").hidden = !enabled;
@@ -1453,9 +1477,26 @@ $("make").onclick = () => {
         throw Error(
           "More colours than tools. Choose which colours share a tool.",
         );
+      if (temperature) {
+        for (const [i, band] of temperatureBands(flowTrial)
+          .reverse()
+          .entries()) {
+          const row = document.createElement("span");
+          row.textContent =
+            ["Top", "Middle", "Bottom"][i] +
+            " · " +
+            band.target +
+            " °C · " +
+            (22 - 10 * i) +
+            "–" +
+            (32 - 10 * i) +
+            " mm";
+          $("tempPlan").append(row);
+        }
+      }
       const target = flowJob(project, slots, flowTrial, count);
       const estimate = tile
-        ? ((retract
+        ? ((temperature || retract
             ? target.project.parts.reduce(
                 (sum, p) => sum + measures(mesh(p).geometry).volume / 1000,
                 0,
@@ -1491,7 +1532,11 @@ $("make").onclick = () => {
           tower.width +
           " mm wide. Confirm depth and clearance in slicer."
         : tile
-          ? (retract ? "Retraction posts · Tool " : "Test tile only · Tool ") +
+          ? (temperature
+              ? "Temperature tower · Tool "
+              : retract
+                ? "Retraction posts · Tool "
+                : "Test tile only · Tool ") +
             flowTrial.tool +
             " · Design excluded"
           : "Single tool · no tower";
@@ -1564,27 +1609,45 @@ $("make").onclick = () => {
           if (r.flowTrial) {
             const f = r.flowTrial;
             const note =
-              f.kind === "retract"
-                ? (f.tile ? "Posts" : "Plate") +
-                  " · Tool " +
+              f.kind === "temperature"
+                ? "Temperature tower · Tool " +
                   f.tool +
-                  " · " +
-                  f.source +
-                  " " +
-                  f.base +
-                  " → " +
-                  f.adjusted +
-                  " mm"
-                : (f.tile ? "Tile" : "Plate") +
-                  " · Tool " +
-                  f.tool +
-                  " · " +
-                  (f.percent > 0 ? "+" : "") +
-                  f.percent +
-                  "% · " +
-                  f.base +
-                  " → " +
-                  f.adjusted;
+                  "\n" +
+                  f.bands
+                    .map(
+                      (b, i) =>
+                        ["Bottom", "Middle", "Top"][i] +
+                        " · " +
+                        b.target +
+                        " °C · layers " +
+                        b.first +
+                        "–" +
+                        b.last +
+                        " · line " +
+                        b.line,
+                    )
+                    .join("\n")
+                : f.kind === "retract"
+                  ? (f.tile ? "Posts" : "Plate") +
+                    " · Tool " +
+                    f.tool +
+                    " · " +
+                    f.source +
+                    " " +
+                    f.base +
+                    " → " +
+                    f.adjusted +
+                    " mm"
+                  : (f.tile ? "Tile" : "Plate") +
+                    " · Tool " +
+                    f.tool +
+                    " · " +
+                    (f.percent > 0 ? "+" : "") +
+                    f.percent +
+                    "% · " +
+                    f.base +
+                    " → " +
+                    f.adjusted;
             $("cost").textContent += "\n" + note;
             if (f.retractions)
               $("cost").textContent +=
@@ -1593,7 +1656,7 @@ $("make").onclick = () => {
                 " matched · " +
                 f.retractions.other +
                 " other distances";
-            if (f.tile) {
+            if (f.tile && f.kind !== "temperature") {
               const row = document.createElement("div");
               row.textContent = note + " · " + r.grams[f.tool - 1] + " g";
               const use = document.createElement("button");

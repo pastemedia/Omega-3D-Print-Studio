@@ -160,7 +160,7 @@ function replay(text, s, events) {
         fail("Unsupported R heater target.");
       const value = p.S ?? p.R;
       if (value !== undefined) {
-        events.heat(bed, t, value, s.line, op);
+        events.heat(bed, t, value, s.line, op, s.layer);
       }
       continue;
     }
@@ -180,7 +180,7 @@ function replay(text, s, events) {
       z = s.Z;
     const delta = "E" in p ? (s.relativeE ? p.E : p.E - s.E) : 0;
     s.E += delta;
-    events.trace?.move(delta, s);
+    events.trace?.move?.(delta, s);
     for (const axis of ["X", "Y", "Z"])
       if (axis in p) {
         if (!s.relative) s[axis] = p[axis];
@@ -364,7 +364,8 @@ export function reviewPaths(text, printer, tower = null, profile = {}, trace) {
         state: { ...s, layer: s.layer - 1, line: s.line - 1 },
       });
     },
-    heat(bed, t, target, line, command) {
+    heat(bed, t, target, line, command, layer) {
+      trace?.heat?.(bed, t, target, line, command, layer);
       const key = bed ? "bed" : "nozzle";
       summary[key] = Math.max(summary[key], target);
       const heater = bed ? "Bed" : "T" + (machine.mmu ? 0 : t);
@@ -381,6 +382,7 @@ export function reviewPaths(text, printer, tower = null, profile = {}, trace) {
     },
     move(x, y, u, v, deposit, arc, s, rate) {
       if (deposit) {
+        trace?.deposit?.(s);
         summary.extrusions++;
         const tool = flow[s.tool],
           layer = summary.flowLayers[s.layer - 1];

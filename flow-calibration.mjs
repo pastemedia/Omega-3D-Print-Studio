@@ -1,6 +1,9 @@
+import { temperatureJob } from "./temperature.mjs";
 import { part } from "./model.mjs";
 
 export function flowJob(project, slots, trial, tools) {
+  if (trial?.kind === "temperature")
+    return temperatureJob(project, trial, tools);
   if (!trial) return { project, slots };
   const { tool, percent, tile } = trial;
   const retract = trial.kind === "retract";

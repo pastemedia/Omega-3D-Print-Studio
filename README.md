@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.30.0
+# Omega 3D Print Studio Pro 1.31.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.30.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.31.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 ## Preview a fillet in 1.24
 
@@ -275,10 +275,10 @@ Simulation files and resin archives are excluded. No automatic device discovery,
 
 ### Tune extrusion per tool in 1.29
 
-Open **Production & cost** for a native FDM printer. Under **Calibrate flow or retraction**, **Extrusion multiplier** changes how much filament PrusaSlicer requests. The separate **Print flow limit** controls volumetric speed. Keep the printer, tool, nozzle, material and profile consistent across trials.
+Open **Production & cost** for a native FDM printer. Under **Calibration tests**, **Extrusion multiplier** changes how much filament PrusaSlicer requests. The separate **Print flow limit** controls volumetric speed. Keep the printer, tool, nozzle, material and profile consistent across trials.
 
 1. Select a tool, leave **Test tile only** checked and start at 0%. **Slice test tile** substitutes a temporary centred 30 × 30 × 2 mm box for the design. It requests four top layers, three bottom layers, 20% rectilinear infill and no supports. The tile skips cube correction and uses no purge tower.
-2. Inspect the toolpaths, heater report and material assignment before saving each file. A held job needs review before use. Slice separate trials at −2% and +2% with the same INI. The panel lists the last six calibration results during this session. Label physical samples to match their settings.
+2. Inspect the toolpaths, heater report and material assignment before saving each file. A held job needs review before use. Slice separate trials at −2% and +2% with the same INI. The panel lists the last six flow and retraction results during this session. Label physical samples to match their settings.
 3. Compare cooled top surfaces under the same light. Look for smooth, continuous lines. Gaps can indicate insufficient extrusion and ridges can indicate too much. Rule out first-layer, temperature and feed problems before adjusting further. Refine in 0.5 percentage point steps.
 4. Choose **Use on plate** beside the preferred trial. Check the restored plate, tool routes and other settings. Slice again using the same profile. Omega checks that the chosen tool has the same initial multiplier. This cannot verify the material or every other setting in the profile.
 
@@ -288,7 +288,7 @@ The change is relative to the selected profile each time. A +2% trial changes 1.
 
 ### Compare retraction distances in 1.30
 
-In **Production & cost**, enable **Calibrate flow or retraction** and choose **Retraction distance**. Use a trusted native FDM profile with an explicit retraction length. Omega reads the selected tool’s filament override first. A missing override or `nil` uses the corresponding printer value. Tool 2 in the interface is T1 in G-code.
+In **Production & cost**, enable **Calibration tests** and choose **Retraction distance**. Use a trusted native FDM profile with an explicit retraction length. Omega reads the selected tool’s filament override first. A missing override or `nil` uses the corresponding printer value. Tool 2 in the interface is T1 in G-code.
 
 1. Choose a tool. Leave **Test only** checked and start with a 0 mm change. **Slice retraction posts** temporarily replaces the design with two cylinders, 8 mm in diameter and 12 mm tall, separated by a 22 mm air gap. The trial uses the profile’s speed and wipe settings. It skips cube correction and has no purge tower.
 2. Inspect the effective length, toolpaths, heater report and retraction count. Review the file before use. Change only the distance in 0.05 mm increments within the printer and material manufacturer’s recommendations. Omega allows a change of ±0.30 mm and a final length from 0.05 to 2.5 mm. These software limits do not certify a setting for a machine.
@@ -298,6 +298,25 @@ In **Production & cost**, enable **Calibrate flow or retraction** and choose **R
 ![Two-post retraction trial showing effective distance, matching moves and the temporary plate](docs/retraction.png)
 
 **Matched** counts groups of negative E moves on the selected tool within 0.001 mm of the requested distance. This includes retractions split across wipe moves. Custom sections and wipe towers are excluded. Other distances may include tool changes or end-of-print moves. The test requires at least two matching groups and a matching filament override in the emitted configuration. A normal plate may have no qualifying travel moves. The reviewer cannot measure actual filament movement. Firmware-controlled and volumetric retraction profiles are unsupported.
+
+### Temperature tower in 1.31
+
+Open **Production & cost → Calibration tests → Temperature tower** on a supported native FDM printer. Pick one tool. Enter two whole-degree targets that are within the approved range of your filament, hot end and printer. Omega accepts 170–280 °C with an even difference of 10–30 °C. These software bounds do not determine what is safe for your hardware.
+
+**Slice temperature tower** substitutes a 32 × 10 × 32 mm model with three 18 mm bridge spans. It leaves the design and source INI unchanged. The 2 mm base uses the profile temperatures. The tower uses 0.2 mm layers throughout, with no supports, raft, cube correction or purge tower. Use a profile with the selected tool’s first and subsequent print temperatures inside the chosen range. Avoid scripts that override heating, layer height or tool choice.
+
+![Temperature tower showing the three bridge sections, their targets and generated line numbers](docs/temperature-tower.png)
+
+| Section | Layers | Target |
+| --- | ---: | --- |
+| Base | 1–10 | Profile |
+| Bottom | 11–60 | High |
+| Middle | 61–110 | Midpoint |
+| Top | 111–160 | Low |
+
+The job report identifies the three M104 commands by line number. **Review native toolpaths** shows the target on each test layer. Omega checks the layer heights, active tool, explicit temperature targets at deposition and final nozzle shutdown. M104 does not wait for the nozzle to reach its target. The printer display or independent measurement is needed to confirm actual temperature.
+
+Review all warnings, especially print stability and bridging. The unsupported spans are intentional. Check adhesion and cooling before testing and stop if a section detaches. Compare sagging, stringing, surface finish and layer bonding across sections. Confirm the preferred temperature on a separate print before updating your material profile. No setting is automatically transferred from the tower to a production plate.
 
 ### Dimensional calibration
 

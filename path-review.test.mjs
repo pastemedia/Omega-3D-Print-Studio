@@ -392,3 +392,77 @@ test("filament retraction overrides take priority without changing the other too
     /changed/,
   );
 });
+import {
+  temperatureTrace,
+  temperatureBands,
+  temperatureProfile,
+  temperatureJob,
+} from "./temperature.mjs";
+const tempTrial = {
+  kind: "temperature",
+  tile: true,
+  tool: 1,
+  low: 190,
+  high: 210,
+};
+function heatCheck(edit = (text) => text) {
+  const trial = { ...tempTrial, bands: temperatureBands(tempTrial) };
+  let text = "G90\nM83\nM109 S200\nG1 X10 Y10 F1200\n";
+  for (let i = 1; i <= 160; i++) {
+    text += ";LAYER_CHANGE\nG1 Z" + i / 5 + "\n";
+    const band = trial.bands.find((b) => b.first === i);
+    if (band) text += "M104 S" + band.target + "\n";
+    text += "G1 X" + (10 + (i % 2)) + " E0.1\n";
+  }
+  const trace = temperatureTrace(trial);
+  const { summary } = reviewPaths(
+    edit(text + "M104 S0\n"),
+    "Prusa MK4S",
+    null,
+    {},
+    trace,
+  );
+  trace.verify(summary);
+  return trial.bands;
+}
+test("tower replay verifies all 160 depositing layers, target changes and explicit shutdown", () => {
+  assert.deepEqual(
+    heatCheck().map((b) => b.target),
+    [210, 200, 190],
+  );
+  for (const edit of [
+    (text) => text.replace("M104 S210", "M104 S211"),
+    (text) => text.replace("M104 S200", ""),
+    (text) => text.replace("M104 S190", "M104 S190\nM104 S200"),
+    (text) => text.replace("M104 S0", ""),
+    (text) => text.replace("G1 Z4.2", "G1 Z4.4"),
+    (text) => text.replace("M109 S200", "M109 S185"),
+  ])
+    assert.throws(() => heatCheck(edit), /tower|Tower/);
+});
+test("temperature trials reject invalid ranges and preserve custom layer instructions", () => {
+  for (const bad of [
+    { low: 169 },
+    { low: 203 },
+    { high: 211 },
+    { high: 281 },
+    { low: NaN },
+    { high: 230 },
+  ])
+    assert.throws(() => temperatureBands({ ...tempTrial, ...bad }));
+  assert.throws(() =>
+    temperatureJob({ bed: "Prusa MK4S" }, { ...tempTrial, tile: false }, 1),
+  );
+  const result = temperatureProfile(
+    "layer_gcode = ; user\n",
+    { layer_gcode: "; user" },
+    tempTrial,
+  );
+  assert.ok(result.ini.includes("; user\\n{if layer_num == 10}M104 S210"));
+  for (const conf of [
+    { z_offset: "1" },
+    { raft_layers: "1" },
+    { spiral_vase: "1" },
+  ])
+    assert.throws(() => temperatureProfile("", conf, tempTrial));
+});

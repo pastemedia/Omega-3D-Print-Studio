@@ -1277,3 +1277,31 @@ button {
 #routes[hidden] {
   display: none;
 }
+#tempPlan span {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: #ffc474;
+  font-variant-numeric: tabular-nums;
+}
+#tempPlan span:first-child {
+  color: #6ce1c7;
+}
+#tempPlan span:last-child {
+  color: #ff9977;
+}
+#tempPlan span::before {
+  content: "";
+  box-sizing: border-box;
+  width: 80px;
+  height: 25px;
+  border: solid currentColor;
+  border-width: 5px 17.5px 0;
+}
+#tempPlan:not(:empty)::after {
+  display: block;
+  content: "";
+  width: 80px;
+  height: 5px;
+  background: #8b9fb2;
+}

@@ -316,3 +316,13 @@ A sweep on the same relative-E profile illustrates why a single-line test is unr
 | 0.65 mm | 408 | 123 | 190 | 0 |
 | 0.75 mm | 560 | 7 | 190 | 0 |
 | 0.85 mm | 637 | 7 | 190 | 0 |
+
+## 1.31.0 · Temperature tower
+
+The comparison task from OrcaSlicer is evaluating the same bridge geometry at successive nozzle targets in a single print. Version 1.30 reported heater commands and shutdown state. Version 1.31 adds a three-section test with native PrusaSlicer layer scripts and checks the emitted commands while reviewing extrusion moves. Self-review added a diagram in print orientation, hid unrelated trial history and added the commanded target to layer review.
+
+Windows PrusaSlicer under Wine emitted 160 layers using the synthetic XL fixture. The test recorded Tool 2 targets of 215, 205 and 195 °C on layers 11, 61 and 111. Independent browser coverage used 210, 200 and 190 °C. The mesh volume was checked against a rectangular block with three windows. Negative tests included a missing change, an excessive target, a conflicting command, a misplaced layer, an out-of-range base and missing shutdown. The unsupported spans can trigger slicer stability warnings. Review them before printing.
+
+Subjective temperature calibration **3.0 → 7.5/10**. Overall engineering readiness **8.7 → 8.7/10**. The trial compares three targets at a fixed height and layer count. It cannot measure actual temperature, certify material limits or evaluate printed bridges automatically. The nonblocking commands allow thermal lag. No hardware or competitor print trial was conducted.
+
+A separate Tool 1 run preserved an existing layer comment. A second run added a conflicting 212 °C command at layer 63 during the 205 °C section. The reviewer rejected the job at layer 63. The ordinary tower run returned PrusaSlicer's print stability warning. The synthetic fixture is for software testing only.
