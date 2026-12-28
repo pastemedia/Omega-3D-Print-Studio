@@ -248,3 +248,29 @@ test("flow override accepts decimal limits and preserves profile when blank", ()
       processProfile(ini, conf, { max_volumetric_speed: value }),
     );
 });
+test("failed motion review identifies the parameter and bounds diagnostic output", () => {
+  for (const [code, reason] of [
+    ["G1 X58.750 Y277.250 X2", /Duplicate X in G1 at column 21/],
+    ["G1 YNaN", /Malformed parameter in G1 at column 4/],
+    ["G1 X" + "9".repeat(500), /Non-finite X in G1/],
+    ["G1 X1\0 Y2", /\\u0000/],
+  ])
+    assert.throws(
+      () => job(code + " ; private file name"),
+      (error) => {
+        assert.match(error.message, /G-code line 10/);
+        assert.match(error.message, reason);
+        assert.doesNotMatch(error.message, /private|\0/i);
+        assert.ok(error.message.length < 600);
+        return true;
+      },
+    );
+});
+test("a second command cannot pass as an unused motion or heater parameter", () => {
+  for (const line of ["G1 X11 M112", "G1X11G20", "M104 S210 g91", "G92 E0M999"])
+    assert.throws(
+      () => job(line + "\nG1 X14 E.1"),
+      /Unexpected second command/,
+    );
+  assert.equal(job("G1 X11 E.1 ; M112").summary.print, 1);
+});

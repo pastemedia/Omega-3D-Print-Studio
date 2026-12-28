@@ -128,7 +128,14 @@ const roundJob = {
     parts: parts.map((o) => ({ ...o, kind: "Cylinder" })),
   },
 };
-for (const arc_fitting of ["emit_center", "disabled"]) {
+const repeats = Number(process.env.OMEGA_LINEAR_RUNS ?? 1);
+assert.ok(
+  Number.isInteger(repeats) && repeats >= 1 && repeats <= 100,
+  "OMEGA_LINEAR_RUNS must be 1–100",
+);
+for (let run = 0; run <= repeats; run++) {
+  const arc_fitting = run === 0 ? "emit_center" : "disabled";
+  if (run > 0) console.log("Linear regression", run, "of", repeats);
   const result = await sliceNative(exe, ini, {
     ...roundJob,
     settings: { arc_fitting },

@@ -173,6 +173,8 @@ Use **Calibrate printer** to add a 20 mm cube. After printing with the intended 
 
 ### Integration verification
 
+Set `OMEGA_LINEAR_RUNS` to repeat the two-cylinder linear slicing test up to 100 times. See [the audit notes](BENCHMARK.md) for the repeatability findings.
+
 Run `npm run test:native -- /absolute/path/to/prusa-slicer` for synthetic two-tool XL, single-tool, process override and relocated tower tests. The two-tool test checks actual G-code against the reserved tower rectangle. Optionally append a trusted XL 2T exported INI path. The test never sends output to hardware. On Linux after building, run `python production_test.py /absolute/path/to/prusa-slicer` to exercise the UI with a test bridge to the bundled native adapter. Windows dialogs, firmware and actual printers require separate verification.
 
 ## Model import and automatic repair

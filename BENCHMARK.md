@@ -153,3 +153,11 @@ Run `npm run build` and `python recovery_test.py` with Playwright and Chromium. 
 Chromium can cache storage grants. The quota test sets a one-byte limit before the app opens its database and verifies that the legacy draft is still available. A separate test aborts a replacement transaction on an existing 6 MB draft.
 
 One Windows PrusaSlicer 2.9.8 run under Wine rejected line 305 of the two-cylinder toolpath with arc fitting disabled during G-code review. The original output was unavailable for analysis. The full rerun and six additional slices passed with the same validation enabled. The underlying cause remains open. Keep this build in testing.
+
+## Post-1.16 source audit · G-code rejection diagnostics
+
+A stress run of the Windows 2.9.8 slicer under Wine produced 60 accepted linear two-cylinder slices. Nine files measured 98,278 bytes and 51 measured 98,378 bytes. Identical inputs can give different output sizes. The sample did not reproduce the earlier line 305 error and cannot establish its cause or exclude future failures.
+
+For a repeatable check, set the environment variable `OMEGA_LINEAR_RUNS` to an integer from 1 to 100 before running `npm run test:native -- /absolute/path/to/prusa-slicer`. It defaults to one. Each linear run uses the same two-tool fixture, checks that no arcs remain and reads every preview layer. Stop at the first rejection. Never send these synthetic jobs to a printer.
+
+Against a diagnostic checklist of line, command, cause, location within the command and bounded context, I rate parameter error reporting **4/10 before and 9/10 after**. The column refers to the trimmed, uppercased command. The excerpt escapes unusual characters and excludes semicolon comments. Raw output is still discarded. The parser also rejects extra G or M words in reviewed motion, G92 and heater commands. This check covers a subset of G-code and cannot certify firmware behavior. The overall studio assessment remains 8.7/10.

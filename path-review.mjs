@@ -91,8 +91,31 @@ function replay(text, s, events) {
     while (offset < code.length) {
       param.lastIndex = offset;
       const m = param.exec(code);
-      if (!m || !Number.isFinite(+m[2]) || Object.hasOwn(p, m[1]))
-        fail("Invalid or duplicate parameter in " + op + ".");
+      if (!m || !Number.isFinite(+m[2]) || Object.hasOwn(p, m[1])) {
+        const reason = !m
+          ? "Malformed parameter"
+          : !Number.isFinite(+m[2])
+            ? "Non-finite " + m[1]
+            : "Duplicate " + m[1];
+        const at = offset + code.slice(offset).match(/^\s*/)[0].length;
+        // Report only a bounded command fragment, never comments or the whole job.
+        const excerpt = code
+          .slice(Math.max(0, at - 36), at + 44)
+          .replace(
+            /[^A-Z0-9+ .-]/g,
+            (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
+          );
+        fail(reason + " in " + op + " at column " + (at + 1) + " · " + excerpt);
+      }
+      if (m[1] === "G" || m[1] === "M")
+        fail(
+          "Unexpected second command " +
+            m[1] +
+            m[2].slice(0, 16) +
+            " in " +
+            op +
+            ".",
+        );
       p[m[1]] = +m[2];
       offset = param.lastIndex;
     }
