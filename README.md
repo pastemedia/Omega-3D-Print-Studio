@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.2.0
+# Omega 3D Print Studio Pro 1.3.0
 
-Standalone offline preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.2.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone offline preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.3.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 Start with the twisted vase or choose New for a blank plate. Pick a printer to set nominal build dimensions. X and Y use the bed centre, Base Z is measured from the plate before tilt. Rotation is about the centre. Use Drop to bed after tilting to set the lowest point to Z zero. Dimensions apply before rotation. Click a part or its list entry to edit it. Save a separate .omega3d project to keep parameters. The last draft is stored automatically. Ctrl+S/O, Ctrl+Z/Y, Ctrl+D and Delete are supported.
 
@@ -8,7 +8,7 @@ Export STL writes all parts as separate triangular shells in millimetres, withou
 
 ## CAD workspace
 
-Run `node example.mjs` after installing dependencies and open `dist/CAD-workshop.omega3d` to explore four editable shapes. The sketch and sweep are grouped so you can test assembly movement.
+Run `node example.mjs` after installing dependencies and open `dist/CAD-workshop.omega3d` to explore four editable shapes. The sketch and sweep are grouped so you can test assembly movement. The filleted block has an editable boss, bore and recessed pocket.
 
 The Model toolbar opens the feature editors. Use **Preview solid** after changing parameters. Drag the preview to orbit and use **Create solid** to place it on the plate. Select the body and use **Edit** to change the feature later. The displayed dimensions are the bounds of its tessellation. Wireframe, grid visibility and the orientation indicator help with inspection.
 
@@ -21,6 +21,20 @@ The Model toolbar opens the feature editors. Use **Preview solid** after changin
 | Assemble | Choose the moving component, select a reference and keep positions, align centre axes, stack above or place to the right. Stack and side accept a clearance in millimetres. Membership is shown by A and a number in the object list. |
 
 The sketch solver rejects unresolved or crossing profiles. It supports one polygon per feature. Use Boolean subtraction for cut-outs. Use **Edge fillet** to pick individual edges on an existing body. A loft or sweep uses the editor's generated sections and rail.
+
+### Feature history
+
+![Feature history for a bored cylindrical boss](docs/feature-history.png)
+
+Open **Feature history** inside Sketch, Fillet, Sweep or Loft. Add up to 24 cylindrical operations to a base feature. Enter X and Y in the original local sketch plane. Each operation follows local Z and uses the highest point of the preceding result.
+
+- **Boss** adds material above a flat top. Choose coordinates that touch the top face.
+- **Hole** cuts through the entire body, including previous bosses.
+- **Pocket** cuts down by the specified depth. After a 5 mm boss, a 10 mm pocket away from the boss reaches 5 mm into the original top face.
+
+Use the arrows to reorder operations. Clear a checkbox to suppress one while retaining its dimensions. Use × to remove a step. **Preview solid** rebuilds the sequence and reports the first failed operation. A disconnected result or a cut that misses the part cannot be committed. **Cancel** discards the draft.
+
+Save an Omega project to keep the editable sequence. STEP carries the rebuilt geometry. Imported meshes, sculpt strokes and arbitrary face references are outside this history. A boss on a curved or sloping top can fail because it has no flat contact area.
 
 **Export STEP** in the editor writes one feature in its own CAD coordinates before plate placement. Save the .omega3d project to retain editable feature definitions, cached meshes and assembly groups. Earlier versions do not interpret the new features. Sculpting, hollowing, selected-edge fillets and Boolean operations bake the geometry into mesh solids. Keep a project copy for later design revisions.
 

@@ -595,3 +595,39 @@ button {
   display: grid;
   grid-template-columns: 1fr 1fr 1.8fr 1.5fr 32px;
 }
+.operations {
+  margin: 10px 0 16px;
+  padding: 10px;
+  border: 1px solid #385059;
+  border-radius: 8px;
+}
+.operations summary {
+  cursor: pointer;
+  color: #60dfc4;
+  font-weight: 600;
+}
+.operation {
+  background: #17242d;
+  padding: 10px;
+  margin: 10px 0;
+  border-radius: 6px;
+}
+.operation > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.operation section button:first-of-type {
+  margin-left: auto;
+}
+.operations button {
+  width: auto;
+  margin-top: 0;
+  padding: 6px 9px;
+}
+.operations > button {
+  margin: 2px;
+}
+.operation:has(input[type="checkbox"]:not(:checked)) > div {
+  opacity: 0.65;
+}

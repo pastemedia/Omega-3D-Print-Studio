@@ -71,4 +71,31 @@ with sync_playwright() as p:
     page.click('#assembly')
     page.click('#split')
     assert not any('group' in o for o in json.loads(save())['parts'])
+    page.click('#fresh')
+    page.click('#Fillet')
+    page.click('.operations summary')
+    page.get_by_label('Add Boss').click()
+    page.get_by_label('Operation 1 diameter').fill('14')
+    page.get_by_label('Add Hole').click()
+    page.get_by_label('Operation 2 earlier').click()
+    page.get_by_label('Operation 2 enabled').uncheck()
+    page.click('#rebuild')
+    page.click('#commitFeature')
+    data=save()
+    ops=json.loads(data)['parts'][0]['feature']['operations']
+    assert [op['kind'] for op in ops]==['Hole','Boss'] and not ops[1]['enabled']
+    page.click('#fresh')
+    page.set_input_files('#file',dict(name='history.omega3d',mimeType='application/json',buffer=data))
+    page.click('.revise')
+    page.get_by_label('Operation 2 enabled').check()
+    page.get_by_label('Operation 2 earlier').click()
+    assert page.get_by_label('Operation 1 diameter').input_value()=='14'
+    page.click('#rebuild')
+    page.wait_for_selector('#commitFeature:enabled')
+    page.screenshot(path='dist/History.png')
+    with page.expect_download() as step:
+        page.click('#stepOut')
+    assert b'CYLINDRICAL_SURFACE' in step.value.path().read_bytes()
+    page.click('#commitFeature')
+    assert json.loads(save())['parts'][0]['feature']['operations'][0]['enabled']
     browser.close()

@@ -5,10 +5,56 @@ import {
   drawCircle,
   Sketcher,
   makeBox,
+  makeCylinder,
+  measureVolume,
 } from "replicad";
 import { solve, validateFeature } from "./design.mjs";
 export function buildShape(f) {
   validateFeature(f);
+  let body = baseShape(f);
+  for (const [i, op] of (f.operations ?? []).entries()) {
+    if (!op.enabled) continue;
+    let tool, next;
+    try {
+      const box = body.boundingBox;
+      const [[, , bottom], [, , top]] = box.bounds;
+      box.delete();
+      const boss = op.kind === "Boss";
+      const z = boss
+        ? Math.round(top * 1e6) / 1e6
+        : op.kind === "Hole"
+          ? bottom - 1
+          : top - op.depth;
+      const end = boss ? top + op.depth : top + 1;
+      tool = makeCylinder(op.diameter / 2, end - z, [op.x, op.y, z]);
+      next = boss ? body.fuse(tool) : body.cut(tool);
+      const solids = next.solids;
+      const count = solids.length;
+      for (const solid of solids) solid.delete();
+      if (count !== 1) throw Error("Keep one connected solid.");
+      const change =
+        (measureVolume(next) - measureVolume(body)) * (boss ? 1 : -1);
+      if (!(change > 1e-7))
+        throw Error("Operation misses the body or repeats an existing cut.");
+    } catch (error) {
+      next?.delete();
+      throw Error(
+        "Operation " +
+          (i + 1) +
+          " (" +
+          op.kind +
+          "): " +
+          (error.message || "Boolean failed. Check dimensions."),
+      );
+    } finally {
+      body.delete();
+      tool?.delete();
+    }
+    body = next;
+  }
+  return body;
+}
+function baseShape(f) {
   if (f.type === "Sketch") {
     const [first, ...rest] = solve(f),
       s = new Sketcher("XY").movePointerTo(first);

@@ -455,3 +455,115 @@ test("surface normals are validated when a saved assembly is loaded", () => {
   p[0].links[0].pickA.n = [0, 0, 0];
   assert.equal(valid(project(p)), false);
 });
+
+import { measureVolume } from "replicad";
+test("history rebuilds in order, supports suppression, and exports STEP", async () => {
+  const f = defaults("Sketch");
+  const boss = {
+    kind: "Boss",
+    x: 20,
+    y: 20,
+    diameter: 12,
+    depth: 5,
+    enabled: true,
+  };
+  const hole = { ...boss, diameter: 6, kind: "Hole" };
+  const volume = () => {
+    const s = buildShape(f);
+    try {
+      return measureVolume(s);
+    } finally {
+      s.delete();
+    }
+  };
+  const initial = volume();
+  f.operations = [boss, hole];
+  const close = (actual, expected) =>
+    assert.ok(Math.abs(actual - expected) < 0.01, actual + " vs " + expected);
+  close(volume(), initial + Math.PI * (36 * 5 - 9 * 17));
+  f.operations.reverse();
+  close(volume(), initial + Math.PI * (36 * 5 - 9 * 12));
+  boss.enabled = false;
+  close(volume(), initial - Math.PI * 9 * 12);
+  hole.kind = "Pocket";
+  close(volume(), initial - Math.PI * 9 * 5);
+  const restored = JSON.parse(JSON.stringify(f));
+  const solid = fromTriangles(k, tessellate(restored));
+  solid.feature = restored;
+  assert.ok(valid(project([solid])));
+  const body = buildShape(restored);
+  const file = body.blobSTEP();
+  assert.match(await file.text(), /CYLINDRICAL_SURFACE/);
+  const reader = await occt();
+  const imported = reader.ReadStepFile(
+    new Uint8Array(await file.arrayBuffer()),
+    null,
+  );
+  assert.ok(imported.success);
+  assert.equal(imported.meshes.length, 1);
+  const { attributes, index } = imported.meshes[0];
+  const points = new Float32Array(index.array.length * 3);
+  index.array.forEach((v, i) =>
+    points.set(attributes.position.array.slice(v * 3, v * 3 + 3), i * 3),
+  );
+  const rebuilt = fromTriangles(k, points);
+  const measured = measures(mesh(rebuilt).geometry);
+  assert.ok(Math.abs(measured.volume - volume()) < 2);
+  body.delete();
+  restored.operations[0].diameter = -5;
+  assert.ok(!valid(project([solid])));
+});
+test("operation errors identify misses and detached bosses", () => {
+  const f = defaults("Fillet");
+  const op = {
+    kind: "Hole",
+    x: -100,
+    y: 20,
+    diameter: 5,
+    depth: 4,
+    enabled: true,
+  };
+  f.operations = [op];
+  assert.throws(() => buildShape(f), /Operation 1/);
+  op.kind = "Boss";
+  assert.throws(() => buildShape(f), /connected/);
+  f.operations = Array(25).fill(op);
+  assert.throws(() => validateFeature(f), /24/);
+});
+
+test("linked history drives stack height and slices the new boss", () => {
+  const f = defaults("Fillet");
+  const boss = {
+    kind: "Boss",
+    x: 15,
+    y: 22,
+    diameter: 18,
+    depth: 5,
+    enabled: true,
+  };
+  f.operations = [
+    boss,
+    { ...boss, kind: "Hole", diameter: 9 },
+    { ...boss, kind: "Pocket", x: 43, depth: 10, diameter: 14 },
+  ];
+  const make = () => ({
+    ...fromTriangles(k, tessellate(f)),
+    feature: structuredClone(f),
+    family: 1,
+  });
+  const a = make();
+  const b = { ...make(), x: 70 };
+  const cap = { ...part("Box"), w: 10, d: 10, h: 5 };
+  const parts = [a, b, cap];
+  mate(parts, 2, 1, "Stack", 0);
+  const original = cap.z;
+  boss.depth = 8;
+  parts[0] = make();
+  syncInstances(parts, parts[0]);
+  rebuild(parts);
+  assert.ok(Math.abs(cap.z - original - 3) < 0.01);
+  assert.equal(parts[1].feature.operations[0].depth, 8);
+  const job = prepare(project([parts[0]]), 0.2);
+  assert.equal(job.count, 165);
+  for (const i of [0, 112, 135, 164]) assert.ok(layer(job, i).length > 0);
+});

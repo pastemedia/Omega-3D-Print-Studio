@@ -204,11 +204,109 @@ export function featureEditor(getKernel, save) {
     label.append(input);
     parent.append(label);
   }
+  function historyPanel() {
+    const panel = document.createElement("details");
+    panel.className = "operations";
+    const ops = draft.operations ?? [];
+    panel.open = ops.length > 0;
+    panel.innerHTML =
+      "<summary>Feature history · " +
+      ops.length +
+      "</summary><p>1 · Base " +
+      draft.type +
+      "<br>Local X and Y in mm. Each operation uses the current top Z. Bosses need a flat top.</p>";
+    params.append(panel);
+    function button(parent, label, title, action, disabled = false) {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.title = title;
+      b.setAttribute("aria-label", title);
+      b.disabled = disabled;
+      b.onclick = () => {
+        const y = params.scrollTop;
+        action();
+        renderFields();
+        invalidate();
+        params.scrollTop = y;
+      };
+      parent.append(b);
+    }
+    ops.forEach((op, i) => {
+      const card = document.createElement("div");
+      card.className = "operation";
+      const title = "Operation " + (i + 1);
+      const bar = document.createElement("section");
+      const enabled = document.createElement("input");
+      enabled.type = "checkbox";
+      enabled.checked = op.enabled;
+      enabled.setAttribute("aria-label", title + " enabled");
+      enabled.onchange = () => {
+        op.enabled = enabled.checked;
+        invalidate();
+      };
+      bar.append(enabled, i + 2 + " · " + op.kind);
+      const move = (d) => {
+        [ops[i], ops[i + d]] = [ops[i + d], ops[i]];
+      };
+      button(bar, "↑", title + " earlier", () => move(-1), i === 0);
+      button(bar, "↓", title + " later", () => move(1), i === ops.length - 1);
+      button(bar, "×", title + " remove", () => ops.splice(i, 1));
+      card.append(bar);
+      const grid = document.createElement("div");
+      for (const key of ["x", "y", "diameter", "depth"]) {
+        if (key === "depth" && op.kind === "Hole") continue;
+        const label = document.createElement("label");
+        const input = document.createElement("input");
+        label.textContent =
+          key === "depth" && op.kind === "Boss"
+            ? "Height"
+            : key[0].toUpperCase() + key.slice(1);
+        input.type = "number";
+        input.step = "any";
+        input.value = op[key];
+        input.setAttribute("aria-label", title + " " + key);
+        input.oninput = () => {
+          op[key] = input.valueAsNumber;
+          invalidate();
+        };
+        label.append(input);
+        grid.append(label);
+      }
+      card.append(grid);
+      panel.append(card);
+    });
+    for (const kind of ["Hole", "Pocket", "Boss"]) {
+      button(
+        panel,
+        "+ " + kind,
+        "Add " + kind,
+        () => {
+          const centered = ["Loft", "Sweep"].includes(draft.type);
+          draft.operations = ops;
+          ops.push({
+            kind,
+            enabled: true,
+            x: centered ? 0 : 15,
+            y: centered ? 0 : 15,
+            diameter: 8,
+            depth: 4,
+          });
+          requestAnimationFrame(() =>
+            params
+              .querySelector(".operation:last-of-type")
+              ?.scrollIntoView({ block: "nearest" }),
+          );
+        },
+        ops.length >= 24,
+      );
+    }
+  }
   function renderFields() {
     params.replaceChildren();
     const note = document.createElement("p");
     note.textContent = notes[draft.type];
     params.append(note);
+    historyPanel();
     const keys = Object.keys(defaults(draft.type)).filter(
       (k) =>
         !["type", "points", "rules", "lengths", "locks", "dimensions"].includes(

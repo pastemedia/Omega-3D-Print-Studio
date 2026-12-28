@@ -227,6 +227,26 @@ export function solve(feature) {
   return p;
 }
 export function validateFeature(f) {
+  if (f.operations !== undefined) {
+    assert(
+      Array.isArray(f.operations) && f.operations.length <= 24,
+      "Use at most 24 operations.",
+    );
+    f.operations.forEach((op, i) => {
+      assert(
+        op &&
+          Object.keys(op).length === 6 &&
+          ["Hole", "Pocket", "Boss"].includes(op.kind) &&
+          typeof op.enabled === "boolean" &&
+          [op.x, op.y, op.diameter, op.depth].every(
+            (v) => Number.isFinite(v) && Math.abs(v) <= 1000,
+          ) &&
+          op.diameter >= 0.1 &&
+          op.depth >= 0.1,
+        "Check operation " + (i + 1) + " coordinates, diameter and depth.",
+      );
+    });
+  }
   const spec = defaults(f.type);
   assert(spec.type === f.type, "Unsupported feature.");
   for (const [k, v] of Object.entries(spec)) {
@@ -350,7 +370,11 @@ export function featureOK(o) {
       !["Sketch", "Fillet", "Loft", "Sweep"].includes(f.type)
     )
       return false;
-    if (Object.keys(f).some((k) => !Object.hasOwn(defaults(f.type), k)))
+    if (
+      Object.keys(f).some(
+        (k) => k !== "operations" && !Object.hasOwn(defaults(f.type), k),
+      )
+    )
       return false;
     if (
       f.type === "Sketch" &&

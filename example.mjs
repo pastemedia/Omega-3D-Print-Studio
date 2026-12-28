@@ -13,6 +13,21 @@ kernel.setup();
 const parts = ["Loft", "Fillet", "Sketch", "Sweep"].map((name, i) => {
   const feature = defaults(name);
   if (i === 2) feature.round = 3;
+  if (i === 1) {
+    const boss = {
+      kind: "Boss",
+      x: 15,
+      y: 22,
+      depth: 5,
+      diameter: 18,
+      enabled: true,
+    };
+    feature.operations = [
+      boss,
+      { ...boss, kind: "Hole", diameter: 9 },
+      { ...boss, kind: "Pocket", x: 43, depth: 10, diameter: 14 },
+    ];
+  }
   const body = fromTriangles(kernel, tessellate(feature));
   return {
     ...body,
