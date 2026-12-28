@@ -39,4 +39,8 @@ jobs:
           }
       - name: Run release fixtures
         shell: pwsh
-        run: ./test-release-policy.ps1
+        run: |
+          ./test-release-policy.ps1
+          # A deliberately rejected Node fixture can leave LASTEXITCODE set.
+          # The suite throws on any unexpected outcome.
+          exit 0

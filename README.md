@@ -700,6 +700,8 @@ Use Node 24 and npm ci in this directory. Use Python 3.11+ and run `python bundl
 
 Use a Windows x64 host configured with electron-builder signing credentials. Obtain the expected SHA-256 fingerprint of the approved publisher's **leaf signing certificate** from a separate trusted source, such as the certificate administrator. Use the 64 hexadecimal digits of the SHA-256 digest of the DER certificate. The installer hash and the usual Windows SHA-1 thumbprint are different values. Never copy the expected value from an unverified candidate or its report. When a certificate is renewed, confirm its new fingerprint independently.
 
+The publisher certificate must explicitly include the Code Signing extended key usage (1.3.6.1.5.5.7.3.3). The timestamp certificate must explicitly include Time Stamping (1.3.6.1.5.5.7.3.8). A missing, duplicate or incompatible usage extension fails the release check. Windows still validates the embedded signature and the script checks the publisher fingerprint independently.
+
 Run these commands from the matching checkout in PowerShell. The fingerprint is public. Keep the private key and signing credentials in the configured signing provider.
 
 ```powershell
