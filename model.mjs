@@ -1,3 +1,4 @@
+import { finishOK } from "./finish.mjs";
 import { slaMachines } from "./sla.mjs";
 import { unpack } from "./dense.mjs";
 import { orientation } from "./pose.mjs";
@@ -62,6 +63,7 @@ export function valid(p) {
       (o) =>
         o &&
         typeof o.color === "string" &&
+        finishOK(o.finish) &&
         (shapes.includes(o.kind) || validSolid(o)) &&
         fits(o) &&
         featureOK(o) &&

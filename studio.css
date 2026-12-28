@@ -789,3 +789,54 @@ button {
 #motionPosition {
   font-size: 18px;
 }
+#renderOpen {
+  color: #60dfc4;
+}
+#renderDialog {
+  width: min(1140px, 96vw);
+  max-height: 96vh;
+  overflow: auto;
+}
+#renderStage {
+  position: relative;
+  aspect-ratio: 4/3;
+  border-radius: 10px;
+  overflow: hidden;
+  background: repeating-conic-gradient(#25303d 0 25%, #303c49 0 50%) 0/24px 24px;
+}
+#renderStage canvas {
+  width: 100%;
+  height: 100%;
+}
+#renderStage + section {
+  margin-top: 10px;
+}
+#renderStage + section input {
+  width: auto;
+}
+.finishControls label {
+  display: block;
+  margin-bottom: 10px;
+}
+.finishControls select {
+  margin-top: 4px;
+}
+.finishControls output {
+  float: right;
+  color: #75dfcb;
+}
+#renderDialog input {
+  accent-color: #60dfc4;
+}
+#renderDialog input[type="range"] {
+  padding: 0;
+  margin: 6px 0 0;
+}
+#renderNote {
+  color: #acb9ce;
+  font-size: 12px;
+  line-height: 1.6;
+}
+#finishAll {
+  width: 100%;
+}

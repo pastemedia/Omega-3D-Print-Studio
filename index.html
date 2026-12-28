@@ -157,7 +157,8 @@
     </dialog>
     <main>
       <div id="tools">
-        <button id="home">Isometric</button><button id="topView">Top</button
+        <button id="renderOpen">Render</button
+        ><button id="home">Isometric</button><button id="topView">Top</button
         ><button id="front">Front</button><button id="fit">Fit part</button>
       </div>
       <svg
@@ -209,6 +210,79 @@
           <p id="cadStatus" role="status"></p>
         </div>
         <div id="params"></div>
+      </div>
+    </dialog>
+    <dialog id="renderDialog">
+      <section>
+        <h2>Material studio</h2>
+        <span></span><button id="renderCancel">Cancel</button
+        ><button id="renderPNG">Export PNG</button
+        ><button id="renderSave" class="primary">Apply finishes</button>
+      </section>
+      <div class="layout">
+        <div>
+          <div id="renderStage"></div>
+          <section>
+            <button id="renderFit">Reset view</button
+            ><label
+              ><input id="renderSolo" type="checkbox" /> Isolate selected</label
+            >
+          </section>
+          <p id="renderNote">
+            Orbit to inspect reflections. Finishes affect this render only. The
+            print colour and tool assignment stay unchanged.
+          </p>
+        </div>
+        <div class="finishControls">
+          <label>Body<select id="finishBody"></select></label>
+          <label>Finish<select id="finishName"></select></label>
+          <label
+            >Roughness<output id="roughnessValue"></output
+            ><input type="range" id="roughness" min="0" max="1" step=".01"
+          /></label>
+          <label
+            >Metalness<output id="metalnessValue"></output
+            ><input type="range" id="metalness" min="0" max="1" step=".01"
+          /></label>
+          <label
+            >Clear coat<output id="coatValue"></output
+            ><input type="range" id="coat" min="0" max="1" step=".01"
+          /></label>
+          <label
+            >Layer lines · mm<select id="finishLayer">
+              <option value="0">Off</option>
+              <option>0.1</option>
+              <option>0.2</option>
+              <option>0.3</option>
+            </select></label
+          >
+          <button id="finishAll">Copy finish to all bodies</button>
+          <h3>Lighting</h3>
+          <label
+            >Light angle<input
+              id="lightAngle"
+              type="range"
+              min="-180"
+              max="180"
+              value="-115"
+          /></label>
+          <label
+            >Exposure<input
+              id="renderExposure"
+              type="range"
+              min=".3"
+              max="2"
+              step=".05"
+              value="1"
+          /></label>
+          <label
+            >Background<select id="renderBackground">
+              <option>Slate</option>
+              <option>Paper</option>
+              <option>Transparent</option>
+            </select></label
+          >
+        </div>
       </div>
     </dialog>
     <dialog id="study">
@@ -633,7 +707,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.7.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.8.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

@@ -1,3 +1,6 @@
+import { viewportCache } from "./viewport.mjs";
+import { materialPanel } from "./materials";
+const viewCache = viewportCache();
 import { motionPanel } from "./motion";
 import { slaMachines } from "./sla.mjs";
 import { maxBinary } from "./dense.mjs";
@@ -17,7 +20,7 @@ import { fromTriangles } from "./stl.mjs";
 import { machines, planPlate, calibration } from "./driver.mjs";
 import { importModels, to3MF } from "./formats.mjs";
 import { changeShape } from "./tools.mjs";
-import { measures, maxBytes } from "./stl.mjs";
+import { maxBytes } from "./stl.mjs";
 import init from "manifold-3d";
 import wasmBinary from "manifold-3d/manifold.wasm";
 import { combine } from "./boolean.mjs";
@@ -244,7 +247,9 @@ function refresh() {
   endPicking();
   if (stroke) finishStroke({ pointerId: stroke.id, type: "cancel" });
   selected = Math.max(0, Math.min(selected, project.parts.length - 1));
-  clear(objects);
+  objects.clear();
+  const visibleBodies = viewCache.update(project.parts);
+  $("renderOpen").disabled = !visibleBodies.length;
   clear(plate);
   const bed = beds[project.bed],
     [w, d, h, type] = bed;
@@ -266,7 +271,7 @@ function refresh() {
   );
   $("parts").replaceChildren();
   project.parts.forEach((o, i) => {
-    const item = mesh(o);
+    const item = visibleBodies[i];
     objects.add(item);
     if (i === selected) item.material.emissive.set(0x091314);
     const b = document.createElement("button");
@@ -307,7 +312,7 @@ function refresh() {
   editor.replaceChildren();
   if (o) {
     editor.innerHTML = "<h2>" + o.kind + " " + (selected + 1) + "</h2>";
-    const m = measures(objects.children[selected].geometry);
+    const m = viewCache.metrics(objects.children[selected].geometry);
     const info = document.createElement("p");
     info.id = "metrics";
     info.textContent =
@@ -465,7 +470,7 @@ function refresh() {
           const j = Number($("tool").value);
           const result = combine(kernel, o, project.parts[j], $("op").value);
           edit(() => {
-            project.parts[selected] = result;
+            project.parts[selected] = { ...result, finish: o.finish };
             project.parts.splice(j, 1);
             if (j < selected) selected--;
           });
@@ -1033,8 +1038,14 @@ $("export3").onclick = () => {
   }
 };
 function replaceBody(i, solid) {
-  const { group, uid, links, family } = project.parts[i];
-  project.parts[i] = Object.assign(solid, { group, uid, links, family });
+  const { group, uid, links, family, finish } = project.parts[i];
+  project.parts[i] = Object.assign(solid, {
+    group,
+    uid,
+    links,
+    family,
+    finish,
+  });
   syncInstances(project.parts, solid);
 }
 function applyShape(action, opts) {
@@ -1237,7 +1248,7 @@ $("make").onclick = () => {
     }
   }
   const volumes = objects.children.map(
-    (o) => measures(o.geometry).volume / 1000,
+    (o) => viewCache.metrics(o.geometry).volume / 1000,
   );
   $("process").hidden = !machine;
   const processFields = Array.from(
@@ -2054,3 +2065,5 @@ async function transfer(upload: boolean) {
 $("netCheck").onclick = () => transfer(false);
 netUpload.onclick = () => transfer(true);
 motionPanel(() => ({ project, index: selected, objects }), download);
+
+materialPanel(() => ({ project, selected, objects }), edit, download);

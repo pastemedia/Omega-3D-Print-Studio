@@ -1,6 +1,16 @@
-# Omega 3D Print Studio Pro 1.7.0
+# Omega 3D Print Studio Pro 1.8.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.7.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.8.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Material studio
+
+Choose **Render** with a body selected. Pick one of eight finishes and adjust roughness, metalness and clear coat. Layer lines simulate build layers along the world Z axis. Zoom in to inspect fine bands. Isolate a part or copy its finish across an assembly. Drag to orbit, change light angle and exposure, then export a 2048 × 1536 PNG. Transparent mode omits the floor and shadow.
+
+**Apply finishes** saves the per-body settings in the project and supports Undo. **Cancel** discards preview edits. Lighting and view controls are session settings. The modelling view, tool assignments and print files keep their original colours and geometry. This preview cannot predict actual surface quality or colour.
+
+![Silk PLA on a twisted vase](docs/materials.png)
+
+## Getting started
 
 Start with the twisted vase or choose New for a blank plate. Pick a printer to set nominal build dimensions. X and Y use the bed centre, Base Z is measured from the plate before tilt. Rotation is about the centre. Use Drop to bed after tilting to set the lowest point to Z zero. Dimensions apply before rotation. Click a part or its list entry to edit it. Save a separate .omega3d project to keep parameters. The last draft is stored automatically. Ctrl+S/O, Ctrl+Z/Y, Ctrl+D and Delete are supported.
 

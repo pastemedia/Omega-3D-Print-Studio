@@ -645,6 +645,7 @@ export function syncInstances(parts, source) {
       roll,
       pitch,
       color,
+      finish: p.finish,
       group,
       links,
       uid,
