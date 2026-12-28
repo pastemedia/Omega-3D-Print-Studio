@@ -1,10 +1,30 @@
-# Omega 3D Print Studio Pro 0.5.0-dev.1
+# Omega 3D Print Studio Pro 0.6.0-dev.1
 
-Standalone offline preview for Windows x64 with WebGL 2. The unsigned Omega3D-0.5.0-dev.1-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone offline preview for Windows x64 with WebGL 2. The unsigned Omega3D-0.6.0-dev.1-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 Start with the twisted vase or choose New for a blank plate. Pick a printer to set nominal build dimensions. X and Y use the bed centre, Base Z uses the plate surface. Dimensions apply before rotation. Click a part or its list entry to edit it. Save a separate .omega3d project to keep parameters. The last draft is stored automatically. Ctrl+S/O, Ctrl+Z/Y, Ctrl+D and Delete are supported.
 
 Export STL writes all parts as separate triangular shells in millimetres, without colours or Boolean merging. Bounds checks use rotated geometry. Overlap warnings use bounding boxes and can be conservative. The editor does not check wall thickness, structural strength, clearances, or slicer compatibility. Inspect the file and configure your actual machine in a dedicated slicer. Use a validated slicer and printer profile for machine-ready output.
+
+## Production & cost
+
+The Windows desktop application can run a separately installed [PrusaSlicer](https://www.prusa3d.com/page/prusaslicer_424/) console executable. Offline modelling and simulation work without it. Production is an experimental FDM integration. The application does not connect to or send jobs to printers.
+
+1. In PrusaSlicer, configure the correct machine, nozzles, filaments, temperature limits, start/end routines, supports, purge volumes and print settings. Export a single configuration INI. Only use trusted files. Configuration files can embed arbitrary printer commands. Scripts and substitutions are rejected. Do not use the repository test fixture on hardware.
+2. Select Prusa MK4S, MK4S MMU3, XL 2T or XL 5T in Omega. Place parts on the bed. A bounding-box test allows touching faces but rejects intersecting bounds, including some interlocking assemblies. Select **Production & cost**. Colours default to consecutive tools. Explicitly assign any additional colours to shared tools. Change assignments as needed. The native engine uses these assignments and the INI, independently of simulation settings.
+3. For multiple assigned tools, review the amber tower reserve. Omega chooses coordinates clear of the body bounds, sets the width and requests a wipe tower. PrusaSlicer determines actual depth and purge volumes. If it cannot fit, move the objects or adjust the width. With one assigned tool Omega disables the tower.
+4. Select **Slice with PrusaSlicer**, then the installed prusa-slicer-console.exe and your exported INI. The run uses a temporary project, keeps XY placement, requests text G-code and times out after five minutes. The profile must match the model, rectangular bed, height and tool count. G-code over 192 MB, reported collision errors, missing tool mass or unconfirmed tower generation block saving.
+5. **Save G-code for review** and inspect it in an independent viewer. Confirm all configured tools, temperature settings, extrusion, priming, bed and tower clearance, support and purge behavior before any supervised trial. Tower checking covers annotated linear extrusion endpoints only. It is not full collision detection or hardware certification.
+
+The solid estimate uses mesh volume and density with rates in INR/kg for filament or INR/litre for resin. It omits process adjustments. After native slicing the report uses PrusaSlicer’s per-tool gram figures and time estimate. Tower mass is included once. No electricity, depreciation or labour is included. Rates persist locally per printer. Tool assignments and width are session controls, separate from saved project geometry.
+
+### Dimensional calibration
+
+Use **Calibrate printer** to add a 20 mm cube. After printing with the intended profile, measure the cooled cube on all three axes. Enter readings between 19 and 21 mm. The app stores readings per printer and offers a one-time 20/measured correction to the selected unrotated part’s outer dimensions. Hole dimensions and independent design features retain their settings. Verify with a second print. This does not change firmware, probe offsets or extrusion flow.
+
+### Integration verification
+
+Run `npm run test:native -- /absolute/path/to/prusa-slicer` for a two-tool XL fixture and two single-tool controls. Optionally append a trusted XL 2T exported INI path. The test never sends output to hardware. On Linux after building, run `python production_test.py /absolute/path/to/prusa-slicer` to exercise the UI with a test bridge to the bundled native adapter. Windows dialogs, firmware and actual printers require separate verification.
 
 ## Model import and automatic repair
 
@@ -41,7 +61,7 @@ For MK4S simulation, enter an increasing list such as 5, 10 before exporting. Th
 
 Select Plate for a corner-rounded plate with four mounting holes. Inset measures the distance from each adjacent edge to the hole centre. Bushing adds a centred circular bore. Flange repeats holes around a pitch circle. Diameter and count changes that would touch or overlap other holes are rejected. Edit dimensions before setting a larger bolt circle. Versions 0.1 and 0.2 share the project format, but 0.1 cannot open the new shapes.
 
-Choose a printer and select Slice plate. Each part must sit on the bed with its bounding box separated from other parts. The worker rounds each part height to the nearest layer, intersects transformed triangles at layer midpoints and joins contours at 0.0001 mm resolution. Drag the layer slider to inspect paths. Close the dialog to cancel generation. Layer height resets when reopening. Process settings are session-only. Downloads are capped at 128 MB of generated layer data.
+Choose a printer and select Preview layers. Each part must sit on the bed with its bounding box separated from other parts. The worker rounds each part height to the nearest layer, intersects transformed triangles at layer midpoints and joins contours at 0.0001 mm resolution. Drag the layer slider to inspect paths. Close the dialog to cancel generation. Layer height resets when reopening. Process settings are session-only. Downloads are capped at 128 MB of generated layer data.
 
 ### Boolean CAD
 
@@ -51,7 +71,7 @@ Position two parts so they overlap, select the base part and scroll down the pro
 
 Orange posts mark bed-accessible undersides sampled every 4 mm at 45 degrees or steeper from vertical. FDM uses single-wall columns with a nominal one-layer gap. Resin uses tapered tips. The toggle affects both preview and export. This simple grid can miss narrow features, obstacles near the post edges, internal bridges and islands. Inspect every layer. Posts are independent of the design STL.
 
-### Printer compatibility
+### Built-in simulation compatibility
 
 **Simulation only. Do not execute exported G-code on a printer.** These profiles include commands for heating, homing or firmware preparation, extrusion and shutdown. No physical printer, firmware, purge, thermal, collision or adhesion test has been performed. Use the STL with a manufacturer-supported slicer for actual production.
 

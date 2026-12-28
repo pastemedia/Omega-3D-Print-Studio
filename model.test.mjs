@@ -146,7 +146,8 @@ for (const [name, [w, d, h, mode]] of Object.entries(beds))
         "Kobra S1": "G9111",
         "Ender-3 V3 SE": "M420 S1",
       };
-      assert.ok(header(name).includes(expected[name]));
+      if (expected[name]) assert.ok(header(name).includes(expected[name]));
+      else assert.throws(() => header(name));
       assert.match(footer(job), /M104 S0\nM140 S0/);
       for (const i of [0, 90, 179])
         for (const m of gcode(job, i, layer(job, i)).matchAll(
@@ -304,4 +305,82 @@ test("3MF palette, assignments and manual swaps", () => {
   for (const text of ["1", "6", "3,3", "5,4", "NaN", "0"])
     assert.throws(() => swaps("Prusa MK4S", text, 5));
   assert.throws(() => swaps("Kobra S1", "2", 5));
+});
+
+import {
+  calibration,
+  profileFor,
+  planPlate,
+  parseStats,
+  checkTower,
+  assignedPlate,
+} from "./driver.mjs";
+import { readFileSync } from "node:fs";
+const fixture = readFileSync(new URL("./fixture.ini", import.meta.url), "utf8");
+const dual = {
+  version: 1,
+  bed: "Prusa XL 2T",
+  parts: [
+    { ...part("Box"), x: -30, color: "#ffffff" },
+    { ...part("Box"), x: 30, color: "#000000" },
+  ],
+};
+const slots = { "#ffffff": 1, "#000000": 2 };
+test("reject config mismatches, external scripts and duplicates", () => {
+  assert.equal(profileFor(dual.bed, fixture).printer_model, "XL2");
+  for (const text of [
+    fixture + "post_process = example\n",
+    fixture + "layer_height = 0.4",
+    fixture.replace("360x360", "330x330"),
+    fixture.replace("0.4,0.4", "0.4"),
+  ])
+    assert.throws(() => profileFor(dual.bed, text));
+  assert.throws(() => profileFor("Prusa MK4S", fixture));
+});
+test("two material routes include Prusa volume ranges and optional tower", () => {
+  const text = strFromU8(
+    unzipSync(assignedPlate(dual, slots))["Metadata/Slic3r_PE_model.config"],
+  );
+  assert.match(text, /extruder" value="2"/);
+  assert.match(text, /lastid="11"/);
+  assert.ok(planPlate(dual, slots).tower);
+  assert.equal(planPlate(dual, { ...slots, "#000000": 1 }).tower, null);
+  assert.throws(() => planPlate(dual, { ...slots, "#000000": 3 }));
+  const full = {
+    ...dual,
+    parts: dual.parts.map((o, i) => ({
+      ...o,
+      x: i ? 90 : -90,
+      w: 179,
+      d: 359,
+    })),
+  };
+  assert.throws(() => planPlate(full, slots), /clear tower/);
+});
+test("postflight detects wipe extrusion outside reserved rectangle", () => {
+  const tower = { x: 20, y: 20, width: 45 };
+  const text = ";TYPE:Wipe tower\nG1 X22 Y25\nG1 X45 E1\n";
+  checkTower(text, tower);
+  assert.throws(() => checkTower(text + "G1 Y190 E1", tower));
+});
+test("grams per tool include purge mass only once", () => {
+  const text =
+    "; filament used [g] = 20, 40\n; total toolchanges = 7\n; total filament used for wipe tower [g] = 10\n;TYPE:Wipe tower\n";
+  const plan = planPlate(dual, slots);
+  assert.equal(parseStats(text, plan, [1000, 2000]).total, 100);
+  assert.throws(() => parseStats("", plan, [1000, 2000]));
+  assert.throws(() => parseStats(text, plan, [1000]));
+});
+test("20 mm test cube computes bounded axis corrections", () => {
+  assert.deepEqual(calibration([20, 19.8, 20.1]), [1, 20 / 19.8, 20 / 20.1]);
+  assert.throws(() => calibration([0, 20, 20]));
+});
+test("adjacent colour regions can touch but cannot penetrate", () => {
+  const touching = {
+    ...dual,
+    parts: dual.parts.map((o, i) => ({ ...o, x: i ? 18 : -18 })),
+  };
+  assert.ok(planPlate(touching, slots).tower);
+  touching.parts[1].x = 17;
+  assert.throws(() => planPlate(touching, slots));
 });

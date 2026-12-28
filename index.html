@@ -85,10 +85,84 @@
       <h3>Printer</h3>
       <select id="printer" aria-label="Printer"></select>
       <p id="size"></p>
-      <button id="slice" class="primary">Slice plate →</button>
+      <button id="slice" class="primary">Preview layers →</button>
       <hr />
+      <button id="make">Production &amp; cost</button>
+      <button id="cal">Calibrate printer</button>
       <div id="editor"></div>
     </aside>
+    <dialog id="production">
+      <section>
+        <h2 id="prodTitle"></h2>
+        <span></span><button id="closeProd">Close</button>
+      </section>
+      <div class="layout">
+        <div>
+          <h3>Body colour and tool</h3>
+          <div id="routes"></div>
+          <h3>Material prices</h3>
+          <div id="prices"></div>
+          <section id="towerSettings">
+            <label
+              >Tower width · mm<input
+                id="towerWidth"
+                type="number"
+                value="45"
+                min="30"
+                max="90" /></label
+            ><label
+              >Solid density · g/cm³<input
+                type="number"
+                value="1.24"
+                id="density"
+                step=".01"
+            /></label>
+          </section>
+          <p id="planning"></p>
+          <canvas
+            id="planMap"
+            width="600"
+            height="280"
+            aria-label="Bed footprints with reserved tower space"
+          ></canvas>
+        </div>
+        <div>
+          <h3>Job report</h3>
+          <p id="cost"></p>
+          <p id="jobStatus" role="status"></p>
+          <button id="native" class="primary">Slice with PrusaSlicer</button
+          ><button id="saveJob" disabled>Save G-code for review</button>
+          <p id="prodHelp"></p>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="calibration">
+      <section>
+        <h2>Dimensional calibration</h2>
+        <span></span><button id="closeCal">Close</button>
+      </section>
+      <p>
+        Print a 20 mm cube with your target material and profile. Measure the
+        cooled part along each axis.
+      </p>
+      <button id="cube">Add 20 mm test cube</button>
+      <h3 id="calTitle"></h3>
+      <section>
+        <label
+          >X · mm<input type="number" id="mx" step=".01" value="20" /></label
+        ><label
+          >Y · mm<input type="number" id="my" step=".01" value="20" /></label
+        ><label
+          >Z · mm<input type="number" id="mz" step=".01" value="20"
+        /></label>
+      </section>
+      <p id="factors"></p>
+      <p>
+        Apply once to the selected, unrotated part. Check the new dimensions
+        before slicing. Printer firmware stays unchanged.
+      </p>
+      <button id="applyCal">Apply to selected part</button>
+    </dialog>
     <dialog id="slicing">
       <section>
         <h2 id="mode"></h2>
@@ -159,7 +233,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Offline　 /　 v0.5.0-dev.1
+      <span></span>Millimetres　 /　 Offline　 /　 v0.6.0-dev.1
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

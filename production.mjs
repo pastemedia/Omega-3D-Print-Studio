@@ -1,0 +1,75 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { mkdtemp, readFile, writeFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  planPlate,
+  assignedPlate,
+  profileFor,
+  parseStats,
+  checkTower,
+} from "./driver.mjs";
+export async function sliceNative(exe, ini, { project, slots, width, rates }) {
+  const plan = planPlate(project, slots, width);
+  const conf = profileFor(project.bed, ini);
+  const dir = await mkdtemp(join(tmpdir(), "omega3d-"));
+  try {
+    const tower = plan.tower;
+    const options = tower
+      ? [
+          "--wipe-tower",
+          "--wipe-tower-width",
+          String(tower.width),
+          "--wipe-tower-x",
+          String(tower.x),
+          "--wipe-tower-y",
+          String(tower.y),
+          "--wipe-tower-rotation-angle",
+          "0",
+        ]
+      : ["--no-wipe-tower"];
+    await writeFile(join(dir, "profile.ini"), ini);
+    await writeFile(join(dir, "plate.3mf"), assignedPlate(project, slots));
+    const args = [
+      "--load",
+      "profile.ini",
+      "--dont-arrange",
+      "--no-binary-gcode",
+      ...options,
+      "--export-gcode",
+      "--output",
+      "plate.gcode",
+      "plate.3mf",
+    ];
+    const { stdout, stderr } = await promisify(execFile)(exe, args, {
+      cwd: dir,
+      windowsHide: true,
+      timeout: 300000,
+      maxBuffer: 4000000,
+    });
+    const warnings = (stdout + "\n" + stderr)
+      .split(/\r?\n/)
+      .filter((line) => /warning|collision|outside|invalid|error/i.test(line));
+    if (warnings.some((line) => /collision|outside|invalid|error/i.test(line)))
+      throw Error(warnings.join("\n").slice(0, 600));
+    const path = join(dir, "plate.gcode");
+    if ((await stat(path)).size > 192e6) throw Error("Output exceeds 192 MB.");
+    const bytes = await readFile(path);
+    const text = bytes.toString();
+    checkTower(text, tower);
+    const stats = parseStats(text, plan, rates);
+    return {
+      bytes,
+      report: {
+        ...stats,
+        tower,
+        printer: conf.printer_model,
+        layer: conf.layer_height,
+        warnings: warnings.slice(0, 10),
+      },
+    };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}

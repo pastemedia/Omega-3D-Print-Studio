@@ -11,11 +11,13 @@ app.whenReady().then(() => {
     minHeight: 720,
     backgroundColor: "#14181d",
     webPreferences: {
+      preload: require("node:path").join(__dirname, "preload.cjs"),
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
     },
   });
+  require("./desktop.cjs")(win);
   win.removeMenu();
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());

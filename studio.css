@@ -267,3 +267,65 @@ details section {
 details label:has(#mirror) {
   margin-top: 8px;
 }
+#make,
+#cal,
+#native,
+#saveJob {
+  width: 100%;
+  margin: 8px 0 0;
+}
+#production p,
+#calibration p {
+  line-height: 1.6;
+  white-space: pre-line;
+  font-size: 14px;
+}
+#production .layout {
+  grid-template-columns: 1.2fr 1fr;
+}
+#routes label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+#routes select {
+  width: 55%;
+  margin: 0 0 0 auto;
+}
+#prices {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+#calibration {
+  max-width: 520px;
+}
+#cost,
+#factors {
+  color: #61dec2;
+}
+#jobStatus {
+  color: #ffc878;
+  overflow-wrap: anywhere;
+}
+#prodHelp {
+  font-size: 12px !important;
+}
+#planMap {
+  position: static;
+  display: block;
+  width: 100%;
+  max-height: 210px;
+  object-fit: contain;
+  background: #10151c;
+  border-radius: 6px;
+}
+#planMap[hidden] {
+  display: none;
+}
+#production {
+  max-height: 94vh;
+  overflow: auto;
+}

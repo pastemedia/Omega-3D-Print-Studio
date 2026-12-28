@@ -1,3 +1,4 @@
+import { machines, planPlate, calibration } from "./driver.mjs";
 import { importModels, to3MF } from "./formats.mjs";
 import { changeShape } from "./tools.mjs";
 import { measures, maxBytes } from "./stl.mjs";
@@ -468,7 +469,7 @@ $("exportBtn").onclick = () => {
 refresh();
 view();
 window.addEventListener("keydown", (e) => {
-  if ($("slicing").open) return;
+  if (document.querySelector("dialog[open]")) return;
   if (e.target instanceof HTMLInputElement) return;
   const action = e.ctrlKey
     ? { s: "save", o: "open", z: "undo", y: "redo", d: "copy" }[
@@ -489,6 +490,7 @@ dialog.onclose = () => worker?.terminate();
 $("slice").onclick = () => {
   const bed = beds[project.bed],
     resin = bed[3] === "Resin";
+  $("generate").hidden = (machines[project.bed]?.tools || 1) > 1;
   $("mode").textContent = bed[3] + " layer preview";
   $("machine").textContent = project.bed;
   $("fdm").hidden = resin;
@@ -507,6 +509,9 @@ $("slice").onclick = () => {
   $("generate").textContent = resin
     ? "Export PNG stack"
     : "Export simulation G-code";
+  if ($("generate").hidden)
+    $("warning").textContent =
+      "Geometry preview only. Use Production & cost for tool assignment and wipe tower slicing.";
   const canvas = $("preview"),
     ctx = canvas.getContext("2d");
   const slider = $("layer");
@@ -706,4 +711,260 @@ $("hollow").onclick = () => {
     o,
     options: { wall: $("wall").valueAsNumber, drain: $("drain").valueAsNumber },
   });
+};
+const cal = $("calibration");
+$("closeCal").onclick = () => cal.close();
+$("cube").onclick = () => {
+  cal.close();
+  add({ ...part("Box"), w: 20, d: 20, h: 20 });
+  view(undefined, true);
+};
+$("cal").onclick = () => {
+  const o = project.parts[selected],
+    key = "cube-" + project.bed;
+  const inputs = ["mx", "my", "mz"].map($);
+  $("calTitle").textContent = project.bed + " · measured dimensions";
+  const readings = JSON.parse(localStorage.getItem(key) || "[20,20,20]");
+  function update() {
+    $("applyCal").disabled = true;
+    try {
+      const values = inputs.map((i) => i.valueAsNumber);
+      const ratios = calibration(values);
+      $("factors").textContent =
+        "Scale XYZ   " +
+        ratios.map((v) => (100 * v).toFixed(2) + "%").join("   ");
+      localStorage.setItem(key, JSON.stringify(values));
+      if (!o || o.angle % 360 !== 0)
+        throw Error("Select an unrotated part to apply these factors.");
+      $("applyCal").disabled = false;
+      $("applyCal").onclick = () => {
+        const changed = {
+          ...o,
+          w: o.w * ratios[0],
+          d: o.d * ratios[1],
+          h: o.h * ratios[2],
+        };
+        if (!valid({ ...project, parts: [changed] }))
+          return alert("Calibration exceeds design limits.");
+        edit(() => (project.parts[selected] = changed));
+        cal.close();
+      };
+    } catch (e) {
+      $("factors").textContent = e.message;
+    }
+  }
+  inputs.forEach((input, i) => {
+    input.value = readings[i];
+    input.oninput = update;
+  });
+  update();
+  cal.showModal();
+};
+const prod = $("production"),
+  bridge = (window as any).production;
+let running = false;
+prod.oncancel = (e) => {
+  if (running) e.preventDefault();
+};
+$("closeProd").onclick = () => prod.close();
+$("make").onclick = () => {
+  const machine = machines[project.bed],
+    resin = beds[project.bed][3] === "Resin";
+  const colors = [...new Set<string>(project.parts.map((o) => o.color))];
+  const count = machine?.tools || 1;
+  const routes = $("routes"),
+    prices = $("prices");
+  routes.replaceChildren();
+  prices.replaceChildren();
+  $("prodTitle").textContent = project.bed + " · Production";
+  $("towerWidth").parentElement.hidden = count === 1;
+  $("density").parentElement.hidden = resin;
+  $("saveJob").hidden = $("native").hidden = !machine;
+  $("prodHelp").textContent = machine
+    ? "Select your trusted prusa-slicer-console.exe and an exported printer INI. The profile controls layers, temperatures, supports and purging. Review G-code in an independent viewer before use."
+    : "Cost estimate only for this printer. Use a matching manufacturer slicer for machine output.";
+  const assignments = colors.map((color, i) => {
+    const label = document.createElement("label"),
+      sel = document.createElement("select"),
+      dot = document.createElement("i");
+    dot.style.background = color;
+    for (let j = 1; j <= count; j++)
+      sel.add(new Option(resin ? "Resin" : "Tool " + j, String(j)));
+    if (i >= count && machine) sel.add(new Option("Choose shared tool", "0"));
+    sel.value = String(i >= count && machine ? 0 : (i % count) + 1);
+    label.append(dot, color, sel);
+    routes.append(label);
+    return sel;
+  });
+  const inputs = Array.from({ length: count }, (_, i) => {
+    const label = document.createElement("label"),
+      input = document.createElement("input");
+    label.textContent = resin
+      ? "Resin · ₹/litre"
+      : "Tool " + (i + 1) + " · ₹/kg";
+    input.type = "number";
+    input.min = "0";
+    input.value = localStorage.getItem("rate-" + project.bed + i) || "1200";
+    label.append(input);
+    prices.append(label);
+    return input;
+  });
+  const map = $("planMap"),
+    ctx = map.getContext("2d");
+  function drawFootprints(tower) {
+    const [w, d] = beds[project.bed],
+      s = Math.min(560 / w, 250 / d);
+    map.hidden = false;
+    ctx.setTransform(s, 0, 0, -s, (600 - w * s) / 2, (280 + d * s) / 2);
+    ctx.fillStyle = "#29343e";
+    ctx.fillRect(0, 0, w, d);
+    ctx.strokeStyle = "#516270";
+    ctx.lineWidth = 1 / s;
+    for (let i = 0; i < w; i += 25)
+      for (let j = 0; j < d; j += 25)
+        ctx.strokeRect(i, j, Math.min(25, w - i), Math.min(25, d - j));
+    objects.children.forEach((item, i) => {
+      const { min, max } = new T.Box3().setFromObject(item, true);
+      ctx.fillStyle = project.parts[i].color;
+      ctx.fillRect(min.x + w / 2, min.y + d / 2, max.x - min.x, max.y - min.y);
+    });
+    if (tower) {
+      ctx.fillStyle = "#ffaf4877";
+      ctx.fillRect(tower.x, tower.y, tower.width, 70);
+      ctx.strokeStyle = "#ffbb60";
+      ctx.lineWidth = 2 / s;
+      ctx.strokeRect(tower.x, tower.y, tower.width, 70);
+    }
+  }
+  const volumes = objects.children.map(
+    (o) => measures(o.geometry).volume / 1000,
+  );
+  const controls = [...assignments, ...inputs, $("towerWidth"), $("density")];
+  function update() {
+    map.hidden = true;
+    ctx.resetTransform();
+    ctx.clearRect(0, 0, map.width, map.height);
+    $("saveJob").disabled = $("native").disabled = true;
+    $("jobStatus").textContent =
+      $("cost").textContent =
+      $("planning").textContent =
+        "";
+    try {
+      const rates = inputs.map((n) => n.valueAsNumber),
+        density = resin ? 1 : $("density").valueAsNumber;
+      if (
+        !(density > 0 && density < 30) ||
+        rates.some((v) => !Number.isFinite(v) || v < 0 || v > 1e7)
+      )
+        throw Error("Check prices and density.");
+      const slots = Object.fromEntries(
+        colors.map((c, i) => [c, +assignments[i].value]),
+      );
+      const width = $("towerWidth").valueAsNumber;
+      if (Object.values(slots).includes(0))
+        throw Error(
+          "More colours than tools. Choose which colours share a tool.",
+        );
+      const estimate = volumes.reduce(
+        (n, v, i) =>
+          n + (v * density * rates[slots[project.parts[i].color] - 1]) / 1000,
+        0,
+      );
+      $("cost").textContent =
+        "Solid estimate ₹" +
+        estimate.toFixed(2) +
+        "\nExcludes infill adjustments, supports and purge.";
+      if (!machine) return;
+      const { tower } = planPlate(project, slots, width);
+      drawFootprints(tower);
+      $("planning").textContent = tower
+        ? "Amber reserve · Auto wipe tower · X " +
+          tower.x +
+          " Y " +
+          tower.y +
+          " mm · " +
+          tower.width +
+          " mm wide. Confirm depth and clearance in slicer."
+        : "Single tool · no tower";
+      if (!bridge) {
+        $("jobStatus").textContent =
+          "Native slicing requires the Windows application.";
+        return;
+      }
+      $("native").disabled = false;
+      $("native").onclick = async () => {
+        running = true;
+        for (const el of [
+          ...controls,
+          $("native"),
+          $("closeProd"),
+          $("saveJob"),
+        ])
+          el.disabled = true;
+        $("jobStatus").textContent = "Preparing slice…";
+        try {
+          const { report: r, error } = await bridge.slice({
+            project,
+            slots,
+            width,
+            rates,
+          });
+          if (error) throw Error(error);
+          $("cost").textContent =
+            "Sliced material ₹" +
+            r.total.toFixed(2) +
+            "\n" +
+            r.grams
+              .map(
+                (g, i) =>
+                  "Tool " +
+                  (i + 1) +
+                  " · " +
+                  g +
+                  " g · ₹" +
+                  r.costs[i].toFixed(2),
+              )
+              .join("\n") +
+            "\nTower included · " +
+            r.purge +
+            " g\n" +
+            r.changes +
+            " tool changes · " +
+            r.time +
+            "\nLayer height " +
+            r.layer +
+            " mm";
+          $("jobStatus").textContent =
+            r.warnings.join("\n") ||
+            "Slice complete. Check tool motion, purge and temperatures.";
+          $("saveJob").disabled = false;
+        } catch (e) {
+          $("jobStatus").textContent = e.message;
+        } finally {
+          running = false;
+          for (const el of [...controls, $("native"), $("closeProd")])
+            el.disabled = false;
+        }
+      };
+    } catch (e) {
+      $("jobStatus").textContent = e.message;
+    }
+  }
+  controls.forEach((c) => (c.oninput = update));
+  inputs.forEach(
+    (n, i) =>
+      (n.onchange = () => {
+        if (n.valueAsNumber >= 0)
+          localStorage.setItem("rate-" + project.bed + i, n.value);
+      }),
+  );
+  $("saveJob").onclick = async () => {
+    try {
+      if (await bridge.save()) $("jobStatus").textContent += "\nG-code saved.";
+    } catch (e) {
+      alert(e.message);
+    }
+  };
+  update();
+  prod.showModal();
 };

@@ -1,6 +1,9 @@
 import * as T from "three";
 export const beds = {
   "Prusa MK4S": [250, 210, 220, "FDM"],
+  "Prusa MK4S MMU3": [250, 210, 220, "FDM"],
+  "Prusa XL 2T": [360, 360, 360, "FDM"],
+  "Prusa XL 5T": [360, 360, 360, "FDM"],
   "Ender-3 V3 SE": [220, 220, 250, "FDM"],
   "Kobra S1": [250, 250, 250, "FDM"],
   "Mars 5 Ultra": [153, 77, 165, "Resin"],
