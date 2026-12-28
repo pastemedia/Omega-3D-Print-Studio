@@ -1,3 +1,4 @@
+import { unpack } from "./dense.mjs";
 import { orientation } from "./pose.mjs";
 import { assembliesOK, featureOK } from "./design.mjs";
 import * as T from "three";
@@ -50,6 +51,8 @@ export function valid(p) {
     Object.hasOwn(beds, p.bed) &&
     Array.isArray(p.parts) &&
     p.parts.length <= 50 &&
+    p.parts.reduce((n, o) => n + (o?.packed?.tri?.length || 0), 0) <=
+      32000000 &&
     assembliesOK(p.parts) &&
     p.parts.every(
       (o) =>
@@ -116,6 +119,13 @@ export function mesh(o) {
   const g = {
     Solid: () => {
       const g = new T.BufferGeometry();
+      if (o.packed) {
+        const { vertices, faces } = unpack(o.packed);
+        g.setAttribute("position", new T.BufferAttribute(vertices.slice(), 3));
+        g.setIndex(new T.BufferAttribute(faces, 1));
+        g.computeVertexNormals();
+        return g;
+      }
       g.setAttribute("position", new T.Float32BufferAttribute(o.vertices, 3));
       g.setIndex(o.faces);
       const flat = g.toNonIndexed();
@@ -231,7 +241,14 @@ function extrude(o) {
     bevelEnabled: false,
   });
 }
-function validSolid({ kind, vertices: v, faces: f }) {
+function validSolid({ kind, vertices: v, faces: f, packed }) {
+  if (packed) {
+    try {
+      return kind === "Solid" && !v && !f && !!unpack(packed);
+    } catch {
+      return false;
+    }
+  }
   if (
     kind !== "Solid" ||
     !Array.isArray(v) ||

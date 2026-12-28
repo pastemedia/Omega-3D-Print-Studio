@@ -1,5 +1,5 @@
-import { to3MF } from "./formats.mjs";
-import { unzipSync, zipSync, strToU8 } from "fflate";
+import { plateFiles } from "./formats.mjs";
+import { zipSync, strToU8 } from "fflate";
 import { beds, mesh, check, valid } from "./model.mjs";
 import { Box3 } from "three";
 export const machines = {
@@ -9,7 +9,7 @@ export const machines = {
   "Prusa XL 5T": { models: ["XL5", "XL5IS"], tools: 5 },
 };
 export function assignedPlate(project, slots, tower) {
-  const files = unzipSync(to3MF(project));
+  const files = plateFiles(project);
   const xml = project.parts
     .map((p, i) => {
       const tool = slots[p.color];

@@ -2,6 +2,24 @@ import { Box3 } from "three";
 import C from "clipper-lib";
 import { beds, mesh, check, valid } from "./model.mjs";
 const S = 10000;
+// Keep a conservative Z range per contiguous block. Sparse layers skip
+// entire blocks without allocating a per-layer copy of each triangle.
+const block = 128 * 9;
+function ranges(a) {
+  if (a.length < 900000) return null;
+  const bounds = new Float32Array(2 * Math.ceil(a.length / block));
+  for (let start = 0, k = 0; start < a.length; start += block) {
+    let lo = Infinity,
+      hi = -Infinity;
+    for (let j = start + 2; j < Math.min(start + block, a.length); j += 3) {
+      lo = Math.min(lo, a[j]);
+      hi = Math.max(hi, a[j]);
+    }
+    bounds[k++] = lo;
+    bounds[k++] = hi;
+  }
+  return bounds;
+}
 export function prepare(project, step) {
   if (!valid(project)) throw Error("Invalid project");
   const bed = beds[project.bed],
@@ -21,12 +39,12 @@ export function prepare(project, step) {
   const triangles = objects.map((obj, index) => {
     const g = obj.geometry.applyMatrix4(obj.matrixWorld);
     const a = (g.index ? g.toNonIndexed() : g).attributes.position.array;
-    return { a, layers: Math.round(heights[index] / step) };
+    return { a, bounds: ranges(a), layers: Math.round(heights[index] / step) };
   });
   return { bed, resin, step, count, triangles };
 }
 // Intersect the actual transformed triangles, sampling halfway through each layer.
-function section(a, z) {
+function section(a, z, bounds) {
   const links = new Map(),
     loops = [];
   function link(p, q) {
@@ -35,6 +53,13 @@ function section(a, z) {
     links.get(key).push(q);
   }
   for (let i = 0; i < a.length; i += 9) {
+    if (bounds && i % block === 0) {
+      const k = 2 * (i / block);
+      if (z < bounds[k] || z >= bounds[k + 1]) {
+        i += block - 9;
+        continue;
+      }
+    }
     let p;
     for (let j = i; j < i + 9; j += 3) {
       const k = j === i + 6 ? i : j + 3;
@@ -116,9 +141,9 @@ export function layer(job, i, infill = 20) {
     infill > 100
   )
     throw Error("Invalid layer settings");
-  return triangles.flatMap(({ a, layers }) => {
+  return triangles.flatMap(({ a, layers, bounds }) => {
     if (i >= layers) return [];
-    const contours = section(a, (i + 0.5) * step);
+    const contours = section(a, (i + 0.5) * step, bounds);
     if (!contours.length)
       throw Error("Empty layer " + (i + 1) + ". Try a different layer height.");
     const mm = (path) => path.map((p) => [p.X / S, p.Y / S]);

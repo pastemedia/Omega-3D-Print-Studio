@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.1.0
+# Omega 3D Print Studio Pro 1.2.0
 
-Standalone offline preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.1.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone offline preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.2.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 Start with the twisted vase or choose New for a blank plate. Pick a printer to set nominal build dimensions. X and Y use the bed centre, Base Z is measured from the plate before tilt. Rotation is about the centre. Use Drop to bed after tilting to set the lowest point to Z zero. Dimensions apply before rotation. Click a part or its list entry to edit it. Save a separate .omega3d project to keep parameters. The last draft is stored automatically. Ctrl+S/O, Ctrl+Z/Y, Ctrl+D and Delete are supported.
 
@@ -70,13 +70,21 @@ Choose **Import model**. Start with **New** for an empty plate. Imported geometr
 | STEP / STP | Local Open Cascade tessellation in millimetres with 0.08 mm linear deflection. Mesh colours are used where available. Conversion times out after 60 seconds. |
 | 3MF | Single Core model, build items, component transforms, units and object-level base colours. Per-face paints, textures, multi-file assemblies and vendor print settings are unsupported. |
 
-The importer welds vertices on a 0.001 mm grid, removes repeated and collapsed triangles, reconciles neighbouring face orientation and reverses overall negative volume. It rejects unresolved open or non-manifold edges. Check small features and nested shells after import. Limits include a 24 MB file, 100,000 triangles, 50 bodies and 50,000 unique vertices per body. Multiple imported parts retain their relative placement and are centred as a group. Check for overlap with existing parts.
+The standard repair path welds vertices on a 0.001 mm grid, removes repeated and collapsed triangles, reconciles neighbouring face orientation and reverses overall negative volume. It rejects unresolved open or non-manifold edges. Check small features and nested shells after import. Limits include a 24 MB file, 100,000 triangles, 50 bodies and 50,000 unique vertices per body. Multiple imported parts retain their relative placement and are centred as a group. Check for overlap with existing parts.
+
+### Dense binary STL in 1.2
+
+Closed binary STL files with 100,001–2,000,000 triangles use a separate worker and indexed storage. This path joins exactly matching float32 vertices, checks for degenerate faces and opposite edge pairs, and corrects overall reversed winding. It cannot repair gaps, detect every self-intersection or check each nested shell independently. Keep the source STL. Save a project manually when the autosave warning appears. Older versions cannot open packed bodies.
+
+Colour 3MF export and the native slicer accept up to two million triangles per plate. The smaller import limits still apply to reading 3MF. Editing tools that rebuild meshes still have their own size limits. Very large models can pause the interface during validation, saving and export. For dense parts, start with placement, layer inspection and export.
+
+Run `npm run benchmark` for the synthetic 1,997,568-triangle cube import, project reload, volume check and binary STL export. For optional native slicing, append `-- /path/to/prusa-slicer`. See [benchmark observations](BENCHMARK.md). `npm run test:native -- /path/to/prusa-slicer` separately checks the native handoff with a 101,568-triangle mesh and a synthetic profile. Neither test certifies hardware.
 
 ### Placement and measurements
 
 Select **Centre & fit to bed** to move the selected solid to the centre at Z zero. Oversized models shrink uniformly with 1 mm clearance at the edges and top. Check the resulting dimensions before manufacturing. Undo restores the previous placement and scale. The command may reposition a solid over other objects, so check the plate status.
 
-The properties panel reports triangle count, enclosed mesh volume and surface area. These geometric measurements exclude process settings such as infill and supports. Each STL is limited to 24 MB, 100,000 triangles, 50,000 unique vertices and 1–1000 mm per dimension. The full project must fit the 16 million character save limit.
+The properties panel reports triangle count, enclosed mesh volume and surface area. These geometric measurements exclude process settings such as infill and supports. Body dimensions must be 1–1000 mm. The project limit is 96 million characters, with a 96 MB file limit on reopen.
 
 ## Sculpt and hollow
 

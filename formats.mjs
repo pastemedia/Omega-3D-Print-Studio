@@ -5,6 +5,9 @@ import { mesh, beds, valid } from "./model.mjs";
 import { fromTriangles, importSTL, maxBytes } from "./stl.mjs";
 
 export function to3MF(project) {
+  return zipSync(plateFiles(project));
+}
+export function plateFiles(project) {
   if (!valid(project) || !project.parts.length)
     throw Error("Select a nonempty plate.");
   const [w, d] = beds[project.bed];
@@ -27,8 +30,34 @@ export function to3MF(project) {
       const pos = g.attributes.position,
         n = g.index?.count ?? pos.count;
       total += n / 3;
-      if (total > 100000)
-        throw Error("3MF limit is 100,000 triangles per plate.");
+      if (total > 2_000_000)
+        throw Error("3MF limit is 2 million triangles per plate.");
+      if (o.packed) {
+        const chunks = [];
+        let chunk =
+          '<object id="' +
+          (i + 2) +
+          '" type="model" pid="1" pindex="' +
+          palette.indexOf(o.color) +
+          '"><mesh><vertices>';
+        function append(tag) {
+          chunk += tag;
+          if (chunk.length >= 524288) {
+            chunks.push([chunk, ""].join(""));
+            chunk = "";
+          }
+        }
+        for (let j = 0; j < pos.count; j++)
+          append(
+            `<vertex x="${pos.getX(j) + w / 2}" y="${pos.getY(j) + d / 2}" z="${pos.getZ(j)}"/>`,
+          );
+        append("</vertices><triangles>");
+        const f = g.index.array;
+        for (let j = 0; j < n; j += 3)
+          append(`<triangle v1="${f[j]}" v2="${f[j + 1]}" v3="${f[j + 2]}"/>`);
+        chunks.push(chunk + "</triangles></mesh></object>");
+        return chunks.join("");
+      }
       const ids = new Map(),
         verts = [],
         faces = [];
@@ -79,7 +108,7 @@ export function to3MF(project) {
   const items = project.parts
     .map((_, i) => '<item objectid="' + (i + 2) + '"/>')
     .join("");
-  return zipSync({
+  return {
     "[Content_Types].xml": strToU8(
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>',
     ),
@@ -95,7 +124,7 @@ export function to3MF(project) {
         items +
         "</build></model>",
     ),
-  });
+  };
 }
 function read3mf(buffer) {
   let candidates = 0;
@@ -209,9 +238,9 @@ function step(buffer) {
   });
 }
 export async function importModels(kernel, name, buffer) {
-  if (buffer.byteLength > maxBytes) throw Error("Model exceeds 24 MB.");
   const ext = name.split(".").pop().toLowerCase();
   if (ext === "stl") return [importSTL(kernel, buffer)];
+  if (buffer.byteLength > maxBytes) throw Error("Model exceeds 24 MB.");
   let raw = [];
   if (ext === "3mf") raw = read3mf(buffer);
   else if (ext === "step" || ext === "stp") raw = await step(buffer);

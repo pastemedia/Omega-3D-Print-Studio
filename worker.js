@@ -2,14 +2,18 @@ import { swaps } from "./process.mjs";
 import { prepare, layer, gcode } from "./slice.mjs";
 import { zipSync, strToU8 } from "fflate";
 import { pillars, supportLayer, exposure, header, footer } from "./process.mjs";
-let job;
+let job, printer, cachedPosts;
 onmessage = async ({
   data: { project, step, index, infill, settings, exportAll },
 }) => {
   try {
-    if (project) job = prepare(project, step);
-    const changes = swaps(project.bed, settings.swaps, job.count);
-    const posts = settings.supports ? pillars(job) : [];
+    if (project) {
+      job = prepare(project, step);
+      printer = project.bed;
+      cachedPosts = null;
+    }
+    const changes = swaps(printer, settings.swaps, job.count);
+    const posts = settings.supports ? (cachedPosts ??= pillars(job)) : [];
     const timing = job.resin ? exposure(settings, job.count) : null;
     if (!exportAll) {
       const i = Math.min(index, job.count - 1);
@@ -27,7 +31,7 @@ onmessage = async ({
     }
     const { resin, count, bed } = job;
     const files = {},
-      chunks = job.resin ? [] : [header(project.bed)];
+      chunks = job.resin ? [] : [header(printer)];
     const canvas = resin ? new OffscreenCanvas(bed[0] * 10, bed[1] * 10) : null;
     const ctx = canvas?.getContext("2d");
     let bytes = 0;
@@ -94,7 +98,7 @@ onmessage = async ({
       files["manifest.json"] = strToU8(
         JSON.stringify({
           layers: count,
-          printer: project.bed,
+          printer,
           exposureSeconds: timing,
           supportPosts: posts.length,
           layerHeightMm: job.step,

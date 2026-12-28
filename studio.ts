@@ -1,3 +1,4 @@
+import { maxBinary } from "./dense.mjs";
 import { adjustable, addLoop } from "./design.mjs";
 import { center, surfaceAnchor } from "./pose.mjs";
 import { inspectMesh } from "./topology.mjs";
@@ -93,7 +94,10 @@ const snapshot = () => JSON.stringify(project);
 const recovery = "omega3d-draft";
 try {
   const saved = JSON.parse(localStorage.getItem(recovery) || "null");
-  if (valid(saved)) project = saved;
+  if (valid(saved)) {
+    rebuild(saved.parts);
+    project = saved;
+  }
 } catch {}
 function view(direction = [0.72, -1, 0.76], focus = false) {
   const [w, d, h] = beds[project.bed],
@@ -121,9 +125,7 @@ $("front").onclick = () => view([0, -1, 0]);
 $("fit").onclick = () => view(undefined, true);
 function edit(fn: () => void) {
   const before = snapshot();
-  past.push(before);
-  while (past.length > 80 || past.reduce((n, x) => n + x.length, 0) > 48000000)
-    past.shift();
+  const previousSelection = selected;
   const previous = project;
   const oldMembers = project.parts.slice();
   try {
@@ -133,7 +135,7 @@ function edit(fn: () => void) {
     rebuild(project.parts);
   } catch (error) {
     project = JSON.parse(before);
-    past.pop();
+    selected = previousSelection;
     refresh();
     alert(error.message);
     return;
@@ -144,15 +146,19 @@ function edit(fn: () => void) {
       project.parts.filter((p) => p.group === member.group).length === 1
     )
       delete member.group;
-  if (snapshot().length > 16000000 || !valid(project)) {
+  if (snapshot().length > 96000000 || !valid(project)) {
     project = JSON.parse(before);
-    past.pop();
+    selected = previousSelection;
     refresh();
     alert("Edit exceeds project size or geometry limits.");
     return;
   }
+  past.push(before);
+  while (past.length > 80 || past.reduce((n, x) => n + x.length, 0) > 160000000)
+    past.shift();
   future = [];
   refresh();
+  return true;
 }
 function historyStep(from: string[], to: string[]) {
   if (!from.length) return;
@@ -165,7 +171,7 @@ $("redo").onclick = () => historyStep(future, past);
 function add(o, source = null) {
   if (project.parts.length >= 50)
     return alert("50 parts per plate in this preview.");
-  edit(() => {
+  return edit(() => {
     const [w, d] = beds[project.bed];
     const gap = Math.max(o.w, o.d) / 2 + 2;
     let found = false;
@@ -488,7 +494,11 @@ function refresh() {
   try {
     localStorage.setItem(recovery, snapshot());
   } catch {
-    $("status").textContent += " · Autosave unavailable";
+    try {
+      localStorage.removeItem(recovery);
+    } catch {}
+    $("status").textContent +=
+      " · Autosave unavailable — save the project manually";
   }
 }
 let down = [0, 0];
@@ -691,6 +701,14 @@ function updateReport() {
   const g = objects.children[selected]?.geometry;
   $("report").textContent = "Select a part.";
   if (!$("engineering").open || !g) return;
+  if (project.parts[selected].packed) {
+    $("report").textContent =
+      g.attributes.position.count.toLocaleString() +
+      " indexed vertices · " +
+      (g.index.count / 3).toLocaleString() +
+      " triangles · Closed edges verified";
+    return;
+  }
   const r = inspectMesh(g);
   $("report").textContent =
     r.vertices +
@@ -730,28 +748,48 @@ $("stl").onchange = async (e) => {
   e.target.value = "";
   if (!file) return;
   try {
-    if (file.size > maxBytes) throw Error("Choose a model up to 24 MB.");
+    const stl = /\.stl$/i.test(file.name);
+    if (file.size > (stl ? maxBinary : maxBytes))
+      throw Error(
+        "Use binary STL up to 2 million triangles or another model up to 24 MB.",
+      );
     if (!kernel)
       throw Error("Geometry engine unavailable. Try again after loading.");
     $("feedback").textContent = "Reading model…";
-    const models = await importModels(
-      kernel,
-      file.name,
-      await file.arrayBuffer(),
-    );
+    const data = await file.arrayBuffer();
+    const models =
+      stl &&
+      data.byteLength > 5000084 &&
+      84 + 50 * new DataView(data).getUint32(80, true) === data.byteLength
+        ? await new Promise<any[]>((resolve, reject) => {
+            const w = new Worker("dense-worker.js", { type: "module" });
+            w.onmessage = ({ data }) => {
+              w.terminate();
+              if (data.error) reject(Error(data.error));
+              else resolve([data.solid]);
+            };
+            w.onerror = () => {
+              w.terminate();
+              reject(Error("Dense mesh import failed."));
+            };
+            w.postMessage(data, [data]);
+          })
+        : await importModels(kernel, file.name, data);
     if (
       project.parts.length + models.length > 50 ||
       !valid({ ...project, parts: models })
     )
       throw Error("Too many bodies or invalid dimensions.");
-    if (snapshot().length + JSON.stringify(models).length > 15999990)
+    if (snapshot().length + JSON.stringify(models).length > 95999990)
       throw Error("Import exceeds project size limit.");
-    if (models.length === 1) add(models[0]);
-    else
-      edit(() => {
-        selected = project.parts.length;
-        project.parts.push(...models);
-      });
+    const imported =
+      models.length === 1
+        ? add(models[0])
+        : edit(() => {
+            selected = project.parts.length;
+            project.parts.push(...models);
+          });
+    if (!imported) throw Error("Import cancelled. Plate unchanged.");
     const sum = (k) => models.reduce((n, p) => n + p[k], 0);
     $("feedback").textContent =
       models.length +
@@ -772,7 +810,7 @@ $("file").onchange = async (e) => {
   e.target.value = "";
   if (!f) return;
   try {
-    if (f.size > 32000000) throw Error();
+    if (f.size > 96000000) throw Error();
     const data = JSON.parse(await f.text());
     if (!valid(data)) throw Error();
     edit(() => {
@@ -841,9 +879,15 @@ $("slice").onclick = () => {
   const canvas = $("preview"),
     ctx = canvas.getContext("2d");
   const slider = $("layer");
+  let readyStep = 0;
   function request(exportAll = false) {
-    worker?.terminate();
-    worker = new Worker("slicer.js");
+    const step = +$("height").value;
+    const reuse = readyStep === step && step > 0;
+    readyStep = 0;
+    if (!reuse) {
+      worker?.terminate();
+      worker = new Worker("slicer.js");
+    }
     $("generate").disabled = true;
     $("progress").textContent = exportAll ? "Generating…" : "Calculating…";
     if (!exportAll) {
@@ -879,6 +923,7 @@ $("slice").onclick = () => {
     worker.onerror = () => finish("Slicing worker unavailable.");
     worker.onmessage = ({ data }) => {
       if (data.error) return finish(data.error);
+      if (!data.progress) readyStep = step;
       if (data.progress) {
         $("progress").textContent =
           "Layer " + data.progress + " / " + slider.max;
@@ -948,8 +993,8 @@ $("slice").onclick = () => {
       else ctx.stroke();
     };
     worker.postMessage({
-      project,
-      step: +$("height").value,
+      project: reuse ? null : project,
+      step,
       index: +slider.value - 1,
       infill: +$("infill").value,
       settings: {

@@ -63,3 +63,20 @@ Object.assign(relocated.project.parts[0], { x: -140, y: 115 });
 const moved = await sliceNative(exe, ini, relocated);
 assert.ok(moved.report.tower.x > report.tower.x);
 assert.ok(moved.report.purge > 0);
+// Cross the old 100k limit through the actual native slicer.
+const { Mesh, BoxGeometry } = await import("three");
+const { STLExporter } = await import("three/addons/exporters/STLExporter.js");
+const { importSTL } = await import("./stl.mjs");
+const dense = importSTL(
+  null,
+  new STLExporter().parse(new Mesh(new BoxGeometry(20, 20, 2, 92, 92, 92)), {
+    binary: true,
+  }).buffer,
+);
+const denseJob = await sliceNative(exe, ini, {
+  ...job,
+  project: { ...job.project, parts: [dense] },
+  slots: { [dense.color]: 1 },
+});
+assert.ok(denseJob.report.grams[0] > 0);
+console.log("Dense 101568 triangle native slice passed");

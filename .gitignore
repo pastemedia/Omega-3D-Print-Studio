@@ -8,3 +8,4 @@ hollow.js
 engine.cjs
 cad-engine.js
 vendor/
+dense-worker.js

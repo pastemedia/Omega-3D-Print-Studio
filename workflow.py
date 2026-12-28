@@ -56,4 +56,26 @@ with sync_playwright() as p:
     page.locator('main canvas').click()
     assert 'Raise applied' in page.inner_text('#feedback'),page.inner_text('#feedback')
     page.screenshot(path='dist/Sculpt.png')
+    # Check the worker, project persistence and a second preview on the same plate.
+    import subprocess
+    data = subprocess.check_output(['node', '--input-type=module', '-e', """
+        import {BoxGeometry,Mesh} from 'three'
+        import {STLExporter} from 'three/addons/exporters/STLExporter.js'
+        const box=new Mesh(new BoxGeometry(20,20,20,92,92,92))
+        process.stdout.write(Buffer.from(new STLExporter().parse(box,{binary:true}).buffer))
+    """])
+    page.click('#fresh')
+    page.click('#engineering summary')
+    page.set_input_files('#stl',dict(name='dense.stl',mimeType='model/stl',buffer=data))
+    page.wait_for_selector('#report:has-text("Closed edges verified")')
+    saved = download('#save')
+    assert 'packed' in json.loads(saved)['parts'][0]
+    page.click('#fresh')
+    page.set_input_files('#file',dict(name='dense.omega3d', mimeType='application/json', buffer=saved))
+    page.wait_for_selector('#report:has-text("Closed edges verified")')
+    page.select_option('#printer','Prusa MK4S')
+    page.click('#slice')
+    page.wait_for_selector('#generate:enabled')
+    page.locator('#layer').evaluate("el=>{el.value='47';el.dispatchEvent(new Event('input'))}")
+    page.wait_for_selector('#layerInfo:has-text("Layer 47 / 100")')
     browser.close()

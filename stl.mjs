@@ -1,3 +1,4 @@
+import { denseSTL } from "./dense.mjs";
 import { repair } from "./repair.mjs";
 import { Box3, Vector3 } from "three";
 import { part, valid } from "./model.mjs";
@@ -46,6 +47,11 @@ function positions(buffer) {
   return Float32Array.from(points);
 }
 export function importSTL(kernel, buffer) {
+  if (buffer.byteLength >= 84) {
+    const count = new DataView(buffer).getUint32(80, true);
+    if (count > maxTriangles && 84 + 50 * count === buffer.byteLength)
+      return { ...part("Solid"), ...denseSTL(buffer) };
+  }
   return fromTriangles(kernel, positions(buffer));
 }
 export function fromTriangles(kernel, input) {
