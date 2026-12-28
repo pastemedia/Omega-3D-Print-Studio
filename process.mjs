@@ -109,3 +109,19 @@ export function footer(job) {
     " F420\nM400\nM104 S0\nM140 S0\nM107\nM84\n"
   );
 }
+export function swaps(name, text, count) {
+  if (!text?.trim()) return [];
+  const layers = text.split(",").map((n) => Number(n.trim()));
+  if (
+    name !== "Prusa MK4S" ||
+    layers.length > 50 ||
+    layers.some(
+      (n, i) =>
+        !Number.isInteger(n) || n < 2 || n > count || n <= layers[i - 1],
+    )
+  )
+    throw Error(
+      "Enter increasing MK4S layer numbers between 2 and " + count + ".",
+    );
+  return layers;
+}

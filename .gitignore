@@ -3,3 +3,5 @@ slicer.js
 node_modules/
 bundle.js
 __pycache__/
+step.js
+hollow.js

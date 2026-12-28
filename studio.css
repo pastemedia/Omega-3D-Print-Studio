@@ -236,3 +236,34 @@ dialog::backdrop {
 #metrics {
   line-height: 1.6;
 }
+#export3,
+details button {
+  width: 100%;
+  margin-top: 6px;
+}
+details {
+  margin: 12px 0;
+}
+summary {
+  cursor: pointer;
+  color: #76dfc9;
+  margin-bottom: 10px;
+}
+#feedback,
+details p {
+  line-height: 1.45;
+  color: #ffcc87;
+}
+details section {
+  margin-top: 8px;
+}
+#swapLabel {
+  margin-bottom: 10px;
+}
+#mirror {
+  width: auto;
+  accent-color: #54dfc2;
+}
+details label:has(#mirror) {
+  margin-top: 8px;
+}

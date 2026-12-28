@@ -1,3 +1,4 @@
+import { swaps } from "./process.mjs";
 import { prepare, layer, gcode } from "./slice.mjs";
 import { zipSync, strToU8 } from "fflate";
 import { pillars, supportLayer, exposure, header, footer } from "./process.mjs";
@@ -7,12 +8,15 @@ onmessage = async ({
 }) => {
   try {
     if (project) job = prepare(project, step);
+    const changes = swaps(project.bed, settings.swaps, job.count);
     const posts = settings.supports ? pillars(job) : [];
     const timing = job.resin ? exposure(settings, job.count) : null;
     if (!exportAll) {
       const i = Math.min(index, job.count - 1);
       postMessage({
         paths: layer(job, i, infill),
+        filament: changes.filter((n) => n <= i + 1).length,
+        swaps: changes.length,
         supports: supportLayer(job, i, posts),
         posts: posts.length,
         timing,
@@ -60,6 +64,12 @@ onmessage = async ({
         files[String(i + 1).padStart(5, "0") + ".png"] = png;
         bytes += png.length;
       } else {
+        if (changes.includes(i + 1))
+          chunks.push(
+            "; Manual colour change before layer " +
+              (i + 1) +
+              "\nM600\nG90\nM83\n",
+          );
         const code = gcode(job, i, paths.concat(supports));
         chunks.push(code);
         bytes += code.length;

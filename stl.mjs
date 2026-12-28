@@ -1,3 +1,4 @@
+import { repair } from "./repair.mjs";
 import { Box3, Vector3 } from "three";
 import { part, valid } from "./model.mjs";
 export const maxBytes = 24_000_000;
@@ -45,7 +46,10 @@ function positions(buffer) {
   return Float32Array.from(points);
 }
 export function importSTL(kernel, buffer) {
-  const points = positions(buffer);
+  return fromTriangles(kernel, positions(buffer));
+}
+export function fromTriangles(kernel, input) {
+  const { points, removed, flipped } = repair(input);
   if (!points.every(Number.isFinite))
     throw Error("STL contains invalid coordinates.");
   const bounds = new Box3().setFromArray(points),
@@ -90,6 +94,8 @@ export function importSTL(kernel, buffer) {
     const o = {
       ...part("Solid"),
       vertices,
+      removed,
+      flipped,
       faces,
       w: size.x,
       d: size.y,

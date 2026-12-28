@@ -22,12 +22,50 @@
       ><button class="primary" id="exportBtn">Export STL ↗</button>
     </header>
     <aside>
-      <input type="file" id="stl" accept=".stl" hidden /><button
-        id="importSTL"
-        title="ASCII or binary STL in millimetres"
-      >
-        Import STL ↑
+      <input
+        type="file"
+        id="stl"
+        accept=".stl,.obj,.step,.stp,.3mf"
+        hidden
+      /><button id="importSTL" title="STL · OBJ · STEP · 3MF">
+        Import model ↑
       </button>
+      <button id="export3">Export colour 3MF</button>
+      <details id="sculpt">
+        <summary>Sculpt &amp; hollow</summary>
+        <label
+          >Brush<select id="brush">
+            <option>Off</option>
+            <option>Raise</option>
+            <option>Carve</option>
+            <option>Pinch</option>
+            <option>Smooth</option>
+          </select></label
+        >
+        <section>
+          <label
+            >Radius mm<input
+              type="number"
+              id="radius"
+              value="10"
+              step="1" /></label
+          ><label
+            >Strength<input type="number" id="strength" value="0.5" step=".1"
+          /></label>
+        </section>
+        <label><input id="mirror" type="checkbox" /> Mirror X</label
+        ><button id="refine">Subdivide ×4</button>
+        <section>
+          <label
+            >Wall mm<input type="number" id="wall" value="2" step=".1" /></label
+          ><label
+            >Drain Ø mm<input type="number" id="drain" value="4" step=".5"
+          /></label>
+        </section>
+        <button id="hollow">Hollow selected</button>
+        <p>Drain 0 seals the cavity. Check drainage before resin printing.</p>
+      </details>
+      <p id="feedback" role="status"></p>
       <h3>Add shape</h3>
       <section id="palette"></section>
       <hr />
@@ -66,6 +104,11 @@
           <h3 id="machine"></h3>
           <label>Layer height (mm)<select id="height"></select></label>
           <div id="fdm">
+            <label id="swapLabel"
+              >Manual colour changes · layer numbers<input
+                id="swaps"
+                placeholder="e.g. 10, 20"
+            /></label>
             <label
               >Infill (%)<select id="infill">
                 <option>0</option>
@@ -116,7 +159,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Offline　 /　 v0.4.0-dev.1
+      <span></span>Millimetres　 /　 Offline　 /　 v0.5.0-dev.1
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

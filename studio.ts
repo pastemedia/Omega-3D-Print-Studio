@@ -1,4 +1,6 @@
-import { importSTL, measures, maxBytes } from "./stl.mjs";
+import { importModels, to3MF } from "./formats.mjs";
+import { changeShape } from "./tools.mjs";
+import { measures, maxBytes } from "./stl.mjs";
 import init from "manifold-3d";
 import wasmBinary from "manifold-3d/manifold.wasm";
 import { combine } from "./boolean.mjs";
@@ -205,6 +207,8 @@ function refresh() {
   $("status").textContent = "●　" + status;
   $("status").style.color =
     status === "Within build volume" ? "#65e2bf" : "#ffc573";
+  $("export3").disabled =
+    !objects.children.length || status === "Outside build volume";
   $("exportBtn").disabled =
     !objects.children.length || status === "Outside build volume";
   $("undo").disabled = !past.length;
@@ -307,7 +311,7 @@ function refresh() {
       o.kind === "Vase" ? ["angle", "twist"] : ["angle"],
       ["Z axis", "Twist"],
     );
-    fields("Appearance", ["color"], ["Preview colour"]);
+    fields("Appearance", ["color"], ["Body colour · 3MF material"]);
     editor.insertAdjacentHTML(
       "beforeend",
       '<hr><section><button id="copy">Duplicate</button><button id="remove">Delete</button></section>',
@@ -364,7 +368,18 @@ renderer.domElement.onclick = (e) => {
   const hit = ray.intersectObjects(objects.children)[0];
   if (hit) {
     selected = objects.children.indexOf(hit.object);
-    refresh();
+    if ($("brush").value !== "Off") {
+      const normal = hit.face.normal
+        .clone()
+        .transformDirection(hit.object.matrixWorld);
+      applyShape($("brush").value, {
+        radius: $("radius").valueAsNumber,
+        strength: $("strength").valueAsNumber,
+        mirror: $("mirror").checked,
+        point: hit.point.toArray(),
+        normal: normal.toArray(),
+      });
+    } else refresh();
   }
 };
 function download(ext, data) {
@@ -387,13 +402,39 @@ $("stl").onchange = async (e) => {
   e.target.value = "";
   if (!file) return;
   try {
-    if (file.size > maxBytes) throw Error("Choose an STL up to 24 MB.");
+    if (file.size > maxBytes) throw Error("Choose a model up to 24 MB.");
     if (!kernel)
       throw Error("Geometry engine unavailable. Try again after loading.");
-    const solid = importSTL(kernel, await file.arrayBuffer());
-    add(solid);
-    view(undefined, true);
+    $("feedback").textContent = "Reading model…";
+    const models = await importModels(
+      kernel,
+      file.name,
+      await file.arrayBuffer(),
+    );
+    if (
+      project.parts.length + models.length > 50 ||
+      !valid({ ...project, parts: models })
+    )
+      throw Error("Too many bodies or invalid dimensions.");
+    if (snapshot().length + JSON.stringify(models).length > 15999990)
+      throw Error("Import exceeds project size limit.");
+    if (models.length === 1) add(models[0]);
+    else
+      edit(() => {
+        selected = project.parts.length;
+        project.parts.push(...models);
+      });
+    const sum = (k) => models.reduce((n, p) => n + p[k], 0);
+    $("feedback").textContent =
+      models.length +
+      " bodies · " +
+      sum("removed") +
+      " faces removed · " +
+      sum("flipped") +
+      " reoriented";
+    view(undefined, models.length === 1);
   } catch (error) {
+    $("feedback").textContent = error.message;
     alert(error.message);
   }
 };
@@ -451,6 +492,9 @@ $("slice").onclick = () => {
   $("mode").textContent = bed[3] + " layer preview";
   $("machine").textContent = project.bed;
   $("fdm").hidden = resin;
+  $("swapLabel").hidden = project.bed !== "Prusa MK4S";
+  $("swaps").value = "";
+
   $("resin").hidden = !resin;
   $("height").replaceChildren(
     ...(resin ? [0.05, 0.025, 0.1] : [0.2, 0.1, 0.15, 0.25, 0.3]).map(
@@ -484,6 +528,7 @@ $("slice").onclick = () => {
       "bottom",
       "base",
       "supports",
+      "swaps",
     ])
       $(id).disabled = exportAll;
     function finish(message) {
@@ -496,6 +541,7 @@ $("slice").onclick = () => {
         "bottom",
         "base",
         "supports",
+        "swaps",
       ])
         $(id).disabled = false;
     }
@@ -523,7 +569,8 @@ $("slice").onclick = () => {
         " support posts" +
         (resin
           ? " · " + data.timing.totalSeconds.toFixed(1) + " s total exposure"
-          : " · 1.75 mm filament");
+          : " · 1.75 mm filament" +
+            (data.swaps ? " · Segment " + (1 + data.filament) : ""));
       slider.max = data.count;
       slider.value = data.index + 1;
       $("layerInfo").textContent =
@@ -554,7 +601,9 @@ $("slice").onclick = () => {
         if (resin) ctx.closePath();
       }
       ctx.fillStyle = "white";
-      ctx.strokeStyle = "#54dfc2";
+      ctx.strokeStyle = ["#54dfc2", "#eb8c52", "#a996ff", "#f3da64"][
+        data.filament % 4
+      ];
       ctx.lineWidth = Math.max(0.75, 0.38 * scale);
       if (resin) ctx.fill("evenodd");
       else ctx.stroke();
@@ -573,6 +622,7 @@ $("slice").onclick = () => {
       index: +slider.value - 1,
       infill: +$("infill").value,
       settings: {
+        swaps: $("swaps").value,
         supports: $("supports").checked,
         normal: $("normal").valueAsNumber,
         bottom: $("bottom").valueAsNumber,
@@ -581,7 +631,7 @@ $("slice").onclick = () => {
       exportAll,
     });
   }
-  for (const id of ["supports", "normal", "bottom", "base"])
+  for (const id of ["supports", "normal", "bottom", "base", "swaps"])
     $(id).onchange = () => request();
   slider.value = 1;
   slider.oninput =
@@ -591,4 +641,69 @@ $("slice").onclick = () => {
   $("generate").onclick = () => request(true);
   dialog.showModal();
   request();
+};
+
+$("export3").onclick = () => {
+  try {
+    download("3mf", to3MF(project));
+  } catch (e) {
+    alert(e.message);
+  }
+};
+function applyShape(action, opts) {
+  try {
+    const o = project.parts[selected];
+    if (!kernel || !o) throw Error("Select a part first.");
+    const result = changeShape(kernel, o, action, opts);
+    edit(() => (project.parts[selected] = result));
+    $("feedback").textContent = action + " applied · Undo to revert";
+  } catch (e) {
+    $("feedback").textContent = e.message || "Could not edit the mesh.";
+    refresh();
+  }
+}
+$("refine").onclick = () => applyShape("refine", {});
+const hint = $("hint").textContent;
+$("brush").onchange = () => {
+  const active = $("brush").value !== "Off";
+  $("hint").textContent = active
+    ? $("brush").value + " · Click surface to sculpt · Drag to orbit"
+    : hint;
+  renderer.domElement.style.cursor = active ? "crosshair" : "";
+};
+$("sculpt").ontoggle = () => {
+  if (!$("sculpt").open) {
+    $("brush").value = "Off";
+    $("brush").onchange();
+  }
+};
+$("hollow").onclick = () => {
+  const o = project.parts[selected],
+    index = selected;
+  if (!o) return;
+  const task = new Worker("hollow.js", { type: "module" });
+  $("hollow").disabled = true;
+  $("feedback").textContent = "Calculating cavity…";
+  const timer = setTimeout(
+    () => finish("Hollowing timed out. Try a simpler part."),
+    30000,
+  );
+  function finish(message) {
+    clearTimeout(timer);
+    task.terminate();
+    $("hollow").disabled = false;
+    $("feedback").textContent = message;
+  }
+  task.onerror = () => finish("Hollowing engine unavailable.");
+  task.onmessage = ({ data }) => {
+    if (data.error) return finish(data.error);
+    if (project.parts[index] !== o)
+      return finish("Part changed. Hollowing cancelled.");
+    edit(() => (project.parts[index] = data.solid));
+    finish("Hollowed · Inspect the cavity in Slice plate");
+  };
+  task.postMessage({
+    o,
+    options: { wall: $("wall").valueAsNumber, drain: $("drain").valueAsNumber },
+  });
 };

@@ -1,11 +1,11 @@
 {
   "name": "omega-3d-print-studio-pro",
   "productName": "Omega 3D Print Studio Pro",
-  "version": "0.4.0-dev.1",
+  "version": "0.5.0-dev.1",
   "private": true,
   "main": "main.cjs",
   "scripts": {
-    "build": "esbuild studio.ts --loader:.wasm=binary --external:node:* --format=esm --bundle --outfile=bundle.js --minify && esbuild worker.js --bundle --outfile=slicer.js --minify",
+    "build": "esbuild studio.ts --loader:.wasm=binary --external:node:* --format=esm --bundle --outfile=bundle.js --minify && esbuild worker.js --bundle --outfile=slicer.js --minify && esbuild step-worker.js --bundle --loader:.wasm=binary --external:fs --external:path --external:crypto --outfile=step.js --minify && esbuild hollow-worker.js --bundle --loader:.wasm=binary --external:node:* --format=esm --outfile=hollow.js --minify",
     "start": "npm run build && electron .",
     "test": "node --test model.test.mjs",
     "dist": "npm run build && electron-builder --win nsis --x64"
@@ -20,7 +20,10 @@
       "bundle.js",
       "slicer.js",
       "NOTICES.txt",
-      "MANIFOLD-LICENSE.txt"
+      "MANIFOLD-LICENSE.txt",
+      "step.js",
+      "license*.txt",
+      "hollow.js"
     ],
     "win": {
       "signAndEditExecutable": false,
@@ -40,6 +43,7 @@
     "esbuild": "0.28.1",
     "fflate": "^0.8.4",
     "manifold-3d": "^4.0.0",
+    "occt-import-js": "^0.0.23",
     "prettier": "3.6.2",
     "three": "0.188.0"
   }

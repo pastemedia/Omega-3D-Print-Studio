@@ -234,3 +234,74 @@ test("invalid, open and oversized STL inputs are rejected", async () => {
     importSTL(kernel, new TextEncoder().encode("solid x\nendsolid").buffer),
   );
 });
+
+import { importModels, to3MF } from "./formats.mjs";
+import { changeShape } from "./tools.mjs";
+import { swaps } from "./process.mjs";
+import { unzipSync, strFromU8 } from "fflate";
+test("OBJ repairs winding, repeated and degenerate faces, rejects holes", async () => {
+  const kernel = await Module();
+  kernel.setup();
+  const source =
+    "v 0 0 0\nv 12 0 0\nv 0 12 0\nv 0 0 12\nf 1 2 3\nf 1 2 4\nf 1 4 3\nf 2 3 4\nf 1 2 3\nf 1 1 2\n";
+  const [o] = await importModels(
+    kernel,
+    "test.OBJ",
+    new TextEncoder().encode(source).buffer,
+  );
+  assert.equal(o.flipped, 1);
+  assert.equal(o.removed, 2);
+  assert.equal(measures(mesh(o).geometry).volume, 288);
+  await assert.rejects(
+    importModels(
+      kernel,
+      "open.obj",
+      new TextEncoder().encode(source.replace("f 2 3 4", "")).buffer,
+    ),
+    /closed/,
+  );
+});
+test("hollowing creates a cavity, then a drain through the base", async () => {
+  const k = await Module();
+  k.setup();
+  const box = part("Box");
+  const shell = changeShape(k, box, "hollow", { wall: 2, drain: 0 });
+  assert.equal(
+    Math.round(measures(mesh(shell).geometry).volume),
+    36 ** 3 - 32 ** 3,
+  );
+  const drilled = changeShape(k, box, "hollow", { wall: 2, drain: 4 });
+  const job = prepare({ ...plate(drilled), bed: "Mars 5 Ultra" }, 0.1);
+  assert.equal(layer(job, 0).length, 2);
+  assert.equal(layer(job, 100).length, 2);
+  assert.equal(layer(job, 359).length, 1);
+  assert.throws(() => changeShape(k, box, "hollow", { wall: 20, drain: 0 }));
+});
+test("sculpt brushes change subdivided solids", async () => {
+  const k = await Module();
+  k.setup();
+  const r = changeShape(k, part("Box"), "refine");
+  assert.equal(r.faces.length, 144);
+  for (const a of ["Raise", "Carve", "Smooth", "Pinch"]) {
+    const out = changeShape(k, r, a, {
+      point: [16, 16, 36],
+      normal: [0, 0, 1],
+      strength: 0.3,
+      radius: 10,
+    });
+    assert.ok(valid(plate(out)));
+    assert.notEqual(measures(mesh(out).geometry).volume, 36 ** 3);
+  }
+});
+test("3MF palette, assignments and manual swaps", () => {
+  const bytes = to3MF(
+    plate(part("Box"), { ...part("Box"), x: 50, color: "#ff0000" }),
+  );
+  const xml = strFromU8(unzipSync(bytes)["3D/3dmodel.model"]);
+  assert.match(xml, /displaycolor="#FF0000"/);
+  assert.match(xml, /pid="1" pindex="1"/);
+  assert.deepEqual(swaps("Prusa MK4S", "3, 5", 5), [3, 5]);
+  for (const text of ["1", "6", "3,3", "5,4", "NaN", "0"])
+    assert.throws(() => swaps("Prusa MK4S", text, 5));
+  assert.throws(() => swaps("Kobra S1", "2", 5));
+});
