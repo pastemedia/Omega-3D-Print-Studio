@@ -1372,3 +1372,14 @@ button {
   overflow: auto;
   font-size: 14px;
 }
+#nozzleIssues {
+  border-left: 3px solid #ff7567;
+  padding: 0 9px;
+}
+#nozzleIssues button {
+  margin-bottom: 5px;
+}
+#nozzleStatus {
+  white-space: pre-line;
+  color: #ffc3aa;
+}

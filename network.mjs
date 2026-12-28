@@ -113,7 +113,7 @@ export function requireHeaterReview(output) {
     throw Error(
       "Upload held · " +
         blocks.join(" · ") +
-        ". Check the profile’s heater commands and slice again.",
+        ". Check the flagged G-code and slice again.",
     );
 }
 export async function uploadJob(target, output) {

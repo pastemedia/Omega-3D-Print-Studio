@@ -1,3 +1,4 @@
+import { nozzleReview } from "./nozzle-review.mjs";
 import { xyArc } from "./arc.mjs";
 import { beds } from "./model.mjs";
 import { machines } from "./driver.mjs";
@@ -243,6 +244,8 @@ function replay(text, s, events) {
       events.warn(
         "Travel outside nominal bed · inspect parking and purge moves",
       );
+    if (x != null && y != null && x === s.X && y === s.Y && !arc && s.Z !== z)
+      events.vertical?.(x, y, x, y, false, null, s, null, z);
     if (
       x != null &&
       y != null &&
@@ -268,6 +271,7 @@ function replay(text, s, events) {
         curve,
         s,
         Number.isFinite(rate) ? rate : null,
+        z,
       );
     }
   }
@@ -332,6 +336,8 @@ export function reviewPaths(text, printer, tower = null, profile = {}, trace) {
     feed: 0,
     bed: beds[printer].slice(0, 3),
   };
+  const nozzle = nozzleReview(),
+    initial = { ...state };
   const warnings = new Set(),
     layers = [],
     heaters = new Map(),
@@ -382,7 +388,9 @@ export function reviewPaths(text, printer, tower = null, profile = {}, trace) {
     warn(m) {
       if (warnings.size < 10) warnings.add(m);
     },
-    move(x, y, u, v, deposit, arc, s, rate) {
+    vertical: nozzle.observe,
+    move(x, y, u, v, deposit, arc, s, rate, z) {
+      nozzle.observe(x, y, u, v, deposit, arc, s, rate, z);
       if (deposit) {
         trace?.deposit?.(s);
         summary.extrusions++;
@@ -444,6 +452,23 @@ export function reviewPaths(text, printer, tower = null, profile = {}, trace) {
         ")",
     );
   summary.uploadBlocks.push(...coldDeposits.values());
+  summary.nozzleReview = nozzle.finish((move) =>
+    replay(text, initial, { heat() {}, warn() {}, layer() {}, move }),
+  );
+  const first = summary.nozzleReview.hits[0];
+  if (first)
+    summary.uploadBlocks.push(
+      "Low nozzle travel at layer " +
+        first.layer +
+        " · line " +
+        first.line +
+        " crosses extrusion line " +
+        first.source,
+    );
+  if (summary.nozzleReview.limited)
+    summary.uploadBlocks.push(
+      "Nozzle travel review incomplete · complexity limit",
+    );
   if (!summary.nozzle)
     summary.uploadBlocks.push("No explicit nozzle heating detected");
   for (const { heater, target: t } of summary.heaters)

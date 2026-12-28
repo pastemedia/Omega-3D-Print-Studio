@@ -149,7 +149,7 @@ module.exports = function install(win) {
     const held = ext === "gcode" && output.path?.uploadBlocks?.length;
     const { filePath } = await dialog.showSaveDialog(win, {
       title: held
-        ? "Heater review required · Do not print"
+        ? "G-code review required · Do not print"
         : "Save for independent review",
       defaultPath: held
         ? "review-only.gcode"

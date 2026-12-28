@@ -442,3 +442,18 @@ Run `node --test motion.test.mjs` for the geometry cases. The bar sweeps past a 
 The worker checks the solved pose against the requested rigid rotation. One revolution covers every pose of a longer turn about the same fixed axis. Disjoint projections along that axis skip an entire pair. For the remaining pairs, a point within radius R travels at most 2R sin(Δθ / 4) from the midpoint of an interval of angular width Δθ in radians. Gaps larger than that bound plus a numerical margin clear the interval. Otherwise Omega checks the two halves. It holds unresolved edits at 512 evaluations per pair, 4,096 per request, the numerical resolution limit or the 60-second timeout.
 
 Subjective rotation prevention **3.0 → 7.9/10**. Overall engineering readiness **8.7 → 8.7/10**. The method can conservatively reject contact. It does not provide the earliest time of impact or validate general joint motion.
+
+## 1.39 nozzle travel review
+
+The reference task is reviewing potential travel interference in a native FDM toolpath preview. The comparison uses the same synthetic G-code in two Omega versions. A 20 mm path at Z 2 is crossed at X 21 through 32 mm by a travel at Z 1 or Z 2.5.
+
+| Test | 1.38 | 1.39 |
+| --- | ---: | ---: |
+| Lower crossings held for review | 0/12 | 12/12 |
+| Raised controls accepted | 12/12 | 12/12 |
+
+Run `node --test --test-name-pattern="nozzle benchmark" path-review.test.mjs`. Additional tests cover height interpolation, vertical descents, collinear reversals, chronological ordering, arcs, budget limits and CSV line references. The desktop loopback test checks that a synthetic crossing from the Windows slicer is held before confirmation or file transfer.
+
+The first pass indexes low travel chords in 8 mm XY cells. Jobs without candidates skip the second replay. Otherwise only earlier extrusion chords can flag each candidate. To bound cost, the check holds upload when incomplete at 100 flagged commands, over 200,000 cell references or over 5 million candidate visits. The thresholds are implementation limits.
+
+Subjective nozzle travel review **2.0 → 6.5/10**. Overall engineering readiness **8.7 → 8.7/10**. This is a centreline screen. Volumetric deposition, printer-specific head geometry and physical qualification are still open.

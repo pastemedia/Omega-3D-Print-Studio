@@ -90,6 +90,66 @@ export function showReview(bridge, report, bed, download) {
         )
       ].index + 1,
     );
+  const review = summary.nozzleReview,
+    crossings = review?.hits ?? [];
+  let active = -1;
+  $("nozzleIssues").hidden = !crossings.length && !review?.limited;
+  $("nextNozzle").disabled = $("nozzleCsv").disabled = !crossings.length;
+  $("nozzleStatus").textContent =
+    (review?.limited ? "Incomplete check · " : "") +
+    crossings.length +
+    " flagged moves · Upload held";
+  $("nextNozzle").onclick = () => {
+    active = (active + 1) % crossings.length;
+    const h = crossings[active];
+    $("pathTravel").checked = true;
+    $("pathFit").checked = false;
+    $("nozzleStatus").textContent =
+      (review.limited ? "Partial · " : "") +
+      (active + 1) +
+      " / " +
+      crossings.length +
+      (h.arc ? " · Approximate arc" : "") +
+      "\nTravel L" +
+      h.layer +
+      " · line " +
+      h.line +
+      " · Z " +
+      h.tip.toFixed(3) +
+      "\nPrint L" +
+      h.sourceLayer +
+      " · line " +
+      h.source +
+      " · Z " +
+      h.printed.toFixed(3) +
+      "\nX " +
+      h.x.toFixed(2) +
+      " · Y " +
+      h.y.toFixed(2) +
+      " mm";
+    jump(h.layer);
+  };
+  $("nozzleCsv").onclick = () =>
+    download(
+      "nozzle.csv",
+      [
+        "travel_layer,travel_line,extrusion_layer,extrusion_line,x_mm,y_mm,tip_z_mm,printed_z_mm,arc_approximation,partial",
+        ...crossings.map((h) =>
+          [
+            h.layer,
+            h.line,
+            h.sourceLayer,
+            h.source,
+            h.x,
+            h.y,
+            h.tip,
+            h.printed,
+            h.arc,
+            review.limited,
+          ].join(","),
+        ),
+      ].join("\r\n") + "\r\n",
+    );
   const flagged = summary.flowLayers.flatMap((row, i) =>
     row.over ? [i + 1] : [],
   );
@@ -236,6 +296,17 @@ export function showReview(bridge, report, bed, download) {
       ctx.beginPath();
       ctx.arc(a[n - 4], a[n - 3], 5 / scale, 0, 2 * Math.PI);
       ctx.fill();
+    }
+    const hit = crossings[active];
+    if (hit?.layer === frame.number && progress.valueAsNumber === 100) {
+      ctx.beginPath();
+      ctx.arc(hit.x, hit.y, 12 / scale, 0, 2 * Math.PI);
+      ctx.strokeStyle = "#140b14";
+      ctx.lineWidth = 7 / scale;
+      ctx.stroke();
+      ctx.strokeStyle = "#ff5959";
+      ctx.lineWidth = 4 / scale;
+      ctx.stroke();
     }
     ctx.restore();
     $("toolKey").replaceChildren(

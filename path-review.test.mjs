@@ -598,3 +598,76 @@ test("XL heater hold benchmark · four missing targets and two positive controls
     assert.equal(summary.uploadBlocks.length, i < 4 ? 1 : 0, change);
   }
 });
+
+const nozzleJob = (body) => job(body + "\nM104 S0\nM140 S0").summary;
+test("nozzle review holds a low crossing and retains source lines across layers", () => {
+  const r = nozzleJob("G1 X20 E1\nG1 Y6\n;LAYER_CHANGE\nG1 X15 Z.1\nG1 Y18");
+  assert.match(
+    r.uploadBlocks.join(" "),
+    /layer 2 .*line 14 crosses extrusion line 10/,
+  );
+  assert.deepEqual(r.nozzleReview.hits, [
+    {
+      line: 14,
+      layer: 2,
+      source: 10,
+      sourceLayer: 1,
+      x: 15,
+      y: 12,
+      tip: 0.1,
+      printed: 0.2,
+      arc: false,
+    },
+  ]);
+});
+test("tip height is interpolated at a crossing and future deposits cannot cause a hold", () => {
+  const base = "G1 X20 E1\nG1 Y6\nG1 X15 Z.1\n";
+  for (const z of [0.28, 0.3, 0.5])
+    assert.deepEqual(nozzleJob(base + "G1 Y18 Z" + z).uploadBlocks, []);
+  assert.equal(nozzleJob(base + "G1 Y18 Z.2").nozzleReview.hits.length, 1);
+  assert.deepEqual(
+    nozzleJob("G1 X20 E1\nG1 Y6\nG1 X15 Z.1\nG1 X12\nG1 Y18 Z.3 E1")
+      .uploadBlocks,
+    [],
+  );
+});
+test("vertical descent, collinear reversal and arc crossings use earlier material only", () => {
+  const prefix = "G1 X25 E1\n";
+  assert.equal(nozzleJob(prefix + "G1 Z.1").nozzleReview.hits[0].x, 25);
+  assert.equal(
+    nozzleJob(prefix + "G1 X30\nG1 Z.1\nG1 X15").nozzleReview.hits.length,
+    1,
+  );
+  const arc = nozzleJob(prefix + "G1 Y6\nG1 X15 Z.1\nG3 I0 J6");
+  assert.ok(arc.nozzleReview.hits[0].arc);
+  assert.ok(Math.abs(arc.nozzleReview.hits[0].x - 21) < 0.03);
+  assert.deepEqual(
+    nozzleJob(prefix + "G1 Y12.1\nG1 Z.1\nG1 X10").uploadBlocks,
+    [],
+  );
+});
+test("unbounded low travel produces an incomplete check instead of exhausting the grid", () => {
+  const r = nozzleJob("G1 X20 E1\nG1 Y8\nG1 X9000000 Z.1");
+  assert.ok(r.nozzleReview.limited);
+  assert.match(r.uploadBlocks.join(" "), /incomplete/);
+});
+
+test("nozzle benchmark holds 12 lowered paths and accepts all raised controls", () => {
+  for (let x = 21; x <= 32; x++)
+    for (const z of [1, 2.5]) {
+      const text = [
+        "M83",
+        "M104 S215",
+        ";LAYER_CHANGE",
+        "G1 X20 Y20 Z2 F600",
+        "G1 X40 E1",
+        "G1 Y10",
+        "G1 X" + x + " Z" + z,
+        "G1 Y30",
+        "M104 S0",
+      ].join("\n");
+      const r = reviewPaths(text, "Prusa MK4S").summary;
+      assert.equal(r.uploadBlocks.length, z === 1 ? 1 : 0);
+      if (z === 1) assert.equal(r.nozzleReview.hits[0].x, x);
+    }
+});

@@ -50,7 +50,8 @@ try {
     allowHttp: true,
     key: "test-only",
   };
-  let cold = false,
+  let crossing = false,
+    cold = false,
     badProfile = false,
     hold = false;
   const mocks = {
@@ -69,6 +70,10 @@ try {
     "./engine.cjs": {
       ...engine,
       sliceNative: async (...args) => {
+        // Deliberately unsafe synthetic paths, only ever checked on loopback.
+        if (crossing)
+          args[1] +=
+            "\nlayer_gcode = ;TYPE:Perimeter\\nG1 X20 Y20 Z2 F600\\nG1 X40 E1\\nG1 Y10\\nG1 X30 Z1\\nG1 Y30\\nG1 Z[layer_z]\n";
         if (cold) args[1] += "\nlayer_gcode = M104 T0 S0\n";
         if (hold)
           args[1] = args[1].replace(
@@ -167,6 +172,21 @@ try {
   assert.equal(received, undefined);
   assert.ok((await handlers["job:layer"](event, 1)).segments.length);
   cold = false;
+  crossing = true;
+  const low = await handlers["job:slice"](event, job);
+  assert.ok(!low.error, low.error);
+  const hit = low.report.path.nozzleReview.hits[0];
+  assert.ok(hit, "Expected a crossing in the generated profile");
+  const raw = source.toString().split(/\r?\n/);
+  assert.match(raw[hit.source - 1], /^G1 X40 E1/);
+  assert.match(raw[hit.line - 1], /^G1 Y30/);
+  assert.match(
+    (await handlers["job:network"](event, { target })).error,
+    /Upload held.*Low nozzle travel/,
+  );
+  assert.equal(confirmation, undefined);
+  assert.equal(received, undefined);
+  crossing = false;
   badProfile = true;
   const failed = await handlers["job:slice"](event, job);
   assert.match(failed.error, /Nozzle target outside/);

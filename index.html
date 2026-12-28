@@ -701,6 +701,12 @@
           </div>
         </div>
         <div>
+          <div id="nozzleIssues" hidden>
+            <h3>Nozzle travel</h3>
+            <p id="nozzleStatus" role="status"></p>
+            <button id="nextNozzle">Next crossing</button
+            ><button id="nozzleCsv">Export crossings</button>
+          </div>
           <h3>Layer playback</h3>
           <label
             >Layer number<input id="pathLayer" type="range" step="1"
@@ -1091,7 +1097,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.38.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.39.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

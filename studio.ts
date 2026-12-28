@@ -1781,7 +1781,7 @@ $("make").onclick = () => {
             $("jobStatus").textContent =
               "Upload held · " +
               blocks.join(" · ") +
-              "\nCheck the profile’s heater commands and slice again. Save only for offline review.\n" +
+              "\nCheck the flagged G-code and slice again. Save only for offline review.\n" +
               r.warnings.join("\n");
           if (r.path?.heaters?.length)
             $("jobStatus").textContent +=

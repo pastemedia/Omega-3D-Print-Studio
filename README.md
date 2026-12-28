@@ -1,6 +1,16 @@
-# Omega 3D Print Studio Pro 1.38.0
+# Omega 3D Print Studio Pro 1.39.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.38.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.39.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Review low nozzle travel in 1.39
+
+After native filament slicing, open **Review native toolpaths**. If a travel move crosses a previously deposited centreline more than 0.01 mm below its commanded height, Omega holds server upload. This also covers vertical descents onto an earlier line. Choose **Next crossing** to open the travel layer, show travel and mark the crossing with a red ring at full playback. The panel shows the original extrusion and travel line numbers, XY position and both Z heights in millimetres. **Export crossings** saves CSV evidence for profile review.
+
+![Synthetic review showing a nozzle at Z 1 crossing a path deposited at Z 2](docs/nozzle.png)
+
+The check reports one witness per travel command, up to 100 commands. A computation limit holds upload and marks available results as partial. Inspect the profile, travel sequence and Z lifts before slicing again. A held job can be saved for offline review. Do not print it.
+
+**Scope.** The check uses known coordinates in annotated print layers. It skips custom sections, startup code and unknown positions. Arcs use the same approximate chords as the viewer. A centreline crossing is a warning based on commanded positions. The check does not model bead width, actual solid occupancy below a bridge, warping, nozzle shape, adjacent tools, printer-head housing or firmware motion. A clear result cannot establish physical clearance.
 
 ## Check rotation paths in 1.38
 
