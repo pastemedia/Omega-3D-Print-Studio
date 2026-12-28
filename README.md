@@ -1,6 +1,16 @@
-# Omega 3D Print Studio Pro 1.48.0
+# Omega 3D Print Studio Pro 1.49.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.48.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.49.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Starting a point distance in 1.49
+
+If two vertices start at the same coordinates, a **Distance** dimension specifies their separation but gives no direction. Omega now lets other dimensions separate them before retrying the distance. For example, Distance 5 mm, ΔX 3 mm and ΔY −4 mm work in any order when A is pinned at the origin and B is free.
+
+When the editor asks for a direction, enter a positive distance and a starting angle in degrees under **+ Point dimension**. Choose **Set start angle**. The direction runs from the first selected vertex toward the second. Zero points right and −90° points down. A fixed endpoint stays in place. If both endpoints are free, the starting positions preserve their midpoint. Release one pin first if both are fixed.
+
+![A 25 mm starting offset from A to C at minus 90 degrees](docs/start-angle.png)
+
+The angle sets draft coordinates once. Other constraints can move the points again. Use an **Angle** edge rule or signed point offsets to constrain the final direction. Check the preview before committing.
 
 ## Coupled sketch solving in 1.48
 

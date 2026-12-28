@@ -1383,3 +1383,15 @@ button {
   white-space: pre-line;
   color: #ffc3aa;
 }
+
+#params .startDirection:not([hidden]) {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr;
+  gap: 6px;
+  margin-bottom: 12px;
+  align-items: center;
+}
+#params .startDirection small {
+  grid-column: 1 / -1;
+  color: #afc2d5;
+}

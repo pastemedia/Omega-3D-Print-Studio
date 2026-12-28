@@ -1,7 +1,7 @@
 import { sketchReview } from "./sketch-review.mjs";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { defaults, solve, validateFeature } from "./design.mjs";
+import { defaults, solve, startDirection, validateFeature } from "./design.mjs";
 import { fromTriangles } from "./stl.mjs";
 import { mesh } from "./model.mjs";
 const $ = (id: string) => document.getElementById(id) as any;
@@ -535,6 +535,8 @@ export function featureEditor(getKernel, save) {
         input.value = String(dim[key]);
         input.onchange = () => {
           dim[key] = key === "kind" ? input.value : +input.value;
+          setup.hidden = dim.kind !== "Distance";
+          angle.value = "";
           invalidate();
         };
         row.append(input);
@@ -557,7 +559,30 @@ export function featureEditor(getKernel, save) {
         invalidate();
       };
       row.append(value, remove);
-      params.append(row);
+      const setup = document.createElement("div");
+      setup.className = "startDirection";
+      setup.hidden = dim.kind !== "Distance";
+      const angle = document.createElement("input");
+      angle.type = "number";
+      angle.step = "any";
+      angle.placeholder = "Degrees";
+      angle.setAttribute("aria-label", "Start angle " + (j + 1));
+      const seed = document.createElement("button");
+      seed.textContent = "Set start angle";
+      seed.onclick = () => {
+        try {
+          draft.points = startDirection(draft, j, angle.valueAsNumber);
+          renderFields();
+          invalidate();
+        } catch (e) {
+          message(e.message, true);
+        }
+      };
+      setup.append(angle, seed);
+      const note = document.createElement("small");
+      note.textContent = "From +X toward +Y. Sets the starting positions only.";
+      setup.append(note);
+      params.append(row, setup);
     });
   }
   function display() {

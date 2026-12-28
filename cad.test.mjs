@@ -1337,3 +1337,96 @@ test("coupled fallback rejects flat and impossible triangles and contradictory d
   f.dimensions = [{ kind: "ΔY", a: 0, b: 2, value: 2 }];
   assert.throws(() => solve(f), /Conflicting/);
 });
+
+import { startDirection } from "./design.mjs";
+test("coincident point distance and signed offsets resolve in all six dimension orders", () => {
+  for (const [x, y] of [
+    [3, 4],
+    [-3, 4],
+    [-3, -4],
+    [3, -4],
+    [4, 3],
+    [-4, 3],
+    [-4, -3],
+    [4, -3],
+  ]) {
+    const dims = [
+      ["Distance", 5],
+      ["ΔX", x],
+      ["ΔY", y],
+    ].map(([kind, value]) => ({ a: 0, b: 1, kind, value }));
+    for (const order of ["012", "021", "102", "120", "201", "210"]) {
+      const f = {
+        points: [
+          [0, 0],
+          [0, 0],
+          [-y, x],
+        ],
+        rules: ["", "", ""],
+        lengths: [0, 0, 0],
+        dimensions: [...order].map((i) => dims[i]),
+      };
+      const p = solve(f);
+      assert.ok(Math.hypot(p[1][0] - x, p[1][1] - y) < 1e-6);
+      assert.deepEqual(p[0], [0, 0]);
+      assert.deepEqual(f.points[1], [0, 0]);
+    }
+  }
+});
+test("initial direction preserves pins and midpoint without adding a persistent angular rule", () => {
+  const f = {
+    points: [
+      [0, 0],
+      [10, 10],
+      [10, 10],
+    ],
+    rules: ["", "", ""],
+    lengths: [0, 0, 0],
+    dimensions: [{ kind: "Distance", a: 1, b: 2, value: 8 }],
+  };
+  assert.throws(() => solve(f), /Dimension 1 .*needs a direction/);
+  const before = structuredClone(f);
+  assert.deepEqual(startDirection(f, 0, -90), [
+    [0, 0],
+    [10, 14],
+    [10, 6],
+  ]);
+  assert.deepEqual(f, before);
+  f.locks = [true, false, true];
+  assert.deepEqual(startDirection(f, 0, 180), [
+    [0, 0],
+    [18, 10],
+    [10, 10],
+  ]);
+  f.locks = [true, true, false];
+  f.points = startDirection(f, 0, 90);
+  assert.deepEqual(solve(f), [
+    [0, 0],
+    [10, 10],
+    [10, 18],
+  ]);
+  assert.equal(reviewSketch(f).freedom, 1);
+});
+test("coincident pins, invalid angles, range violations and incompatible offsets are rejected", () => {
+  const f = {
+    points: [
+      [0, 0],
+      [0, 0],
+      [0, 10],
+    ],
+    rules: ["", "", ""],
+    lengths: [0, 0, 0],
+    locks: [true, true, false],
+    dimensions: [{ kind: "Distance", a: 0, b: 1, value: 8 }],
+  };
+  assert.throws(() => solve(f), /coincident pinned/);
+  assert.throws(() => startDirection(f, 0, 0), /Both points/);
+  f.locks[1] = false;
+  for (const degrees of [361, -361, NaN, Infinity])
+    assert.throws(() => startDirection(f, 0, degrees), /angle/);
+  f.dimensions[0].value = 1500;
+  assert.throws(() => startDirection(f, 0, 0), /coordinate range/);
+  f.dimensions[0].value = 8;
+  f.dimensions.push({ kind: "ΔX", a: 0, b: 1, value: 9 });
+  assert.throws(() => solve(f), /Conflicting/);
+});

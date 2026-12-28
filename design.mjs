@@ -55,6 +55,45 @@ export function defaults(type) {
 function assert(condition, msg) {
   if (!condition) throw Error(msg);
 }
+// Set an initial guess without adding a permanent direction constraint.
+// Follow the same anchor convention as the projection and coupled solvers.
+export function startDirection(feature, index, degrees) {
+  const dim = feature.dimensions?.[index];
+  assert(
+    dim?.kind === "Distance" &&
+      Number.isFinite(dim.value) &&
+      dim.value > 0 &&
+      dim.value <= 2000,
+    "Enter a positive distance up to 2000 mm.",
+  );
+  assert(
+    Number.isFinite(degrees) && Math.abs(degrees) <= 360,
+    "Enter a starting angle between −360° and 360°.",
+  );
+  const { a, b, value } = dim;
+  assert(
+    a !== b && feature.points[a] && feature.points[b],
+    "Choose two different vertices.",
+  );
+  const freeA = a !== 0 && !feature.locks?.[a],
+    freeB = b !== 0 && !feature.locks?.[b];
+  assert(freeA || freeB, "Both points are pinned. Release one point first.");
+  const out = feature.points.map((p) => p.slice());
+  const t = (degrees * Math.PI) / 180;
+  for (const [axis, unit] of [Math.cos(t), Math.sin(t)].entries()) {
+    const delta =
+      out[b][axis] - out[a][axis] - value * (Math.abs(unit) < 1e-14 ? 0 : unit);
+    if (freeA) out[a][axis] += delta * (freeB ? 0.5 : 1);
+    if (freeB) out[b][axis] -= delta * (freeA ? 0.5 : 1);
+  }
+  assert(
+    [a, b].every((i) =>
+      out[i].every((v) => Number.isFinite(v) && Math.abs(v) <= 1000),
+    ),
+    "Starting position exceeds the sketch coordinate range.",
+  );
+  return out;
+}
 export function solve(feature) {
   const { points, rules, lengths } = feature;
   const n = points.length;
@@ -187,12 +226,16 @@ export function solve(feature) {
         adjust(1, dy * f);
       }
     }
+    let waiting;
     for (const [index, { a, b, kind, value }] of dimensions.entries()) {
       const dx = p[b][0] - p[a][0],
         dy = p[b][1] - p[a][1];
       const length = Math.hypot(dx, dy);
-      if (kind === "Distance")
-        assert(length > 1e-10, "Dimension endpoints coincide.");
+      if (kind === "Distance" && length <= 1e-10) {
+        // A later offset or another dimension may establish a direction.
+        waiting ??= { a, b, index };
+        continue;
+      }
       const delta =
         kind === "Distance"
           ? [dx * (1 - value / length), dy * (1 - value / length)]
@@ -206,6 +249,23 @@ export function solve(feature) {
         if (freeA) p[a][axis] += delta[axis] * (freeB ? 0.5 : 1);
         if (freeB) p[b][axis] -= delta[axis] * (freeA ? 0.5 : 1);
       }
+    }
+    if (waiting) {
+      const { a, b, index } = waiting;
+      const id =
+        "Dimension " + (index + 1) + " (" + letter(a) + letter(b) + ")";
+      assert(
+        (a && !locks[a]) || (b && !locks[b]),
+        id + " has coincident pinned points. Release one point.",
+      );
+      if (
+        Math.hypot(p[b][0] - p[a][0], p[b][1] - p[a][1]) <= 1e-10 &&
+        (error < 1e-7 || iteration === 600)
+      )
+        throw Error(
+          id + " needs a direction. Set a start angle or enter signed offsets.",
+        );
+      track(Math.max(1e-7, dimensions[index].value), a, b, index);
     }
     if (error < 1e-7) break;
     if (residuals) {

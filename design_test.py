@@ -25,6 +25,19 @@ with sync_playwright() as p:
     page.get_by_label('A length',exact=True).fill('100')
     page.get_by_label('B X',exact=True).fill('100')
     page.get_by_title('Fix B at entered coordinates').click()
+    page.get_by_label('B length',exact=True).fill('0')
+    page.get_by_label('C X',exact=True).fill('0')
+    page.get_by_label('C Y',exact=True).fill('0')
+    page.get_by_text('+ Point dimension',exact=True).click()
+    page.get_by_label('Dimension 1 mm').fill('25')
+    assert 'needs a direction' in page.inner_text('#cadStatus')
+    page.get_by_label('Start angle 1').fill('-90')
+    page.get_by_text('Set start angle',exact=True).click()
+    assert float(page.get_by_label('C Y',exact=True).input_value())==-25
+    assert float(page.get_by_label('C X',exact=True).input_value())==0
+    assert '1 local degree of freedom' in page.inner_text('#cadStatus')
+    page.screenshot(path='dist/StartAngle.png')
+    page.get_by_title('Remove dimension',exact=True).click()
     page.get_by_label('C X',exact=True).fill('50')
     page.get_by_label('C Y',exact=True).fill('10')
     for vertex in ['B','C']:

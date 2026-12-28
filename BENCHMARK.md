@@ -617,3 +617,19 @@ Run `node --test cad.test.mjs` and `python design_test.py` after building. A mix
 The existing 600 projection passes remain the first attempt. If they stall, a damped least-squares solve uses the same coordinate derivatives as the freedom review. It excludes anchors, tries up to 40 steps, accepts decreasing residuals and checks the original constraints again. Length-weighted angular errors preserve the distinction between directed and undirected constraints. A local solver can still stall, encounter singularities or choose another valid branch.
 
 Subjective sketch solving **7.0 → 7.7/10** for this workflow. Overall readiness **8.7 → 8.7/10**. The shallow profile cases are a targeted regression set. They do not establish general CAD parity.
+
+## 1.49 coincident starting points
+
+The workflow reference is a dimension-driven sketch in Fusion or FreeCAD. The comparison below uses Omega builds only. A positive distance does not define a unique direction at coincidence. Version 1.49 defers that projection while other rules separate the points. If the direction remains undefined, the editor identifies the affected dimension and offers a starting angle.
+
+Use `node --test cad.test.mjs` and `python design_test.py` after building. The regression places A and B at the origin and C at (−y, x). It tests both permutations of 3 and 4 mm with all four sign combinations and a 5 mm distance in all six dimension orders. The tolerance for the solved B position is 0.000001 mm.
+
+| Correct solutions | 1.48 | 1.49 |
+| --- | ---: | ---: |
+| Distance listed first | 0/16 | 16/16 |
+| An offset listed first | 32/32 | 32/32 |
+| Total | 32/48 | 48/48 |
+
+The browser test places C at (0, −25) from a pinned A and confirms that one degree of freedom remains. Tests also check reversed anchors, midpoint preservation, invalid inputs, two pinned endpoints and incompatible offsets.
+
+Subjective handling of coincident endpoints **4.0 → 8.0/10**. Overall readiness **8.7 → 8.7/10**. The test covers consistent signed offsets. Other nonlinear systems can have multiple solutions or fail to converge. The start angle changes draft coordinates and is not saved as a constraint.
