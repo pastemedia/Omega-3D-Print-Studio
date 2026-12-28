@@ -33,9 +33,11 @@ function xyz(values, key) {
     "Invalid " + key + " XYZ measurements",
   );
 }
-export function evaluate(plan, runs) {
+export function evaluate(plan, runs, allowEmpty = false) {
   assert(
-    Array.isArray(runs) && runs.length > 0 && runs.length <= plan.repeats,
+    Array.isArray(runs) &&
+      (allowEmpty || runs.length > 0) &&
+      runs.length <= plan.repeats,
     "Record each planned attempt",
   );
   const ids = new Set();
@@ -185,7 +187,14 @@ export async function trial(action, candidate, folder) {
     profileSha256,
     "Settings changed during inspection",
   );
+  let referenceJobSha256;
+  if (Object.hasOwn(plan, "reference")) {
+    labels(plan.reference, ["slicer", "version", "conditions", "specimen"]);
+    referenceJobSha256 = await hash(file("reference.job"));
+    assert.notEqual(referenceJobSha256, jobSha256, "Identical print files");
+  }
   const evidence = {
+    ...(referenceJobSha256 ? { referenceJobSha256 } : {}),
     schema: 4,
     inspection,
     version,
@@ -213,13 +222,64 @@ export async function trial(action, candidate, folder) {
   );
   const runsSha256 = await hash(file("runs.json"));
   const runs = await json(file("runs.json"));
-  const result = evaluate({ ...plan, technology: row.technology }, runs);
+  const result = evaluate(
+    { ...plan, technology: row.technology },
+    runs,
+    Boolean(referenceJobSha256),
+  );
   assert.equal(
     await hash(file("runs.json")),
     runsSha256,
     "Observations changed during review",
   );
+  let comparison;
+  if (referenceJobSha256) {
+    const observations = file("reference-runs.json");
+    const runsHash = await hash(observations);
+    const other = await json(observations);
+    assert(runs.length || other?.length, "Record at least one attempt");
+    const reference = evaluate(
+      { ...plan, technology: row.technology },
+      other,
+      true,
+    );
+    assert.equal(
+      await hash(observations),
+      runsHash,
+      "Reference observations changed",
+    );
+    const ids = new Set(runs.map((run) => run.id.trim().toLowerCase()));
+    assert(
+      other.every((run) => !ids.has(run.id.trim().toLowerCase())),
+      "Reused attempt ID",
+    );
+    const complete = [runs, other].every(
+      (group) =>
+        group.length === plan.repeats &&
+        group.every(
+          (run) =>
+            run.completed && (fdm ? run.heatersOff : run.exposureStopped),
+        ),
+    );
+    comparison = {
+      scope:
+        "Operator-reported conditions. Reference file hashed only. Positive deltas mean larger Omega errors or spread.",
+      reference: { ...reference, runs: other, runsSha256: runsHash },
+      deltaMm: complete
+        ? result.axes.map(({ axis, maxErrorMm, spreadMm }, i) => ({
+            axis,
+            maxError: maxErrorMm - reference.axes[i].maxErrorMm,
+            spread: spreadMm - reference.axes[i].spreadMm,
+          }))
+        : null,
+    };
+  }
+  const outcome =
+    comparison?.reference.outcome === "outside-criteria"
+      ? "outside-criteria"
+      : result.outcome;
   await save(file("review.json"), {
+    ...(comparison ? { comparison, omegaOutcome: result.outcome } : {}),
     ...evidence,
     scope: "Operator observations only. No automatic hardware qualification.",
     reviewedUtc: new Date().toISOString(),
@@ -227,8 +287,15 @@ export async function trial(action, candidate, folder) {
     plan,
     runs,
     ...result,
+    outcome,
+    issues: comparison
+      ? [
+          ...result.issues,
+          ...comparison.reference.issues.map((issue) => "Reference " + issue),
+        ]
+      : result.issues,
   });
-  return result.outcome;
+  return outcome;
 }
 if (
   process.argv[1] &&

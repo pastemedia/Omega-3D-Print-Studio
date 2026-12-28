@@ -70,3 +70,24 @@ If a trial must stop, retain the failed attempt. Do not restart a printer to fil
 The review verifies the candidate again and compares all baseline hashes. Any mismatch stops review. A completed assessment writes review.json with the original inputs, observations, maximum absolute error and largest minus smallest dimension on each axis. A stopped series, failed print, failed shutdown observation or exceeded limit produces outside-criteria and a PowerShell error after saving the review. Equality to a limit is allowed. Less than two measurements leave spread undefined. These are simple repeatability checks with no statistical confidence claim.
 
 Keep all records private. Existing baseline and review files are never overwritten. Use a new directory after any change to the plan, settings, job or candidate.
+
+## Compare with a reference slicer
+
+Before preparation, add a reference object to the existing plan.json. Replace these example values with the actual slicer, version, specimen identifier and controlled conditions.
+
+```json
+{
+  "reference": {
+    "slicer": "PrusaSlicer",
+    "version": "2.9.8",
+    "specimen": "Calibration cube revision 3",
+    "conditions": "Same spool, nozzle, orientation, layer height and cooling time. Alternate job order."
+  }
+}
+```
+
+Use the same source geometry, machine, firmware, material lot, instrument and measurement procedure for both groups. For resin, match washing, curing and time before measurement. Retain original settings and jobs. Independently inspect the reference job using the appropriate printer software. Put a byte-for-byte copy in the trial folder as reference.job. Omega records its SHA-256 during preparation and rejects a file identical to the Omega job. It cannot check reference commands, verify matched conditions or authenticate operator observations.
+
+Use the usual prepare and review commands. The planned repeat count applies to each group. Record Omega attempts in runs.json and reference attempts in reference-runs.json using the same fields and distinct attempt IDs across both groups. If testing stops before one group starts, use [] for that group. Never resume unsafe testing to finish a comparison.
+
+In review.json, omegaOutcome and comparison.reference.outcome show separate results. Either group missing criteria fails the combined review. For each axis, comparison.deltaMm subtracts the reference maximum absolute error and spread from the corresponding Omega values. For example, errors of 0.12 and 0.08 mm give +0.04 mm, meaning Omega had the larger worst error. Incomplete runs or failed shutdown observations suppress deltas. These statistics describe this sample only.

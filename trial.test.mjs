@@ -416,3 +416,94 @@ test("resin trial stores actual mask span separately from measurement dimensions
   for (const span of baseline.inspection.maskSizeMm)
     assert.ok(Math.abs(span - 19.98675) < 1e-9);
 });
+
+async function paired(t) {
+  const context = await setup(t);
+  await context.save("plan.json", {
+    ...plan,
+    reference: {
+      slicer: "Synthetic",
+      version: "1",
+      conditions: "matched simulation",
+      specimen: "cube",
+    },
+  });
+  await writeFile(context.path("reference.job"), "synthetic job");
+  await context.perform("prepare");
+  return context;
+}
+const otherRuns = runs.map((r, i) => ({
+  ...r,
+  id: "ref" + i,
+  measuredMm: [20, 20, 20],
+}));
+test("compares max error and spread in Omega minus reference order", async (t) => {
+  const { save, path, perform } = await paired(t);
+  await save("reference-runs.json", otherRuns);
+  assert.equal(await perform("review"), "within-criteria");
+  const { comparison } = JSON.parse(await readFile(path("review.json")));
+  assert.ok(Math.abs(comparison.deltaMm[0].maxError - 0.1) < 1e-9);
+  assert.ok(Math.abs(comparison.deltaMm[0].spread - 0.1) < 1e-9);
+  assert.equal(comparison.deltaMm[2].maxError, 0);
+});
+test("reject changed reference job and reused attempts", async (t) => {
+  const { path, save, perform } = await paired(t);
+  await save("reference-runs.json", runs);
+  await assert.rejects(perform("review"), /Reused/);
+  await appendFile(path("reference.job"), "changed");
+  await assert.rejects(perform("review"), /changed/);
+});
+for (const [label, group] of [
+  ["unstarted", []],
+  ["partial", otherRuns.slice(1)],
+  ["unsafe", otherRuns.map((r) => ({ ...r, exposureStopped: false }))],
+  ["aborted", otherRuns.map((r) => ({ ...r, completed: false }))],
+]) {
+  test("withhold comparison for " + label + " reference", async (t) => {
+    const { path, save, perform } = await paired(t);
+    await save("reference-runs.json", group);
+    assert.equal(await perform("review"), "outside-criteria");
+    const review = JSON.parse(await readFile(path("review.json")));
+    assert.equal(review.omegaOutcome, "within-criteria");
+    assert.equal(review.comparison.deltaMm, null);
+    assert.match(review.issues[0], /^Reference/);
+  });
+}
+test("FDM retains dimensional differences outside tolerance and checks both shutdowns", async (t) => {
+  const { path, save, perform } = await setup(t);
+  await save("plan.json", {
+    ...plan,
+    printer: "Prusa XL 2T",
+    expectedPathMm: [2.4, 0.4, 0.2],
+    reference: {
+      slicer: "Synthetic",
+      version: "1",
+      conditions: "matched simulation",
+      specimen: "cube",
+    },
+  });
+  await writeFile(path("profile.ini"), ini);
+  await writeFile(path("job.gcode"), program);
+  await writeFile(path("reference.job"), program);
+  await assert.rejects(perform("prepare"), /Identical/);
+  await writeFile(path("reference.job"), "synthetic reference");
+  await perform("prepare");
+  await save(
+    "runs.json",
+    runs.map((r) => ({ ...r, heatersOff: true })),
+  );
+  await save("reference-runs.json", otherRuns);
+  await assert.rejects(perform("review"), /heatersOff/);
+  await save(
+    "reference-runs.json",
+    otherRuns.map((r) => ({
+      ...r,
+      heatersOff: true,
+      measuredMm: [21, 20, 20],
+    })),
+  );
+  assert.equal(await perform("review"), "outside-criteria");
+  const review = JSON.parse(await readFile(path("review.json")));
+  assert.deepEqual(review.issues, ["Reference X exceeds tolerance"]);
+  assert.ok(Math.abs(review.comparison.deltaMm[0].maxError + 0.9) < 1e-9);
+});
