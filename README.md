@@ -1,8 +1,8 @@
-# Omega 3D Print Studio Pro 1.21.0
+# Omega 3D Print Studio Pro 1.22.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.21.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.22.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
-## Preview a fillet in 1.21
+## Preview a fillet in 1.22
 
 Open **Edge fillet** or **Mesh fillet**, choose edges, set the radius and select **Preview**. Drag to orbit or scroll to zoom. Switch between **Original** and **Result** without changing the camera. **Edges** returns to the selectable wireframe. You can still use **Apply to mesh** directly if you want to skip the preview.
 
@@ -10,7 +10,17 @@ Open **Edge fillet** or **Mesh fillet**, choose edges, set the radius and select
 
 The readout compares the local mesh volumes in mm³ and gives the result’s triangle count. A negative change indicates material removed. A positive change indicates material added. This is a net change for the selected part. It does not predict how much filament or resin the slicer will use.
 
-Choose **Apply result** to commit the inspected mesh, even if you’re viewing the original. **Close** discards the preview. Changing the selection, radius or transition option clears the cached result. Switching the list filter alone keeps it. Preview shows a single part in local coordinates. Check the assembly, linked copies and plate placement after applying. Undo restores the previous project.
+Choose **Apply result** to commit the inspected mesh, even if you’re viewing the original. **Close** discards the preview. Changing the selection, radius or transition option clears the cached result. Switching the list filter alone keeps it. Undo restores the previous project.
+
+### Check the entire project
+
+On a plate with multiple parts, choose **Whole project** after previewing. The view opens automatically if a linked copy updates or a part moves. Switch between **Original** and **Result** to inspect how the change affects the assembly. Toggle **Whole project** off for a closer look at the selected part. Use **Edges** for selection in local coordinates.
+
+![Two linked boxes shown together in the fillet comparison](docs/fillet-assembly.png)
+
+Teal marks the selected part. Violet marks linked copies. Amber marks other parts whose centre or orientation changes, and grey indicates unaffected parts. The counts can overlap because an updated part may also move. The result readout includes the summed volume change across all affected parts before rounding for display. This sum counts overlapping volumes separately.
+
+Omega resolves mates and closure constraints on temporary placements before showing the result. A failed constraint leaves the live project unchanged. The placement check uses the current printer’s build volume and bounding boxes. Touching boxes may trigger a possible overlap message. Inspect actual contact surfaces before slicing.
 
 ## Blend outside corners in 1.20
 

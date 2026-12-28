@@ -1,3 +1,4 @@
+import { replaceShape } from "./fillet-assembly.mjs";
 import { filletPreview } from "./fillet-preview.mjs";
 import { recoveryPanel } from "./recovery.mjs";
 import { showReview } from "./path-panel";
@@ -1106,15 +1107,7 @@ $("export3").onclick = () => {
   }
 };
 function replaceBody(i, solid) {
-  const { group, uid, links, family, finish } = project.parts[i];
-  project.parts[i] = Object.assign(solid, {
-    group,
-    uid,
-    links,
-    family,
-    finish,
-  });
-  syncInstances(project.parts, solid);
+  replaceShape(project.parts, i, solid);
 }
 function applyShape(action, opts) {
   try {
@@ -1784,7 +1777,16 @@ function roundEdges(direct) {
   cam.up.set(0, 0, 1);
   const orbit = new OrbitControls(cam, canvas);
   orbit.enablePan = false;
-  const comparison = filletPreview(g, lines, display, cam);
+  const comparison = filletPreview(
+    g,
+    lines,
+    display,
+    cam,
+    project,
+    selected,
+    objects.children,
+    viewCache.metrics,
+  );
   const preview = $("roundPreview");
   apply.textContent = "Apply to mesh";
   $("filletViews").inert = true;

@@ -1153,3 +1153,13 @@ button {
   pointer-events: none;
   font-variant-numeric: tabular-nums;
 }
+#filletProject[hidden] {
+  display: none;
+}
+#filletViews #filletProject {
+  margin-left: 8px;
+}
+#filletStats {
+  white-space: pre-line;
+  line-height: 1.55;
+}

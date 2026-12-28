@@ -1,9 +1,20 @@
 import * as T from "three";
-import { mesh } from "./model.mjs";
+import { stageFillet } from "./fillet-assembly.mjs";
+import { center, orientation } from "./pose.mjs";
+import { mesh, check, beds } from "./model.mjs";
 import { measures } from "./stl.mjs";
 
 // Borrow the source geometry. Only the result belongs to this dialog.
-export function filletPreview(source, lines, display, camera) {
+export function filletPreview(
+  source,
+  lines,
+  display,
+  camera,
+  project,
+  index,
+  objects,
+  metrics,
+) {
   const scene = new T.Scene();
   const light = new T.DirectionalLight(0xfff5e2, 2.5);
   light.position.set(2, -3, 5);
@@ -16,8 +27,82 @@ export function filletPreview(source, lines, display, camera) {
   );
   scene.add(original);
   const bar = document.getElementById("filletViews");
-  const modes = bar.querySelectorAll("button");
+  const modes = bar.querySelectorAll("[data-view]");
   const stats = document.getElementById("filletStats");
+  const scope = document.getElementById("filletProject");
+  const linked = new T.MeshStandardMaterial({
+    color: 0xa69cff,
+    roughness: 0.55,
+  });
+  const unchanged = new T.MeshStandardMaterial({
+    color: 0x8394a7,
+    roughness: 0.65,
+  });
+  const moved = new T.MeshStandardMaterial({ color: 0xffae52, roughness: 0.5 });
+  let assembly,
+    wide = false,
+    partStats = "",
+    projectStats = "";
+  function buildAssembly(stage, volume, fmt) {
+    const group = new T.Group();
+    const bounds = new T.Box3();
+    const stages = [project.parts, stage.parts].map((parts, after) => {
+      const layer = new T.Group();
+      parts.forEach((p, i) => {
+        const geometry =
+          after && stage.changed[i] ? result.geometry : objects[i].geometry;
+        const material =
+          i === index
+            ? original.material
+            : stage.changed[i]
+              ? linked
+              : stage.moved[i]
+                ? moved
+                : unchanged;
+        const item = new T.Mesh(geometry, material);
+        item.position.copy(center(p));
+        item.quaternion.copy(orientation(p));
+        layer.add(item);
+      });
+      layer.updateMatrixWorld(true);
+      bounds.expandByObject(layer);
+      group.add(layer);
+      return layer;
+    });
+    const status = check(stages[1].children, beds[project.bed]);
+    // Use one frame for both states so translations stay visible.
+    const extent = bounds.getSize(new T.Vector3()).length();
+    if (!source.boundingBox) source.computeBoundingBox();
+    const scale =
+      (0.82 * source.boundingBox.getSize(new T.Vector3()).length()) /
+      Math.max(0.001, extent);
+    group.scale.setScalar(scale);
+    group.position
+      .copy(bounds.getCenter(new T.Vector3()))
+      .multiplyScalar(-scale);
+    const delta = stage.changed.reduce(
+      (sum, changed, i) =>
+        changed ? sum + volume - metrics(objects[i].geometry).volume : sum,
+      0,
+    );
+    const copies = stage.changed.filter(Boolean).length;
+    const count = stage.moved.filter(Boolean).length;
+    projectStats =
+      "Result · " +
+      stage.parts.length +
+      " parts · " +
+      copies +
+      " updated · " +
+      count +
+      " repositioned · " +
+      status +
+      "\nSummed Δ " +
+      (delta > 0 ? "+" : "") +
+      fmt(delta) +
+      " mm³ · Teal selected · Violet linked · Amber moved";
+    scene.add(group);
+    return group;
+  }
   let mode = "edges",
     result,
     solid,
@@ -26,8 +111,17 @@ export function filletPreview(source, lines, display, camera) {
   function show(next) {
     if (next === "result" && !result) return;
     mode = next;
-    original.visible = mode === "original";
-    if (result) result.visible = mode === "result";
+    const inProject = wide && mode !== "edges";
+    original.visible = !inProject && mode === "original";
+    if (result) result.visible = !inProject && mode === "result";
+    if (assembly) {
+      assembly.visible = inProject;
+      assembly.children[0].visible = mode === "original";
+      assembly.children[1].visible = mode === "result";
+    }
+    scope.hidden = !assembly;
+    scope.setAttribute("aria-pressed", String(inProject));
+    stats.textContent = inProject ? projectStats : partStats;
     for (const b of modes) {
       b.disabled = b.dataset.view === "result" && !result;
       b.setAttribute("aria-pressed", String(b.dataset.view === mode));
@@ -36,6 +130,13 @@ export function filletPreview(source, lines, display, camera) {
     render();
   }
   function reset() {
+    wide = false;
+    if (assembly) {
+      scene.remove(assembly);
+      assembly.clear();
+      assembly = undefined;
+    }
+    partStats = projectStats = "";
     if (result) {
       scene.remove(result);
       result.geometry.dispose();
@@ -46,6 +147,10 @@ export function filletPreview(source, lines, display, camera) {
     show("edges");
   }
   for (const b of modes) b.onclick = () => show(b.dataset.view);
+  scope.onclick = () => {
+    wide = mode === "edges" || !wide;
+    show(mode === "edges" ? "result" : mode);
+  };
   reset();
   return {
     render,
@@ -57,7 +162,8 @@ export function filletPreview(source, lines, display, camera) {
       return solid;
     },
     inspect(candidate) {
-      baseline ??= measures(source);
+      const stage = stageFillet(project, index, candidate);
+      baseline ??= metrics(source);
       result = mesh(candidate);
       result.position.set(0, 0, 0);
       result.quaternion.identity();
@@ -68,7 +174,7 @@ export function filletPreview(source, lines, display, camera) {
       const delta = volume - baseline.volume;
       const fmt = (v) =>
         v.toLocaleString("en-US", { maximumFractionDigits: 3 });
-      stats.textContent =
+      partStats =
         "Volume " +
         fmt(baseline.volume) +
         " → " +
@@ -79,11 +185,18 @@ export function filletPreview(source, lines, display, camera) {
         " mm³  ·  " +
         fmt(triangles) +
         " triangles";
+      if (stage.parts.length > 1) {
+        assembly = buildAssembly(stage, volume, fmt);
+        wide =
+          stage.changed.filter(Boolean).length > 1 || stage.moved.some(Boolean);
+      }
       solid = candidate;
       show("result");
     },
     dispose() {
       reset();
+      scope.onclick = null;
+      for (const material of [linked, unchanged, moved]) material.dispose();
       original.material.dispose();
       scene.clear();
       for (const b of modes) b.onclick = null;

@@ -969,3 +969,88 @@ test("a tapered edge between two 3 mm corners has the requested interior station
     ),
   );
 });
+import { stageFillet, replaceShape } from "./fillet-assembly.mjs";
+test("preview stages linked replacements and stack movement without mutating the plate", () => {
+  const parts = [
+    { ...part("Box"), family: 1 },
+    part("Cylinder"),
+    { ...part("Box"), family: 1, x: 60, color: "#334455", angle: 30 },
+  ];
+  mate(parts, 1, 0, "Stack", 2);
+  const before = structuredClone(parts);
+  const candidate = { ...part("Box"), h: 25 };
+  const stage = stageFillet(project(parts), 0, candidate);
+  assert.deepEqual(parts, before);
+  assert.equal(candidate.links, undefined);
+  assert.deepEqual(stage.changed, [true, false, true]);
+  assert.deepEqual(stage.moved, [true, true, true]);
+  assert.equal(stage.parts[1].z, 27);
+  assert.equal(stage.parts[2].color, "#334455");
+  assert.equal(stage.parts[2].angle, 30);
+  replaceShape(parts, 0, candidate);
+  rebuild(parts);
+  assert.equal(JSON.stringify(stage.parts), JSON.stringify(parts));
+});
+test("preview isolates loop-driver edits and rejects unreachable constraints", () => {
+  const parts = [part("Box"), part("Box"), part("Box")];
+  mate(parts, 1, 0, "Side", 3);
+  mate(parts, 2, 1, "Side", 4);
+  addLoop(parts, 0, 2, 0, 85);
+  const before = structuredClone(parts);
+  const candidate = { ...parts[1], w: 40 };
+  const stage = stageFillet(project(parts), 1, candidate);
+  assert.equal(stage.parts[0].links[0].gap, 5);
+  assert.equal(stage.parts[2].x, 85);
+  assert.deepEqual(parts, before);
+  const tall = { ...parts[0], h: 300 };
+  assert.throws(() => stageFillet(project(parts), 0, tall), /unreachable/);
+  assert.deepEqual(parts, before);
+});
+test("filleting a prism tip moves its side mate by half the width change", () => {
+  const prism = k.Manifold.extrude(
+    [
+      [
+        [0, 0],
+        [30, 15],
+        [0, 30],
+      ],
+    ],
+    20,
+  );
+  const data = prism.getMesh();
+  const points = Float32Array.from(
+    Array.from(data.triVerts).flatMap((i) => [
+      data.vertProperties[3 * i],
+      data.vertProperties[3 * i + 1],
+      data.vertProperties[3 * i + 2],
+    ]),
+  );
+  prism.delete();
+  const base = fromTriangles(k, points);
+  const round = meshRoundSession(
+    k,
+    mesh(base).geometry.attributes.position.array,
+  );
+  const edge = round({}).lines.findIndex((line) =>
+    line.every(([x]) => x === 15),
+  );
+  assert.ok(edge >= 0);
+  const parts = [base, part("Box")];
+  mate(parts, 1, 0, "Side", 2);
+  const before = structuredClone(parts);
+  const candidate = fromTriangles(
+    k,
+    round({ chosen: [edge], radius: 2 }).points,
+  );
+  const staged = stageFillet(project(parts), 0, candidate);
+  assert.ok(candidate.w < 29);
+  assert.deepEqual(staged.moved, [false, true]);
+  assert.ok(
+    Math.abs(staged.parts[1].x - before[1].x - (candidate.w - base.w) / 2) <
+      1e-6,
+  );
+  assert.deepEqual(parts, before);
+  replaceShape(parts, 0, candidate);
+  rebuild(parts);
+  assert.equal(parts[1].x, staged.parts[1].x);
+});

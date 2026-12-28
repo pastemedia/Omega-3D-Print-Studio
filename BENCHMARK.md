@@ -220,3 +220,11 @@ Using the preview-before-commit workflow in Fusion and SolidWorks as a reference
 Run `python preview_fillet_test.py` after `npm run build`. The 36 mm cube with eight corners rounded to 5 mm changed from 46,656 to 44,496.629 mm³ with 3,356 output triangles. The test independently recomputes volume from the saved vertices and indexed faces, compares cropped viewport pixels across view switches, checks cache invalidation and exercises cancellation and undo. The reported volume is based on triangle geometry and can be unreliable on open or inconsistently wound input.
 
 The browser test counts geometry requests to ensure that committing a preview does not submit another job. The inside-bracket fixture in `fillet_test.py` confirms a +30.169 mm³ gain and checks that an individual radius edit clears the previous result.
+
+## 1.22 · Whole-project fillet comparison
+
+Using in-context assembly editing in Fusion and SolidWorks as a reference, I rate fillet inspection **8/10 before and 8.5/10 after**. The comparison now includes linked parts and solver-driven changes with a shared camera frame. A preview still requires a button press. Bounding boxes cannot establish exact interference or clearance. My overall assessment remains **8.7/10** pending broader CAD coverage and physical qualification.
+
+The preview copies part records and constraint links before rebuilding. It shares read-only geometry with the viewport and uses one new mesh for all affected occurrences. A linked pair of 36 mm boxes with 5 mm blends showed a summed change of −4,318.741 mm³. The browser test checks this against twice the volume change computed from saved triangles at full precision. Summing the individually rounded display values would differ by 0.001 mm³.
+
+Run `python preview_fillet_test.py` after building for linked geometry, view switching, cancellation, commit and undo. Run `node --test cad.test.mjs` for a constrained stack, changing loop clearance, an unreachable loop and a triangular prism whose rounded tip moves its side mate. The prism test compares the predicted shift against half the change in width and the final committed pose.

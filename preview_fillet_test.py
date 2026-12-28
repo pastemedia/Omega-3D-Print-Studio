@@ -123,3 +123,47 @@ with sync_playwright() as p:
     print(
         "Mesh and CAD previews, camera comparison, invalidation, cancellation, commit and undo passed"
     )
+    page.click("#fresh")
+    page.get_by_text("Box", exact=True).click()
+    page.click("#linkCopy")
+    page.click("#assembly")
+    page.select_option("#relation", "Side")
+    page.fill("#gap", "5")
+    page.click("#mate")
+    before = parts()
+    assert len(before) == 2 and before[0]["family"] == before[1]["family"]
+    for action in ("roundClose", "roundApply"):
+        page.click("#meshRound")
+        page.click("#selectCorners")
+        page.fill("#edgeRadius", "5")
+        summary = inspect()
+        assert (
+            "2 parts · 2 updated" in summary
+            and f"Summed Δ {2*(volume-46656):,.3f}" in summary
+        ), summary
+        expect(page.locator("#filletProject")).to_have_attribute("aria-pressed", "true")
+        page.screenshot(path="dist/FilletAssembly.png")
+        assert canvas_pixels() != result
+        page.click("#filletProject")
+        assert page.locator("#filletStats").inner_text() == stats
+        page.click("#filletProject")
+        page.click("[data-view=original]")
+        original = canvas_pixels()
+        page.click("[data-view=result]")
+        assert original != canvas_pixels()
+        page.click("#" + action)
+        page.wait_for_selector("#roundDialog", state="hidden")
+        if action == "roundClose":
+            assert parts() == before
+    after = parts()
+    for a, b in zip(before, after):
+        assert all(
+            a.get(key) == b.get(key)
+            for key in ("x", "y", "z", "family", "uid", "links")
+        )
+        assert b["kind"] == "Solid"
+    assert after[0]["vertices"] == after[1]["vertices"]
+    page.click("#undo")
+    assert parts() == before
+    assert not errors, errors
+    print("Whole project comparison, linked geometry, mate retention and undo passed")
