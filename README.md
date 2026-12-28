@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.4.0
+# Omega 3D Print Studio Pro 1.5.0
 
-Standalone offline preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.4.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone offline preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.5.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 Start with the twisted vase or choose New for a blank plate. Pick a printer to set nominal build dimensions. X and Y use the bed centre, Base Z is measured from the plate before tilt. Rotation is about the centre. Use Drop to bed after tilting to set the lowest point to Z zero. Dimensions apply before rotation. Click a part or its list entry to edit it. Save a separate .omega3d project to keep parameters. The last draft is stored automatically. Ctrl+S/O, Ctrl+Z/Y, Ctrl+D and Delete are supported.
 
@@ -152,9 +152,25 @@ Profile references come from the [OrcaSlicer catalogue](https://github.com/OrcaS
 
 Resin ZIP files contain 0.1 mm inspection PNGs, manifest.json and exposure.csv. Enter normal seconds, bottom seconds and base layer count. Bottom timing applies up to that count and normal timing applies thereafter. Total exposure excludes lifts and delays. Values are examples and require resin-specific calibration. Masks omit native pixel mapping, orientation transforms, lift controls and proprietary printer encoding.
 
+## Native resin export
+
+Choose **Prusa SL1** or **Prusa SL1S SPEED**, then open **Native resin export** in the Windows app. Geometry comes from the `resources/profiles/PrusaResearchSLA.ini` printer presets distributed with the bundled slicer. The usable plate is inset from the screen. Omega translates centred coordinates to the LCD once and disables automatic rearrangement.
+
+| Model | Usable XYZ in mm | Portrait masks | Archive |
+| --- | --- | --- | --- |
+| Prusa SL1 | 118 × 66 × 150 | 1440 × 2560 | .sl1 |
+| Prusa SL1S SPEED | 127 × 80 × 150 | 1620 × 2560 | .sl1s |
+
+1. Select 0.025, 0.05 or 0.1 mm layers. Enter normal and initial exposure times calibrated for the actual resin, layer height and printer. Fade layers control the transition to normal exposure. The PNG inspection settings and supports are separate.
+2. Optional branching supports use the native slicer with 5 mm elevation and a 2 mm pad. Leave 10 mm at every bed edge and 7 mm above the model. Check for detached islands, pad conflicts, suction cups and blocked drains. Motion and other material parameters use slicer defaults.
+3. Select **Slice archive**. Review the estimated resin usage, layers and time. Changing any setting invalidates the result. **Save archive** enforces the selected model's suffix. The limit is 256 MB per archive.
+4. Open the saved file in an independent compatible viewer before printing. Inspect masks, supports, exposure and printer settings. Physical qualification remains pending. Do not rename these files for other machines. Elegoo profiles still provide inspection images only.
+
+![Native resin export](docs/native-resin.png)
+
 ## Compatibility and signing
 
-Run `npm run test:printers -- /path/to/prusa-slicer-console.exe` to exercise all eight presets with synthetic geometry. Without an executable this command checks profiles and previews only. The four Prusa configurations run native single-tool tests. The MMU3 and both XL configurations additionally exercise all tools with a 90 mm tower. A 45 mm tower exceeded the reserved depth in the five-material MMU3 fixture. Review actual purge and material settings independently. Ender and Kobra checks cover simulation G-code. Mars and Saturn checks cover contours and timing. These tests do not qualify hardware.
+Run `npm run test:printers -- /path/to/prusa-slicer-console.exe` to exercise all ten presets with synthetic geometry. Without an executable this command checks profiles and previews only. The four Prusa FDM configurations run native single-tool tests. The MMU3 and both XL configurations additionally exercise all tools with a 90 mm tower. A 45 mm tower exceeded the reserved depth in the five-material MMU3 fixture. Review actual purge and material settings independently. Ender and Kobra checks cover simulation G-code. Mars and Saturn checks cover contours and timing. Both SL1 series models exercise archive export with and without supports. These tests do not qualify hardware.
 
 The test-signed build uses a short-lived self-signed Authenticode certificate for the app and installer. Windows does not trust it by default. The public PEM is for independent inspection. Do not add it to a trusted root store. The preview has no trusted timestamp. For local reproduction, stage the unpacked build as below, then run `bash sign-preview.sh` with OpenSSL and osslsigncode installed. The script generates a temporary key, verifies signatures against the test certificate, writes separate SHA-256 sums for the signed output and removes the key.
 

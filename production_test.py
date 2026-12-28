@@ -11,10 +11,11 @@ from playwright.sync_api import sync_playwright
 
 def slice_job(job):
     code = """
-const {sliceNative}=require('./engine.cjs')
+const {sliceNative,sliceResin}=require('./engine.cjs')
 const fs=require('node:fs')
-sliceNative(process.argv[1],fs.readFileSync('fixture.ini','utf8'),
-JSON.parse(fs.readFileSync(0,'utf8'))).then(({report})=>console.log(JSON.stringify({report})))
+const job=JSON.parse(fs.readFileSync(0,'utf8'))
+const task=job.format==='resin'?sliceResin(process.argv[1],job):sliceNative(process.argv[1],fs.readFileSync('fixture.ini','utf8'),job)
+task.then(({report})=>console.log(JSON.stringify({report})))
 """
     return json.loads(subprocess.check_output(
         ['node','-e',code,sys.argv[1]],input=json.dumps(job),text=True))
@@ -61,4 +62,26 @@ with sync_playwright() as p:
     page.screenshot(path='dist/Production.png')
     page.locator('#prices input').first.fill('1900')
     assert page.is_disabled('#saveJob')
+    page.click('#closeProd')
+    page.click('#fresh')
+    page.select_option('#printer','Mars 5 Ultra')
+    assert page.is_hidden('#slaOpen')
+    page.select_option('#printer','Prusa SL1S SPEED')
+    page.get_by_text('Box',exact=True).click()
+    height=page.get_by_label('Height',exact=True)
+    height.fill('1')
+    height.press('Enter')
+    page.click('#slaOpen')
+    page.click('#slaRun')
+    assert page.is_disabled('#slaSave')
+    page.fill('#slaNormal','2.5')
+    page.fill('#slaInitial','30')
+    page.fill('#slaFade','5')
+    page.check('#slaTrees')
+    page.click('#slaRun')
+    page.wait_for_selector('#slaSave:enabled',timeout=90000)
+    assert '160 layers' in page.inner_text('#slaStatus')
+    page.screenshot(path='dist/NativeResin.png')
+    page.fill('#slaFade','6')
+    assert page.is_disabled('#slaSave')
     browser.close()

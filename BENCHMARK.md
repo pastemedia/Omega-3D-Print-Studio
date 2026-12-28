@@ -43,3 +43,13 @@ rm baseline-sculpt.mjs
 The benchmark uses one warm-up and five measured Raise strokes per implementation, alternating execution order on the same 15,872-triangle sphere. Each stroke uses 128 samples spaced around the equator, radius 3 mm and strength 0.25. It checks the same oriented triangle coordinates after normalizing starting corners and triangle order. Timing excludes UI drawing, picking, worker messaging and the comparison itself. During concurrent packaging and browser testing the median fell from 597 ms to 193 ms. This measures one complete stroke calculation and does not establish a frame rate.
 
 After the build and browser tests finished, the repeat run measured 418, 454, 314, 375 and 337 ms for 1.3 and 108, 122, 105, 89 and 107 ms for 1.4. The median fell from 375 ms to 107 ms, a 71% reduction. The bundled Windows slicer under Wine produced 184 layers from a voxel-remeshed box with an Inflate stroke. No hardware was connected.
+
+## 1.5 native resin review
+
+Omega uses the PrusaSlicer SLA engine for the SL1 and SL1S SPEED. The comparison with dedicated resin tools such as Lychee and CHITUBOX is limited to export workflow. Broader hardware coverage, independent island analysis, per-layer mask editing and physical validation are still missing. The subjective overall score moves from 7.7 to 7.9 out of 10.
+
+The compatibility matrix now covers ten configurations. Four Prusa FDM configurations and two Prusa resin models exercise native slicing. Ender and Kobra exercise simulated motion. Mars and Saturn exercise layer previews and timing. These are software checks.
+
+- Run `npm run test:printers -- /path/to/prusa-slicer` for both 20-layer resin plates and 160-layer branching support fixtures. The Windows 2.9.8 engine ran under Wine. The tests caught the engine's default material override resetting the fade count. Omega now supplies both settings and compares the archive against the requested count.
+- Run `python resin_test.py /path/to/prusa-slicer` with Pillow installed. The test decodes every mask for an off-centre rectangle on each machine. It checks that the centre is within 0.1 mm of the intended placement and the last layer's width and depth are within 0.15 mm. It also damages an intermediate PNG and checks that Omega rejects the archive.
+- In production the app checks model, display, exposure, supports, layer numbering, physical height and the PNG headers and chunk checksums. These checks do not detect every printability problem. The test files are synthetic and must not be printed.

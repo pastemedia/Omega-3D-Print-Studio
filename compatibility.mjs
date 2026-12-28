@@ -5,7 +5,8 @@ import { beds, part } from "./model.mjs";
 import { prepare, layer, gcode } from "./slice.mjs";
 import { exposure, header, footer } from "./process.mjs";
 import { machines, profileFor } from "./driver.mjs";
-import { sliceNative } from "./production.mjs";
+import { slaMachines } from "./sla.mjs";
+import { sliceNative, sliceResin } from "./production.mjs";
 const template = await readFile(
   new URL("./fixture.ini", import.meta.url),
   "utf8",
@@ -79,6 +80,22 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
       112,
     );
     result += " · resin contours and timing";
+    if (engine && slaMachines[bed]) {
+      for (const trees of [false, true]) {
+        const { report } = await sliceResin(engine, {
+          project,
+          settings: { normal: 2.5, bottom: 30, step: 0.05, fade: 5, trees },
+        });
+        assert.equal(report.layers, trees ? 160 : 20);
+        result +=
+          " · " +
+          report.layers +
+          " native ." +
+          report.ext +
+          " layers" +
+          (trees ? " with branching supports and pad" : "");
+      }
+    }
   } else {
     const text =
       header(bed) +

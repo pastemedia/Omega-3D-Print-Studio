@@ -1,3 +1,4 @@
+import { slaMachines } from "./sla.mjs";
 import { maxBinary } from "./dense.mjs";
 import { adjustable, addLoop } from "./design.mjs";
 import { center, surfaceAnchor } from "./pose.mjs";
@@ -238,6 +239,7 @@ function endPicking() {
   $("brush").onchange();
 }
 function refresh() {
+  $("slaOpen").hidden = !Object.hasOwn(slaMachines, project.bed);
   endPicking();
   if (stroke) finishStroke({ pointerId: stroke.id, type: "cancel" });
   selected = Math.max(0, Math.min(selected, project.parts.length - 1));
@@ -1176,7 +1178,9 @@ $("make").onclick = () => {
   $("saveJob").hidden = $("native").hidden = !machine;
   $("prodHelp").textContent = machine
     ? "Built-in PrusaSlicer 2.9.8 · Select your trusted printer INI. Overrides apply to this job only. Check temperatures and purging in the profile. Review G-code in an independent viewer before use."
-    : "Cost estimate only for this printer. Use a matching manufacturer slicer for machine output.";
+    : slaMachines[project.bed]
+      ? "Use Native resin export to slice a printer archive. This panel estimates model cost."
+      : "Cost estimate only for this printer. Use a matching manufacturer slicer for machine output.";
   const assignments = colors.map((color, i) => {
     const label = document.createElement("label"),
       sel = document.createElement("select"),
@@ -1879,3 +1883,91 @@ function roundEdges(direct) {
     });
   run(job);
 }
+
+const slaDialog = $("slaDialog");
+const slaControls = [...slaDialog.querySelectorAll("input,select")];
+const slaStatus = $("slaStatus");
+const slaSave = $("slaSave");
+let slaBusy = false;
+slaDialog.oncancel = (e) => {
+  if (slaBusy) e.preventDefault();
+};
+$("slaClose").onclick = () => slaDialog.close();
+$("slaOpen").onclick = () => {
+  const spec = slaMachines[project.bed];
+  if (!spec) return;
+  $("slaTitle").textContent = project.bed + " · Native resin";
+  $("slaScreen").textContent =
+    spec.pixels +
+    " × 2560 px · ." +
+    spec.model.toLowerCase() +
+    " · PrusaSlicer";
+  $("slaNormal").value = $("slaInitial").value = "";
+  $("slaFade").value = "10";
+  $("slaStep").value = "0.05";
+  $("slaTrees").checked = false;
+  slaSave.disabled = true;
+  $("slaRun").disabled = !bridge;
+  slaStatus.textContent = bridge
+    ? "Enter exposure times for this printer and resin."
+    : "Native export requires the Windows desktop app.";
+  slaDialog.showModal();
+};
+slaDialog.oninput = () => {
+  slaSave.disabled = true;
+  slaStatus.textContent = "Slice again to apply changes.";
+};
+$("slaRun").onclick = async () => {
+  const settings = {
+    step: +$("slaStep").value,
+    normal: $("slaNormal").valueAsNumber,
+    bottom: $("slaInitial").valueAsNumber,
+    fade: $("slaFade").valueAsNumber,
+    trees: $("slaTrees").checked,
+  };
+  if (
+    !slaControls.every((el) => el.checkValidity()) ||
+    !Number.isFinite(settings.normal) ||
+    !Number.isFinite(settings.bottom) ||
+    settings.bottom < settings.normal ||
+    !Number.isInteger(settings.fade)
+  ) {
+    slaStatus.textContent =
+      "Enter valid exposures and a whole fade count. Initial exposure must be at least normal exposure.";
+    return;
+  }
+  const controls = [...slaControls, $("slaClose"), $("slaRun")];
+  slaSave.disabled = true;
+  slaBusy = true;
+  controls.forEach((el) => (el.disabled = true));
+  slaStatus.textContent = "Slicing and checking the archive…";
+  try {
+    const { report, error } = await bridge.slice({
+      format: "resin",
+      project,
+      settings,
+    });
+    if (error) throw Error(error);
+    slaStatus.textContent =
+      report.layers +
+      " layers · " +
+      report.ml.toFixed(2) +
+      " ml · " +
+      Math.ceil(report.seconds / 60) +
+      " min estimated · Ready for review";
+    slaSave.disabled = false;
+  } catch (e) {
+    slaStatus.textContent = e.message;
+  } finally {
+    slaBusy = false;
+    controls.forEach((el) => (el.disabled = false));
+  }
+};
+slaSave.onclick = async () => {
+  try {
+    if (await bridge.save())
+      slaStatus.textContent = "Archive saved. Inspect before printing.";
+  } catch (e) {
+    slaStatus.textContent = e.message;
+  }
+};

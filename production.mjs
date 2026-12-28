@@ -85,3 +85,4 @@ export async function sliceNative(
     await rm(dir, { recursive: true, force: true });
   }
 }
+export { sliceResin } from "./resin.mjs";

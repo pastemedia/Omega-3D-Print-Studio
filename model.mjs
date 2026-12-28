@@ -1,3 +1,4 @@
+import { slaMachines } from "./sla.mjs";
 import { unpack } from "./dense.mjs";
 import { orientation } from "./pose.mjs";
 import { assembliesOK, featureOK } from "./design.mjs";
@@ -11,6 +12,9 @@ export const beds = {
   "Kobra S1": [250, 250, 250, "FDM"],
   "Mars 5 Ultra": [153, 77, 165, "Resin"],
   "Saturn 4 Ultra 16K": [211, 118, 220, "Resin"],
+  ...Object.fromEntries(
+    Object.entries(slaMachines).map(([name, s]) => [name, s.bed]),
+  ),
 };
 export const shapes = [
   "Vase",

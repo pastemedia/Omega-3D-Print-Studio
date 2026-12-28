@@ -1,7 +1,7 @@
 const { dialog, ipcMain } = require("electron");
 const { join } = require("node:path");
 const fs = require("node:fs/promises");
-const { sliceNative } = require("./engine.cjs");
+const { sliceNative, sliceResin } = require("./engine.cjs");
 module.exports = function install(win) {
   let executable,
     output,
@@ -27,6 +27,11 @@ module.exports = function install(win) {
         "prusa-slicer-console.exe",
       );
       await fs.access(executable);
+      if (job?.format === "resin") {
+        const { bytes, report } = await sliceResin(executable, job);
+        output = { bytes, ext: report.ext };
+        return { report };
+      }
       const config = await pick(
         "Select trusted PrusaSlicer exported config",
         "ini",
@@ -38,7 +43,7 @@ module.exports = function install(win) {
         await fs.readFile(config, "utf8"),
         job,
       );
-      output = bytes;
+      output = { bytes, ext: "gcode" };
       return { report };
     } catch (err) {
       return { error: String(err.stderr || err.message).slice(0, 650) };
@@ -48,13 +53,13 @@ module.exports = function install(win) {
   });
   ipcMain.handle("job:save", async (e) => {
     if (e.sender !== win.webContents || busy || !output) return false;
-    const bytes = output;
+    const { bytes, ext } = output;
     const { filePath } = await dialog.showSaveDialog(win, {
-      title: "Save for independent toolpath review",
-      defaultPath: "Omega-plate.gcode",
-      filters: [{ name: "G-code", extensions: ["gcode"] }],
+      title: "Save for independent review",
+      defaultPath: "plate." + ext,
+      filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
     });
-    if (!filePath || !filePath.toLowerCase().endsWith(".gcode")) return false;
+    if (!filePath || !filePath.toLowerCase().endsWith("." + ext)) return false;
     await fs.writeFile(filePath, bytes);
     return true;
   });

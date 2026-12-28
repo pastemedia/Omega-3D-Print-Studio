@@ -632,3 +632,34 @@ button {
 .operation:has(input[type="checkbox"]:not(:checked)) > div {
   opacity: 0.65;
 }
+#slaOpen {
+  width: 100%;
+  margin-top: 8px;
+  color: #60dfc4;
+}
+#slaDialog {
+  width: min(520px, 94vw);
+}
+#slaDialog p {
+  line-height: 1.6;
+  color: #b5c5d6;
+}
+#slaDialog #slaStatus,
+#slaDialog #slaScreen {
+  color: #79ead2;
+}
+#slaTrees {
+  accent-color: #60dfc4;
+  width: auto;
+}
+.slaGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 20px 0;
+}
+.slaGrid input,
+.slaGrid select {
+  margin-top: 6px;
+  width: 100%;
+}
