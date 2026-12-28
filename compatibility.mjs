@@ -100,7 +100,7 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
       });
       assert.ok(report.grams[0] > 0 && bytes.toString().includes("G1 X"));
       assert.equal(
-        inspectFilament(bytes, bed, profileFor(bed, ini)).layers,
+        inspectFilament(bytes, bed, profileFor(bed, ini), [12, 12, 1]).layers,
         report.layers,
       );
       row.native.push(fdmEvidence("single", report));
@@ -171,8 +171,11 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
         }
         const multi = await sliceNative(engine, positive, multiJob);
         assert.equal(
-          inspectFilament(multi.bytes, bed, profileFor(bed, positive)).tools
-            .length,
+          inspectFilament(multi.bytes, bed, profileFor(bed, positive), [
+            12 + 22 * (spec.tools - 1),
+            12,
+            1,
+          ]).tools.length,
           spec.tools,
         );
         const text = multi.bytes.toString();

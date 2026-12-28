@@ -724,3 +724,9 @@ Subjective traceability for physical trials rose from 3 to 7 out of 10. Records 
 Schema 1 trial records accepted a nonempty placeholder with the expected filename. Schema 2 checks the bytes used for the job digest and records inspection results. Twelve additional regression tests cover placeholders, mismatched settings, missing deposition, heater holds and effective first layer height. Under Wine, all seven single-tool and multicolour filament fixtures and all four native resin archives passed content inspection. Two deliberately incomplete XL shutdown jobs were rejected. The separate pressure trial was excluded from this comparison.
 
 Subjective trial traceability rose from 7.0 to 8.0 out of 10. Matching settings and reviewing commands or masks do not prove geometry identity, print success or hardware safety. Overall readiness remains 8.7 out of 10.
+
+## 1.55 filament model dimensions
+
+The earlier recorder accepted an annotated filament job even if the model size differed from the trial plan. The new tests reject independent X, Y and top Z mismatches, missing model annotations and a wrong-size job with an otherwise matching profile. Further cases verify exclusion of non-model paths and analytical arc extrema. Seven packaged slicer fixtures passed the coarse check under Wine. They covered four 12 × 12 × 1 mm single-tool jobs and three multi-tool layouts spanning 34 or 100 mm along X.
+
+The check estimates the combined envelope, including toolpath width. It does not compare geometry or establish physical tolerances. Subjective trial traceability improved from 8.0 to 8.3 out of 10. Overall readiness stays at 8.7 pending independent printer and trusted Windows tests.

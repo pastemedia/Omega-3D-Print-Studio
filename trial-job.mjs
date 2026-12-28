@@ -4,7 +4,7 @@ import { reviewPaths } from "./path-review.mjs";
 import { reviewResin, resinPlan } from "./resin.mjs";
 import { part } from "./model.mjs";
 
-export function inspectFilament(bytes, printer, conf) {
+export function inspectFilament(bytes, printer, conf, expectedMm) {
   assert(!bytes.includes(0), "Expected text G-code");
   const text = new TextDecoder("utf8", { fatal: true })
     .decode(bytes)
@@ -72,7 +72,34 @@ export function inspectFilament(bytes, printer, conf) {
   );
   checkLayerHeights(embedded, [...tools]);
   checkLayerHeights(conf, [...tools]);
-  return { layers: summary.layers, tools: [...tools], warnings };
+  const modelBounds = summary.modelBounds;
+  if (expectedMm !== undefined) {
+    assert(
+      Array.isArray(expectedMm) &&
+        expectedMm.length === 3 &&
+        expectedMm.every((n) => Number.isFinite(n) && n > 0),
+      "Invalid expected path dimensions",
+    );
+    assert(modelBounds, "Missing model feature annotations or extrusion width");
+    const allowance = [
+      modelBounds.widestMm,
+      modelBounds.widestMm,
+      Number(conf.layer_height),
+    ];
+    for (const [i, actual] of modelBounds.sizeMm.entries()) {
+      assert(
+        Math.abs(actual - expectedMm[i]) <= allowance[i] + 0.001,
+        "Model path " +
+          "XYZ"[i] +
+          " mismatch. Expected " +
+          expectedMm[i] +
+          " mm, found " +
+          actual.toFixed(3) +
+          " mm.",
+      );
+    }
+  }
+  return { layers: summary.layers, tools: [...tools], warnings, modelBounds };
 }
 export async function inspectResin(bytes, plan, settings) {
   // The reference box supplies only the expected Z extent and screen settings.

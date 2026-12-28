@@ -126,6 +126,7 @@ with sync_playwright() as p:
     page.click('#pathOpen')
     page.wait_for_selector('#pathStatus:has-text("Layer 1 /")')
     assert "nozzle 200" in page.inner_text('#pathHeat')
+    assert "top Z" in page.inner_text('#pathModel')
     page.check('#pathTravel')
     assert "T1" in page.inner_text("#toolKey")
     page.screenshot(path="dist/FirstLayer.png")

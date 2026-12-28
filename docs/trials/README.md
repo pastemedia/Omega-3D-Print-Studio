@@ -32,7 +32,13 @@ For resin, include the following values in settings.json and retain any other ef
 
 The recorder checks the archive against the expected model, screen, exposure, support settings and height. It scans every layer for damaged masks, blank layers and island candidates. Resolve flagged layers before starting a trial. Archives are limited to 256 MB. The scan cannot prove support strength, geometry identity or print success.
 
-Both stages use schema 2 trial records. A previous schema 1 baseline lacks job inspection results. Preserve prior records with the matching checkout and start any new trial in a fresh folder.
+### Filament job dimensions
+
+By default the recorder compares the estimated model path spans in X and Y and the highest deposited model Z with nominalMm. Use one part in its measurement orientation for a direct comparison. If a planned rotation, multi-part layout, raft or scale compensation changes the expected envelope, enter its independently calculated dimensions as three positive millimetre values in expectedPathMm before preparation. Keep nominalMm for the actual precision measurements. Do not copy the detected size into the plan to clear a mismatch.
+
+The coarse check allows one maximum model bead width in X and Y, one nominal layer in Z and 0.001 mm for rounding. It ignores travel, skirt, supports and purge paths by feature annotation. Missing model annotations prevent preparation. This check cannot distinguish parts with the same bounds or verify the detailed shape. Resin trials continue to check the model height and masks separately.
+
+Both stages use schema 3 trial records. Older baselines lack the filament size check. Preserve prior records with the matching checkout and start any new trial in a fresh folder.
 
 From the repository root run the following in PowerShell.
 

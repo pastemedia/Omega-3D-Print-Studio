@@ -1,6 +1,12 @@
-# Omega 3D Print Studio Pro 1.54.0
+# Omega 3D Print Studio Pro 1.55.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.54.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.55.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Filament model dimensions in 1.55
+
+After a native filament slice, open the path viewer and look under **Whole job**. The displayed estimate covers all annotated model paths together. X and Y include extrusion width and the extremes of curved moves. Top Z is the highest model deposition above the build plate. It includes any elevation caused by a raft.
+
+The estimate uses the indicated bead width or the configured nozzle diameter when width is unavailable. Skirts, supports, purge towers, custom moves and travel are excluded by annotation. If the model moves cannot be identified, the viewer reports dimensions unavailable. Check the geometry and orientation separately. The [physical trial workflow](docs/trials/README.md) now compares these estimates with planned dimensions before creating a baseline.
 
 ## Mixed nozzle layer checks in 1.54
 
@@ -665,7 +671,7 @@ Run `npm run test:printers -- /path/to/prusa-slicer-console.exe` to exercise all
 
 Append `--report new-file.json` to the native command to save the results. Run `npm run test:printers -- --report preview.json` for preview checks alone. Both commands refuse to overwrite an existing report.
 
-[Recorded 1.54.0 results under Wine](docs/printer-checks-1.54.0.json) cover ten presets. Never print the synthetic fixtures.
+[Recorded 1.55.0 results under Wine](docs/printer-checks-1.55.0.json) cover ten presets. Never print the synthetic fixtures.
 
 | Configurations | Software evidence |
 | --- | --- |

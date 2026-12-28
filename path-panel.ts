@@ -402,6 +402,11 @@ export function showReview(bridge, report, bed, download) {
     " m extruding · " +
     (summary.travel / 1000).toFixed(2) +
     " m travel";
+  $("pathModel").textContent = summary.modelBounds
+    ? "Model paths · X × Y × top Z ≈ " +
+      summary.modelBounds.sizeMm.map((n) => n.toFixed(2)).join(" × ") +
+      " mm"
+    : "Model path dimensions unavailable";
   $("pathHeat").textContent =
     "Peak targets · nozzle " +
     summary.nozzle +

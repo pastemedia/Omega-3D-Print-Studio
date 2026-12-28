@@ -22,6 +22,17 @@ const modal = new Set([
   "M220",
   "M221",
 ]);
+const modelFeatures = new Set([
+  "Perimeter",
+  "External perimeter",
+  "Overhang perimeter",
+  "Internal infill",
+  "Solid infill",
+  "Top solid infill",
+  "Bridge infill",
+  "Gap fill",
+  "Ironing",
+]);
 function replay(text, s, events) {
   for (const row of text.matchAll(/[^\n]*\n|[^\n]+$/g)) {
     s.line++;
@@ -37,6 +48,7 @@ function replay(text, s, events) {
       s.beadWidth = width > 0 && width <= 20 ? width : 0;
     }
     if (raw.startsWith(";TYPE:")) {
+      s.model = modelFeatures.has(raw.slice(6).trim());
       s.custom = raw === ";TYPE:Custom";
       s.wipe = raw === ";TYPE:Wipe tower";
     }
@@ -381,6 +393,14 @@ export function reviewPaths(
   };
   const nozzle = nozzleReview(profile, head),
     initial = { ...state };
+  const diameters = profile.nozzle_diameter?.split(",").map(Number) ?? [];
+  let left = Infinity,
+    right = -Infinity,
+    front = Infinity,
+    back = -Infinity,
+    top = 0,
+    widest = 0,
+    missingWidth = false;
   let unverifiedHeat;
   const warnings = new Set(),
     layers = [],
@@ -439,6 +459,19 @@ export function reviewPaths(
     move(x, y, u, v, deposit, arc, s, rate, z) {
       nozzle.observe(x, y, u, v, deposit, arc, s, rate, z);
       if (deposit) {
+        if (s.model) {
+          const width = s.beadWidth || diameters[s.tool];
+          if (!Number.isFinite(width) || width <= 0) missingWidth = true;
+          else {
+            const radius = width / 2;
+            left = Math.min(left, (arc?.minX ?? Math.min(x, u)) - radius);
+            right = Math.max(right, (arc?.maxX ?? Math.max(x, u)) + radius);
+            front = Math.min(front, (arc?.minY ?? Math.min(y, v)) - radius);
+            back = Math.max(back, (arc?.maxY ?? Math.max(y, v)) + radius);
+            top = Math.max(top, s.Z, z ?? 0);
+            widest = Math.max(widest, width);
+          }
+        }
         trace?.deposit?.(s);
         summary.extrusions++;
         const tool = flow[s.tool],
@@ -491,6 +524,14 @@ export function reviewPaths(
   if (tower && !state.towerSeen)
     throw Error("No annotated tower extrusion found.");
   if (!summary.extrusions) throw Error("No annotated layer extrusion found.");
+  // Combined XY extents and peak model Z above the build plate.
+  summary.modelBounds =
+    missingWidth || !widest
+      ? null
+      : {
+          sizeMm: [right - left, back - front, top],
+          widestMm: widest,
+        };
   summary.layers = layers.length;
   summary.heaters = [...heaters.values()];
   summary.uploadBlocks = summary.heaters

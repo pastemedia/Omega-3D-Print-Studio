@@ -6,6 +6,7 @@
   "instrument": "",
   "repeats": null,
   "nominalMm": [null, null, null],
+  "expectedPathMm": null,
   "toleranceMm": null,
   "maxSpreadMm": null
 }

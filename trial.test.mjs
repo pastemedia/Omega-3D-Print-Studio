@@ -158,6 +158,7 @@ const program = [
   "M83",
   ";LAYER_CHANGE",
   "G1 X10 Y10 Z0.2 F600",
+  ";TYPE:External perimeter",
   "G1 X12 E1",
   "M104 S0",
   "; prusaslicer_config = begin",
@@ -235,7 +236,11 @@ test("do not accept repository test config as physical FDM evidence", async (t) 
 
 test("FDM record links the job and reports a failed shutdown", async (t) => {
   const { perform, path, save } = await setup(t);
-  await save("plan.json", { ...plan, printer: "Prusa XL 2T" });
+  await save("plan.json", {
+    ...plan,
+    printer: "Prusa XL 2T",
+    expectedPathMm: [2.4, 0.4, 0.2],
+  });
   await writeFile(path("profile.ini"), ini);
   await writeFile(path("job.gcode"), program);
   await perform("prepare");
@@ -310,4 +315,72 @@ test("first layer percentages compare as effective millimetres", () => {
       }),
     /First layer height mismatch/,
   );
+});
+
+const measure = (s, expected) =>
+  inspectFilament(
+    Buffer.from(s),
+    "Prusa XL 2T",
+    profileFor("Prusa XL 2T", ini),
+    expected,
+  );
+for (const [axis, expected] of [
+  ["X", [20, 0.4, 0.2]],
+  ["Y", [2.4, 20, 0.2]],
+  ["Z", [2.4, 0.4, 20]],
+])
+  test("reject wrong model extent on " + axis, () => {
+    assert.throws(
+      () => measure(program, expected),
+      new RegExp("Model path " + axis + " mismatch"),
+    );
+  });
+test("exclude supports, skirts, travel, purge and end lift from size", () => {
+  const varied = program.replace(
+    "M104 S0",
+    [
+      ";TYPE:Skirt/Brim",
+      "G1 X30 E1",
+      ";TYPE:Support material",
+      "G1 X40 E1",
+      ";TYPE:Wipe tower",
+      "G1 X60 E1",
+      "G1 Z40",
+      "M104 S0",
+    ].join("\n"),
+  );
+  const size = measure(varied, [2.4, 0.4, 0.2]).modelBounds.sizeMm;
+  assert.deepEqual(
+    size.map((n) => +n.toFixed(3)),
+    [2.4, 0.4, 0.2],
+  );
+});
+test("include circular extrema and declared width", () => {
+  const circle = program.replace(
+    "G1 X12 E1",
+    ";WIDTH:0.6\nG2 X10 Y10 I5 J0 E1",
+  );
+  const result = measure(circle, [10.6, 10.6, 0.2]);
+  assert.deepEqual(
+    result.modelBounds.sizeMm.map((n) => +n.toFixed(3)),
+    [10.6, 10.6, 0.2],
+  );
+});
+test("reject missing model roles when a size is required", () => {
+  assert.throws(
+    () =>
+      measure(
+        program.replace(";TYPE:External perimeter", ";TYPE:Support material"),
+        [2.4, 0.4, 0.2],
+      ),
+    /Missing model/,
+  );
+});
+test("a trial cannot silently accept a different size with the same profile", async (t) => {
+  const { perform, path, save } = await setup(t);
+  await save("plan.json", { ...plan, printer: "Prusa XL 2T" });
+  await writeFile(path("profile.ini"), ini);
+  await writeFile(path("job.gcode"), program);
+  await assert.rejects(perform("prepare"), /Model path X mismatch/);
+  await assert.rejects(readFile(path("baseline.json")), { code: "ENOENT" });
 });

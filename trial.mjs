@@ -168,7 +168,12 @@ export async function trial(action, candidate, folder) {
       "Settings or job changed",
     );
   const inspection = fdm
-    ? inspectFilament(bytes, plan.printer, config)
+    ? inspectFilament(
+        bytes,
+        plan.printer,
+        config,
+        plan.expectedPathMm ?? plan.nominalMm,
+      )
     : await inspectResin(bytes, plan, config);
   assert.equal(
     await hash(profile),
@@ -176,7 +181,7 @@ export async function trial(action, candidate, folder) {
     "Settings changed during inspection",
   );
   const evidence = {
-    schema: 2,
+    schema: 3,
     inspection,
     version,
     printer: plan.printer,
