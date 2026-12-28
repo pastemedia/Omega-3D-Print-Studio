@@ -1,16 +1,26 @@
-# Omega 3D Print Studio Pro 1.39.0
+# Omega 3D Print Studio Pro 1.40.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.39.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.40.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Check travel beside printed lines in 1.40
+
+A nozzle can pass too close even if its centre never crosses the extrusion centreline. In **Review native toolpaths**, choose **Next flagged move**. For an off-centre warning, the panel gives the XY distance between the two paths at the flagged location, the travelling nozzle’s nominal opening diameter and the width of the deposited line. **Export flagged moves** includes these values in millimetres. Blank width fields indicate a direct centreline crossing.
+
+![Off-centre nozzle travel with 0.25 mm separation, 0.4 mm opening and 0.6 mm printed width](docs/bead.png)
+
+For a 0.4 mm nozzle and a 0.6 mm line the combined radius is 0.5 mm. The review holds upload if the separation falls below 0.5 mm where the tip is more than 0.01 mm lower than the earlier print height. Pure tangency is allowed. On sloped moves Omega considers the part of the path satisfying the height condition. A raised endpoint alone cannot clear the whole move.
+
+Omega reads the current slicer `;WIDTH:` annotation in millimetres. If it is missing or invalid, the estimate uses the depositing tool’s configured nozzle diameter. The travelling tool can have a different diameter. The opening is a proxy for the tip. The outside metal can extend farther, and a nominal line can differ from deposited material. These results need independent review.
 
 ## Review low nozzle travel in 1.39
 
-After native filament slicing, open **Review native toolpaths**. If a travel move crosses a previously deposited centreline more than 0.01 mm below its commanded height, Omega holds server upload. This also covers vertical descents onto an earlier line. Choose **Next crossing** to open the travel layer, show travel and mark the crossing with a red ring at full playback. The panel shows the original extrusion and travel line numbers, XY position and both Z heights in millimetres. **Export crossings** saves CSV evidence for profile review.
+After native filament slicing, open **Review native toolpaths**. If a travel move crosses a previously deposited centreline more than 0.01 mm below its commanded height, Omega holds server upload. This also covers vertical descents onto an earlier line. Choose **Next flagged move** to open the travel layer, show travel and mark the crossing with a red ring at full playback. The panel shows the original extrusion and travel line numbers, XY position and both Z heights in millimetres. **Export flagged moves** saves CSV evidence for profile review.
 
 ![Synthetic review showing a nozzle at Z 1 crossing a path deposited at Z 2](docs/nozzle.png)
 
 The check reports one witness per travel command, up to 100 commands. A computation limit holds upload and marks available results as partial. Inspect the profile, travel sequence and Z lifts before slicing again. A held job can be saved for offline review. Do not print it.
 
-**Scope.** The check uses known coordinates in annotated print layers. It skips custom sections, startup code and unknown positions. Arcs use the same approximate chords as the viewer. A centreline crossing is a warning based on commanded positions. The check does not model bead width, actual solid occupancy below a bridge, warping, nozzle shape, adjacent tools, printer-head housing or firmware motion. A clear result cannot establish physical clearance.
+**Scope.** The check uses known coordinates in annotated print layers. It skips custom sections, startup code and unknown positions. Arcs use the same approximate chords as the viewer. A centreline crossing is a warning based on commanded positions. The check does not measure actual bead dimensions, solid occupancy below a bridge, warping, the outer nozzle shape, adjacent tools, printer-head housing or firmware motion. A clear result cannot establish physical clearance.
 
 ## Check rotation paths in 1.38
 

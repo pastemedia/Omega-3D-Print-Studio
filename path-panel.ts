@@ -126,14 +126,24 @@ export function showReview(bridge, report, bed, download) {
       h.x.toFixed(2) +
       " · Y " +
       h.y.toFixed(2) +
-      " mm";
+      " mm" +
+      (h.separation === undefined
+        ? ""
+        : "\nXY offset " +
+          h.separation.toFixed(3) +
+          " mm\nNozzle Ø " +
+          h.diameter +
+          " · Line " +
+          h.width.toFixed(3) +
+          " mm" +
+          (h.estimated ? " (estimated)" : ""));
     jump(h.layer);
   };
   $("nozzleCsv").onclick = () =>
     download(
       "nozzle.csv",
       [
-        "travel_layer,travel_line,extrusion_layer,extrusion_line,x_mm,y_mm,tip_z_mm,printed_z_mm,arc_approximation,partial",
+        "travel_layer,travel_line,extrusion_layer,extrusion_line,x_mm,y_mm,tip_z_mm,printed_z_mm,arc_approximation,partial,xy_offset_mm,nozzle_diameter_mm,bead_width_mm,estimated_width",
         ...crossings.map((h) =>
           [
             h.layer,
@@ -146,6 +156,10 @@ export function showReview(bridge, report, bed, download) {
             h.printed,
             h.arc,
             review.limited,
+            h.separation,
+            h.diameter,
+            h.width,
+            h.estimated,
           ].join(","),
         ),
       ].join("\r\n") + "\r\n",

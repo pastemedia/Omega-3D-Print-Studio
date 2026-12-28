@@ -457,3 +457,18 @@ Run `node --test --test-name-pattern="nozzle benchmark" path-review.test.mjs`. A
 The first pass indexes low travel chords in 8 mm XY cells. Jobs without candidates skip the second replay. Otherwise only earlier extrusion chords can flag each candidate. To bound cost, the check holds upload when incomplete at 100 flagged commands, over 200,000 cell references or over 5 million candidate visits. The thresholds are implementation limits.
 
 Subjective nozzle travel review **2.0 → 6.5/10**. Overall engineering readiness **8.7 → 8.7/10**. This is a centreline screen. Volumetric deposition, printer-specific head geometry and physical qualification are still open.
+
+## 1.40 nozzle opening and bead width
+
+Compare the same low parallel moves in Omega 1.39 and 1.40. The synthetic profile uses a 0.4 mm opening and a 0.6 mm extrusion. Six offsets from 0.05 through 0.49 mm run on both sides of an 8 mm spatial grid boundary. The old check required the centrelines to intersect.
+
+| Test | 1.39 | 1.40 |
+| --- | ---: | ---: |
+| Low off-centre passes held | 0/12 | 12/12 |
+| Raised passes accepted | 12/12 | 12/12 |
+| Wider gaps accepted | 12/12 | 12/12 |
+| Tangent passes accepted | 2/2 | 2/2 |
+
+Run `node --test --test-name-pattern="bead width benchmark" path-review.test.mjs`. Separate cases check dual nozzles, estimated widths and a rising move with a clear centreline and low side. The browser test checks the 0.25 mm witness and CSV fields. The review searches a clipped set of paired travel and extrusion positions so the height and XY conditions must hold together.
+
+Subjective nozzle travel review **6.5 → 7.3/10**. Overall readiness **8.7 → 8.7/10**. The screen uses nominal geometry and cannot certify head clearance. Measured equipment envelopes and physical trials remain outstanding.

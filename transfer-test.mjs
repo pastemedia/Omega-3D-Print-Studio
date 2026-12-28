@@ -74,6 +74,8 @@ try {
         if (crossing)
           args[1] +=
             "\nlayer_gcode = ;TYPE:Perimeter\\nG1 X20 Y20 Z2 F600\\nG1 X40 E1\\nG1 Y10\\nG1 X30 Z1\\nG1 Y30\\nG1 Z[layer_z]\n";
+        if (crossing === "offset")
+          args[1] = args[1].replace("G1 X30 Z1", "G1 X40.25 Z1");
         if (cold) args[1] += "\nlayer_gcode = M104 T0 S0\n";
         if (hold)
           args[1] = args[1].replace(
@@ -186,6 +188,18 @@ try {
   );
   assert.equal(confirmation, undefined);
   assert.equal(received, undefined);
+  crossing = "offset";
+  const offset = await handlers["job:slice"](event, job);
+  assert.ok(!offset.error, offset.error);
+  const near = offset.report.path.nozzleReview.hits[0];
+  assert.ok(Math.abs(near.separation - 0.25) < 1e-8);
+  assert.equal(near.diameter, 0.4);
+  assert.match(
+    (await handlers["job:network"](event, { target })).error,
+    /Upload held.*near extrusion line/,
+  );
+  assert.equal(received, undefined);
+  assert.equal(confirmation, undefined);
   crossing = false;
   badProfile = true;
   const failed = await handlers["job:slice"](event, job);

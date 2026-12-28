@@ -28,6 +28,67 @@ function crossing(t, x, y, u, v, z, end) {
     point(Math.max(0, Math.min(f, g))) || point(Math.min(1, Math.max(f, g)))
   );
 }
+// Segment fractions f (travel) and g (extrusion) lie in the unit square.
+// Clip that square by the vertical clearance requirement. Unless the XY
+// centrelines intersect, the closest pair lies on a clipped boundary edge.
+function footprint(t, x, y, u, v, z, end, width, estimated) {
+  const radius = (width + t.diameter) / 2;
+  if (
+    !(radius > 0) ||
+    Math.max(z, end) - Math.min(t.z, t.end) <= threshold + eps
+  )
+    return;
+  const dx = u - x,
+    dy = v - y,
+    dt = t.end - t.z,
+    dz = end - z;
+  const clearance = (f, g) => z + g * dz - t.z - f * dt - threshold - 2 * eps;
+  let best = Math.max(0, radius - eps) ** 2,
+    hit;
+  function edge(f, g, F, G) {
+    const ax = t.x + f * t.dx - x - g * dx,
+      ay = t.y + f * t.dy - y - g * dy;
+    const bx = (F - f) * t.dx - (G - g) * dx,
+      by = (F - f) * t.dy - (G - g) * dy;
+    const norm = bx * bx + by * by;
+    const r = norm ? Math.max(0, Math.min(1, -(ax * bx + ay * by) / norm)) : 0;
+    const distance = (ax + r * bx) ** 2 + (ay + r * by) ** 2;
+    if (distance >= best) return;
+    best = distance;
+    f += r * (F - f);
+    g += r * (G - g);
+    hit = {
+      x: t.x + f * t.dx,
+      y: t.y + f * t.dy,
+      tip: t.z + f * dt,
+      printed: z + g * dz,
+      separation: Math.sqrt(distance),
+      width,
+      diameter: t.diameter,
+      estimated,
+    };
+  }
+  let cut;
+  function clip(f, g, F, G) {
+    const a = clearance(f, g),
+      b = clearance(F, G);
+    if (a < 0 && b < 0) return;
+    if (a >= 0 && b >= 0) return edge(f, g, F, G);
+    const r = a / (a - b),
+      i = f + r * (F - f),
+      j = g + r * (G - g);
+    if (a >= 0) edge(f, g, i, j);
+    else edge(i, j, F, G);
+    if (cut) edge(cut[0], cut[1], i, j);
+    else cut = [i, j];
+  }
+  clip(0, 0, 1, 0);
+  clip(1, 0, 1, 1);
+  clip(1, 1, 0, 1);
+  clip(0, 1, 0, 0);
+  return hit;
+}
+
 function chords(x, y, u, v, z, end, arc, visit) {
   if (!arc) return visit(x, y, u, v, z, end);
   let i = 0;
@@ -39,7 +100,12 @@ function chords(x, y, u, v, z, end, arc, visit) {
 
 // Index only travels below the highest printed Z. Ordinary monotonic jobs
 // require no second replay and store no deposition geometry.
-export function nozzleReview() {
+export function nozzleReview(profile = {}) {
+  const diameters = String(profile.nozzle_diameter ?? "")
+    .split(",")
+    .map(Number);
+  const diameter = (tool) =>
+    diameters[tool] > 0 && diameters[tool] <= 2 ? diameters[tool] : 0;
   const cells = new Map(),
     hits = new Map();
   let peak = -Infinity,
@@ -48,11 +114,11 @@ export function nozzleReview() {
     last = 0,
     limited = false,
     serial = 0;
-  function bins(x, y, u, v, visit) {
-    const i0 = Math.floor(Math.min(x, u) / 8),
-      i1 = Math.floor(Math.max(x, u) / 8);
-    const j0 = Math.floor(Math.min(y, v) / 8),
-      j1 = Math.floor(Math.max(y, v) / 8);
+  function bins(x, y, u, v, pad, visit) {
+    const i0 = Math.floor((Math.min(x, u) - pad) / 8),
+      i1 = Math.floor((Math.max(x, u) + pad) / 8);
+    const j0 = Math.floor((Math.min(y, v) - pad) / 8),
+      j1 = Math.floor((Math.max(y, v) + pad) / 8);
     if (
       !Number.isSafeInteger(i0) ||
       !Number.isSafeInteger(i1) ||
@@ -76,6 +142,7 @@ export function nozzleReview() {
     last = s.line;
     chords(x, y, u, v, z, s.Z, arc, (a, b, c, d, h, k) => {
       const candidate = {
+        diameter: diameter(s.tool),
         x: a,
         y: b,
         dx: c - a,
@@ -86,7 +153,7 @@ export function nozzleReview() {
         line: s.line,
         arc: !!arc,
       };
-      bins(a, b, c, d, (key) => {
+      bins(a, b, c, d, candidate.diameter / 2, (key) => {
         if (++refs > 200000) {
           limited = true;
           return;
@@ -101,7 +168,8 @@ export function nozzleReview() {
       return;
     chords(x, y, u, v, z, s.Z, arc, (a, b, c, d, h, k) => {
       serial++;
-      bins(a, b, c, d, (key) => {
+      const width = s.beadWidth || diameter(s.tool);
+      bins(a, b, c, d, width / 2, (key) => {
         const list = cells.get(key);
         if (!list) return;
         for (const t of list) {
@@ -112,7 +180,9 @@ export function nozzleReview() {
           if (s.line >= t.line || hits.has(t.line) || t.seen === serial)
             continue;
           t.seen = serial;
-          const hit = crossing(t, a, b, c, d, h, k);
+          const hit =
+            crossing(t, a, b, c, d, h, k) ??
+            footprint(t, a, b, c, d, h, k, width, !s.beadWidth);
           if (hit) {
             hits.set(t.line, {
               ...hit,

@@ -9,10 +9,10 @@ code = r"""
 import {reviewPaths} from "./path-review.mjs";
 const text = [
 "M83","M104 S215",";LAYER_CHANGE","G1 X40 Y100 Z2 F600",
-"G1 X200 E8","G1 Y50",";LAYER_CHANGE","G1 X120 Z1",
-"G1 Y150","G1 X180","G1 Y70","M104 S0"
+";WIDTH:0.6","G1 X200 E8","G1 Y50",";LAYER_CHANGE","G1 X120 Z1",
+"G1 Y150","G1 X180","G1 Y70","G1 X210","G1 Y100.25","G1 X180","M104 S0"
 ].join("\n");
-const result=reviewPaths(text,"Prusa MK4S");
+const result=reviewPaths(text,"Prusa MK4S",null,{nozzle_diameter:"0.4"});
 const frames=[1,2].map(i=>{
 const r=result.layer(i);
 return {...r,segments:[...r.segments],curved:[...r.curved],rates:[...r.rates]};
@@ -21,7 +21,7 @@ console.log(JSON.stringify({frames,report:{path:result.summary,total:0,grams:[0]
 changes:0,time:"test",layer:0.2,layers:2,warnings:result.warnings}}));
 """
 data = subprocess.check_output(["node", "--input-type=module", "-e", code], text=True)
-assert len(json.loads(data)["report"]["path"]["nozzleReview"]["hits"]) == 2
+assert len(json.loads(data)["report"]["path"]["nozzleReview"]["hits"]) == 3
 with sync_playwright() as p:
     server = ThreadingHTTPServer(("127.0.0.1", 0), SimpleHTTPRequestHandler)
     Thread(target=server.serve_forever, daemon=True).start()
@@ -41,13 +41,21 @@ with sync_playwright() as p:
     expect(page.locator("#transfer")).to_be_hidden()
     page.click("#pathOpen")
     page.click("#nextNozzle")
-    expect(page.locator("#nozzleStatus")).to_contain_text("Travel L2 · line 9")
+    expect(page.locator("#nozzleStatus")).to_contain_text("Travel L2 · line 10")
     expect(page.locator("#pathStatus")).to_contain_text("Layer 2 / 2")
     page.screenshot(path="dist/Nozzle.png")
     page.click("#nextNozzle")
-    expect(page.locator("#nozzleStatus")).to_contain_text("line 11")
+    expect(page.locator("#nozzleStatus")).to_contain_text("line 12")
+    page.click("#nextNozzle")
+    expect(page.locator("#nozzleStatus")).to_contain_text("XY offset 0.250 mm")
+    expect(page.locator("#nozzleStatus")).to_contain_text("Nozzle Ø 0.4 · Line 0.600 mm")
+    page.screenshot(path="dist/Bead.png")
     with page.expect_download() as grab:
         page.click("#nozzleCsv")
     rows = grab.value.path().read_text().splitlines()
-    assert rows[1:] == ["2,9,1,5,120,100,1,2,false,false","2,11,1,5,180,100,1,2,false,false"], rows
+    assert rows[1:] == [
+        "2,10,1,6,120,100,1,2,false,false,,,,",
+        "2,12,1,6,180,100,1,2,false,false,,,,",
+        "2,15,1,6,180,100.25,1,2,false,false,0.25,0.4,0.6,false",
+    ], rows
     browser.close()

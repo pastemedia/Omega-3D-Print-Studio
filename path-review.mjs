@@ -31,6 +31,10 @@ function replay(text, s, events) {
       events.layer(row.index, s);
       continue;
     }
+    if (raw.startsWith(";WIDTH:")) {
+      const width = Number(raw.slice(7));
+      s.beadWidth = width > 0 && width <= 20 ? width : 0;
+    }
     if (raw.startsWith(";TYPE:")) {
       s.custom = raw === ";TYPE:Custom";
       s.wipe = raw === ";TYPE:Wipe tower";
@@ -336,7 +340,7 @@ export function reviewPaths(text, printer, tower = null, profile = {}, trace) {
     feed: 0,
     bed: beds[printer].slice(0, 3),
   };
-  const nozzle = nozzleReview(),
+  const nozzle = nozzleReview(profile),
     initial = { ...state };
   const warnings = new Set(),
     layers = [],
@@ -462,7 +466,9 @@ export function reviewPaths(text, printer, tower = null, profile = {}, trace) {
         first.layer +
         " · line " +
         first.line +
-        " crosses extrusion line " +
+        (first.separation !== undefined
+          ? " near extrusion line "
+          : " crosses extrusion line ") +
         first.source,
     );
   if (summary.nozzleReview.limited)

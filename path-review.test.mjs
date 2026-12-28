@@ -671,3 +671,79 @@ test("nozzle benchmark holds 12 lowered paths and accepts all raised controls", 
       if (z === 1) assert.equal(r.nozzleReview.hits[0].x, x);
     }
 });
+
+function widthJob(offset, options = {}) {
+  const {
+    width = ";WIDTH:0.6",
+    tool = "T0",
+    height = 1,
+    y = 7.9,
+    diameters = "0.4,0.8",
+  } = options;
+  const text = [
+    "M83",
+    "M104 T0 S215",
+    ";LAYER_CHANGE",
+    width,
+    "G1 X10 Y" + y + " Z2 F600",
+    "G1 X30 E1",
+    "G1 X40",
+    tool,
+    "G1 Y" + (y + offset) + " Z" + height,
+    "G1 X20",
+    "M104 T0 S0",
+  ].join("\n");
+  return reviewPaths(text, "Prusa XL 2T", null, { nozzle_diameter: diameters })
+    .summary;
+}
+test("bead width benchmark across grid seams holds 12 low passes and clears tangency and raised controls", () => {
+  for (const sign of [-1, 1])
+    for (const mm of [0.05, 0.1, 0.2, 0.3, 0.4, 0.49]) {
+      const y = sign === 1 ? 7.99 : 8.01;
+      const r = widthJob(sign * mm, { y });
+      assert.match(r.uploadBlocks[0], /near extrusion line 6/);
+      const [hit] = r.nozzleReview.hits;
+      assert.ok(Math.abs(hit.separation - mm) < 1e-8);
+      assert.equal(hit.diameter, 0.4);
+      assert.equal(hit.width, 0.6);
+      assert.equal(hit.estimated, false);
+      assert.deepEqual(
+        widthJob(sign * mm, { y, height: 2.1 }).uploadBlocks,
+        [],
+      );
+      assert.deepEqual(widthJob(sign * (0.5 + mm), { y }).uploadBlocks, []);
+    }
+  for (const offset of [-0.5, 0.5])
+    assert.deepEqual(widthJob(offset).uploadBlocks, []);
+});
+test("deposition width and active travel tool are independent", () => {
+  assert.deepEqual(widthJob(0.6).uploadBlocks, []);
+  const [hit] = widthJob(0.6, { tool: "T1" }).nozzleReview.hits;
+  assert.equal(hit.diameter, 0.8);
+  assert.equal(hit.width, 0.6);
+  for (const width of ["", ";WIDTH:invalid", ";WIDTH:-2"]) {
+    const [fallback] = widthJob(0.55, { tool: "T1", width }).nozzleReview.hits;
+    assert.equal(fallback.width, 0.4);
+    assert.equal(fallback.estimated, true);
+  }
+});
+test("sloped tip can clip the side before reaching a clear centreline", () => {
+  const text = [
+    "M83",
+    "M104 S200",
+    ";LAYER_CHANGE",
+    ";WIDTH:0.6",
+    "G1 X10 Y10 Z2 F600",
+    "G1 X30 E1",
+    "G1 Y9",
+    "G1 X20 Z1",
+    "G1 Y11 Z3.2",
+    "M104 S0",
+  ].join("\n");
+  const [hit] = reviewPaths(text, "Prusa MK4S", null, {
+    nozzle_diameter: "0.4",
+  }).summary.nozzleReview.hits;
+  assert.ok(
+    hit.tip < 1.991 && hit.y < 10 && hit.separation > 0 && hit.separation < 0.5,
+  );
+});
