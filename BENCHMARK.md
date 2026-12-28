@@ -334,3 +334,16 @@ A separate Tool 1 run preserved an existing layer comment. A second run added a 
 The synthetic MK4S fixture under Wine produced 110 layers. The 0.035 s baseline and 0.005 s step yielded 0.030, 0.035 and 0.040 s, then 0.035 s at layer 101. Negative tests cover missing startup values, conflicting instructions, persistence commands, unsupported profiles and altered deposition settings. These checks measure file contents. They do not establish firmware behaviour or corner quality.
 
 Subjective pressure calibration **2.5 → 7.0/10** for the addition of a verified single-model trial. Overall readiness **8.7 → 8.7/10**. A broader calibration score needs more firmware families, repeated physical prints and measured comparisons against the same material and machine.
+
+## 1.32.1 heater review
+
+The XL transfer check now uses heater state at each reviewed deposition move as well as at shutdown. Run `node --test --test-name-pattern="XL heater hold benchmark" path-review.test.mjs` to repeat the six-case check.
+
+| Synthetic XL cases | 1.32.0 | 1.32.1 |
+| --- | ---: | ---: |
+| Missing positive nozzle target at deposition, upload held | 0/4 | 4/4 |
+| Positive target on the active tool, upload allowed | 2/2 | 2/2 |
+
+Both versions were replayed on the same inputs with explicit final shutdown. Cases include switching to an unheated second tool and setting a zero target with M104 or M109. Separate tests cover a later reheat, per-nozzle reporting, shared MMU hardware and an interrupted profile in desktop IPC.
+
+Subjective heater review **7.5 → 8.3/10**. Overall readiness remains **8.7/10**. A positive command alone cannot establish that the nozzle reached a material-appropriate temperature. This benchmark measures software transfer decisions only.

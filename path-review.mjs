@@ -334,7 +334,8 @@ export function reviewPaths(text, printer, tower = null, profile = {}, trace) {
   };
   const warnings = new Set(),
     layers = [],
-    heaters = new Map();
+    heaters = new Map(),
+    coldDeposits = new Map();
   const summary = {
     flow,
     flowLayers: [],
@@ -406,10 +407,16 @@ export function reviewPaths(text, printer, tower = null, profile = {}, trace) {
           }
         }
         const heater = "T" + (machine.mmu ? 0 : s.tool);
-        if (!heaters.get(heater)?.target)
-          warnings.add(
-            heater + " extrusion without a positive explicit heater target",
-          );
+        if (!heaters.get(heater)?.target && !coldDeposits.has(heater)) {
+          const reason =
+            heater +
+            " extrusion without a positive explicit heater target at layer " +
+            s.layer +
+            " · line " +
+            s.line;
+          coldDeposits.set(heater, reason);
+          warnings.add(reason);
+        }
       }
       if (arc) summary.arcs++;
       summary[deposit ? "print" : "travel"] += arc
@@ -436,6 +443,7 @@ export function reviewPaths(text, printer, tower = null, profile = {}, trace) {
         h.command +
         ")",
     );
+  summary.uploadBlocks.push(...coldDeposits.values());
   if (!summary.nozzle)
     summary.uploadBlocks.push("No explicit nozzle heating detected");
   for (const { heater, target: t } of summary.heaters)

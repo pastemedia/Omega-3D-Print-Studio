@@ -331,6 +331,7 @@ test("a hot bed or missing nozzle heat holds transfer independently", () => {
     "Prusa MK4S",
   );
   assert.deepEqual(cold.summary.uploadBlocks, [
+    "T0 extrusion without a positive explicit heater target at layer 1 · line 10",
     "No explicit nozzle heating detected",
   ]);
 });
@@ -539,4 +540,61 @@ test("pressure tests require MK4S and a supported profile and step", () => {
   assert.throws(() =>
     pressureProfile("", { printer_model: "MK4S", raft_layers: "1" }, t),
   );
+});
+
+test("a later reheat and clean shutdown cannot clear an earlier deposition hold", () => {
+  const trace = job(
+    "M104 S0\nG1 X13 E1\nG1 X14 E1\nM109 S215\nG1 X15 E1\nM104 S0\nM140 S0",
+  );
+  assert.deepEqual(trace.summary.uploadBlocks, [
+    "T0 extrusion without a positive explicit heater target at layer 1 · line 11",
+  ]);
+});
+test("each physical heater gets one hold and MMU material slots share a heater", () => {
+  const moves = "T1\nG1 X13 E1\nM104 T0 S0\nG1 X14 E1\nT0\nG1 X15 E1\nM140 S0";
+  const xl = job(moves, "Prusa XL 2T");
+  assert.equal(xl.summary.uploadBlocks.length, 2);
+  assert.match(xl.summary.uploadBlocks[0], /^T1 .*line 11$/);
+  assert.match(xl.summary.uploadBlocks[1], /^T0 .*line 15$/);
+  const mmu = job(moves, "Prusa MK4S MMU3");
+  assert.equal(mmu.summary.uploadBlocks.length, 1);
+  assert.match(mmu.summary.uploadBlocks[0], /^T0 .*line 13$/);
+});
+test("pressure trial rejects imprecise, stacked or superseded out-of-range startup settings", () => {
+  for (const prefix of [
+    "M572 S0.6",
+    "M572 S0.0350004",
+    "M 572 S0.03",
+    "M400 M500",
+    "M900 K0 M572 S0.035",
+    "M400 SET_PRESSURE_ADVANCE ADVANCE=0.2",
+  ])
+    assert.throws(() =>
+      pressureProgram(prefix + "\n" + pressureFixture, { step: 0.005 }),
+    );
+  const result = pressureProgram(
+    pressureFixture
+      .replaceAll(";LAYER_CHANGE", "  ;LAYER_CHANGE")
+      .replaceAll("\n", "\r\n"),
+    { step: 0.005 },
+  );
+  assert.equal(result.match(/Omega pressure trial\r\n/g).length, 4);
+});
+
+test("XL heater hold benchmark · four missing targets and two positive controls", () => {
+  for (const [i, change] of [
+    "M104 S0",
+    "T1",
+    "M104 S0\nT1",
+    "M109 R0",
+    "M104 S205",
+    "T1\nM109 S205",
+  ].entries()) {
+    const program =
+      "G90\nM83\nM104 S215\n;LAYER_CHANGE\nG1 X12 Y12 Z.2 F600\n" +
+      change +
+      "\nG1 X20 E1\nM104 T0 S0\nM104 T1 S0";
+    const { summary } = reviewPaths(program, "Prusa XL 2T");
+    assert.equal(summary.uploadBlocks.length, i < 4 ? 1 : 0, change);
+  }
 });

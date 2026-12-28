@@ -43,7 +43,10 @@ function setting(code) {
   const match = code.match(/^M572\s+S((?:\d+\.?\d*|\.\d+))$/i);
   if (!match)
     throw Error("Only a simple M572 S value is supported for this test.");
-  return Number(match[1]);
+  const value = Number(match[1]);
+  if (value > 0.1 || Number(value.toFixed(6)) !== value)
+    throw Error("M572 requires 0–0.1 s with up to six decimal places.");
+  return value;
 }
 
 // Work on the slicer's temporary output. Never infer a baseline from a
@@ -62,6 +65,13 @@ export function pressureProgram(text, trial) {
       code = raw.split(";", 1)[0].trim().toUpperCase();
     if (raw === ";LAYER_CHANGE") layer++;
     if (!code) continue;
+    if (
+      /^(?:M[ \t]+0*(?:50[012]|900|572))/.test(code) ||
+      /(?:M\s*0*(?:50[012]|900|572)|SET_PRESSURE_ADVANCE)/.test(code.slice(1))
+    )
+      throw Error(
+        "Ambiguous pressure configuration at or before layer " + layer + ".",
+      );
     if (/^(?:M0*50[012]|SET_PRESSURE_ADVANCE|M0*900|M0*572)/.test(code)) {
       if (!layer && /^M0*900/.test(code)) {
         base = undefined;
@@ -100,7 +110,7 @@ export function pressureProgram(text, trial) {
   layer = 0;
   const commands = new Map(trial.bands.map((b) => [b.first, b.value]));
   commands.set(101, base);
-  return text.replace(/^;LAYER_CHANGE[ \t]*(\r?\n)/gm, (marker, nl) => {
+  return text.replace(/^[ \t]*;LAYER_CHANGE[ \t]*(\r?\n)/gm, (marker, nl) => {
     const value = commands.get(++layer);
     return value === undefined
       ? marker

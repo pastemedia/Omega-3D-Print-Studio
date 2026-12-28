@@ -50,7 +50,8 @@ try {
     allowHttp: true,
     key: "test-only",
   };
-  let badProfile = false,
+  let cold = false,
+    badProfile = false,
     hold = false;
   const mocks = {
     electron: {
@@ -68,6 +69,7 @@ try {
     "./engine.cjs": {
       ...engine,
       sliceNative: async (...args) => {
+        if (cold) args[1] += "\nlayer_gcode = M104 T0 S0\n";
         if (hold)
           args[1] = args[1].replace(
             "end_gcode = M104 S0",
@@ -136,6 +138,35 @@ try {
   assert.equal(received, undefined);
   assert.ok((await handlers["job:layer"](event, 1)).segments.length);
   hold = false;
+  cold = true;
+  const interrupted = await handlers["job:slice"](event, job);
+  assert.ok(!interrupted.error, interrupted.error);
+  // The slicer inserts layer_gcode after the first layer in this profile.
+  const lines = source.toString().split(/\r?\n/);
+  const shutdown = lines.findIndex((line) => line.startsWith("M104 T0 S0"));
+  assert.ok(shutdown > 0);
+  const move = lines.findIndex(
+    (line, i) => i > shutdown && /^G1 .*?[XY].* E[.0-9]/.test(line),
+  );
+  assert.ok(move > shutdown);
+  const layer = lines
+    .slice(0, move)
+    .filter((l) => l === ";LAYER_CHANGE").length;
+  assert.equal(layer, 2);
+  assert.deepEqual(interrupted.report.path.uploadBlocks, [
+    "T0 extrusion without a positive explicit heater target at layer " +
+      layer +
+      " · line " +
+      (move + 1),
+  ]);
+  assert.match(
+    (await handlers["job:network"](event, { target })).error,
+    /Upload held/,
+  );
+  assert.equal(confirmation, undefined);
+  assert.equal(received, undefined);
+  assert.ok((await handlers["job:layer"](event, 1)).segments.length);
+  cold = false;
   badProfile = true;
   const failed = await handlers["job:slice"](event, job);
   assert.match(failed.error, /Nozzle target outside/);

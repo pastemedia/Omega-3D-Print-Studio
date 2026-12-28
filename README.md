@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.32.0
+# Omega 3D Print Studio Pro 1.32.1
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.32.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.32.1-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 ## Preview a fillet in 1.24
 
@@ -258,9 +258,9 @@ These are estimates from nominal feed and extrusion commands. Acceleration, firm
 
 After a native FDM slice, review **Heaters** in the Production panel. Omega lists peak and final commanded targets with the last command and line for each observed heater. For an MMU, material slots share one nozzle. The XL tracks tools separately.
 
-**Upload held** appears if a final explicit target exceeds zero or the file has no explicit positive nozzle heating. Check the trusted printer profile’s start and end sequences for every tool and the bed, then slice again. The local preview and offline save remain available. Do not print a held job. Omega never appends shutdown commands automatically.
+**Upload held** appears if a final explicit target exceeds zero, the file has no explicit positive nozzle heating, or Omega detects a print move without a positive target for its nozzle. For each affected nozzle, Omega reports the first such layer and line. Reheating later cannot clear an earlier hold. Check the trusted printer profile’s start and end sequences for every tool and the bed, then slice again. The local preview and offline save remain available. Do not print a held job. Omega never appends shutdown commands automatically.
 
-The review reads M104, M109, M140 and M190. It cannot measure temperatures, verify firmware execution or interpret custom shutdown macros. A macro-based profile can therefore be held even when its macro would turn heaters off. A zero target does not certify cooling or overall print safety.
+The review reads M104, M109, M140 and M190. It cannot measure temperatures, verify firmware execution or interpret custom shutdown macros. A macro-based profile can therefore be held even when its macro would turn heaters off. A zero target does not certify cooling or overall print safety. This check covers annotated deposition paths. It does not validate a material’s minimum extrusion temperature, warm-up time, stationary priming or every startup macro.
 
 When available, open **Upload to printer server** in the Production panel. Model editing, slicing and saving continue to work offline.
 
