@@ -778,22 +778,7 @@ test("all eight blends form a closed rounded cuboid in either selection order", 
     const solid = fromTriangles(k, round({ chosen: order, radius: r }).points);
     const v = measures(mesh(solid).geometry).volume;
     assert.ok(Math.abs(v - ideal) < ideal * 0.0003, String(v));
-    const pairs = new Map();
-    const faces = solid.faces;
-    for (let i = 0; i < faces.length; i += 3)
-      for (let j = 0; j < 3; j++) {
-        const u = faces[i + j],
-          v = faces[i + ((j + 1) % 3)];
-        assert.notEqual(u, v);
-        const key = u + "," + v;
-        assert.ok(!pairs.has(key));
-        pairs.set(key, [u, v]);
-      }
-    for (const [u, v] of pairs.values()) assert.ok(pairs.has(v + "," + u));
-    assert.equal(
-      solid.vertices.length / 3 - pairs.size / 2 + faces.length / 3,
-      2,
-    );
+    assertClosedBox(solid);
   }
 });
 test("rotated mesh corners keep the same volume", () => {
@@ -834,4 +819,153 @@ test("corner patches remain within 0.25% of the ideal volume up to near tangency
       "Radius " + r,
     );
   }
+});
+
+function assertClosedBox(solid) {
+  const pairs = new Map();
+  const faces = solid.faces;
+  for (let i = 0; i < faces.length; i += 3)
+    for (let j = 0; j < 3; j++) {
+      const u = faces[i + j],
+        v = faces[i + ((j + 1) % 3)];
+      assert.notEqual(u, v);
+      const key = u + "," + v;
+      assert.ok(!pairs.has(key));
+      pairs.set(key, [u, v]);
+    }
+  for (const [u, v] of pairs.values()) assert.ok(pairs.has(v + "," + u));
+  assert.equal(
+    solid.vertices.length / 3 - pairs.size / 2 + faces.length / 3,
+    2,
+  );
+}
+
+test("unequal edges meet a common corner, preserve volume and close in either order", () => {
+  const f = meshRoundSession(
+    k,
+    new BoxGeometry(30, 30, 30).toNonIndexed().attributes.position.array,
+  );
+  const { lines } = f({});
+  const chosen = lines.map((_, i) => i);
+  const radii = Object.fromEntries(
+    lines.map(([a, b], id) => {
+      const r = a.findIndex((x, i) => x !== b[i]) + 1;
+      return [id, [r, r]];
+    }),
+  );
+  // Each corner takes 3 mm of each edge. Smaller radii transition
+  // over another 3 mm at either end using h(t) = 3t² - 2t³.
+  const integral = [1, 2, 3].reduce(
+    (sum, r) => sum + 18 * r * r + 6 * (3 * r + (13 / 35) * (3 - r) ** 2),
+    0,
+  );
+  const expected =
+    8 * 27 * (1 - Math.PI / 6) + 4 * (1 - Math.PI / 4) * integral;
+  for (const order of [chosen, [...chosen].reverse()]) {
+    const solid = fromTriangles(
+      k,
+      f({ chosen: order, radii, transition: true }).points,
+    );
+    assertClosedBox(solid);
+    const removed = 27000 - measures(mesh(solid).geometry).volume;
+    assert.ok(
+      Math.abs(removed / expected - 1) < 0.007,
+      String(removed) + " vs " + expected,
+    );
+  }
+  assert.throws(
+    () => f({ chosen, radii: { 0: [1, 1] }, radius: 8, transition: true }),
+    /available edge length/,
+  );
+});
+test("tapered ends use local radii, leaving unselected junctions sharp", () => {
+  const f = meshRoundSession(
+    k,
+    new BoxGeometry(30, 30, 30).toNonIndexed().attributes.position.array,
+  );
+  const { lines, corners } = f({});
+  for (const sign of [-1, 1]) {
+    const chosen = corners.find((ids) =>
+      ids.every((id) => lines[id].some((p) => p.every((n) => n === 15 * sign))),
+    );
+    const radii = Object.fromEntries(
+      chosen.map((id, i) => [id, [1 + i, 4 - i]]),
+    );
+    const solid = fromTriangles(
+      k,
+      f({ chosen, radii, transition: true }).points,
+    );
+    assertClosedBox(solid);
+    const r = sign === 1 ? 4 : 3;
+    const points = solid.vertices;
+    let count = 0;
+    for (let i = 0; i < points.length; i += 3) {
+      const q = points.slice(i, i + 3).map((x) => x * sign - (15 - r));
+      if (q.every((x) => x >= 0)) {
+        count++;
+        assert.ok(Math.abs(Math.hypot(...q) - r) < 0.005);
+      }
+    }
+    assert.ok(count > 100);
+  }
+});
+
+test("transition mode leaves isolated edges and uniform corners unchanged", () => {
+  const f = meshRoundSession(
+    k,
+    new BoxGeometry(20, 20, 20).toNonIndexed().attributes.position.array,
+  );
+  const ids = f({}).corners[0];
+  for (const request of [
+    { chosen: ids, radius: 2 },
+    { chosen: [ids[0]], radii: { [ids[0]]: [1, 3] } },
+  ]) {
+    assert.deepEqual(
+      f({ ...request, transition: true }).points,
+      f(request).points,
+    );
+  }
+});
+test("a tapered edge between two 3 mm corners has the requested interior stations", async () => {
+  const { planCorners } = await import("./mesh-corners.mjs");
+  const a = new Vector3(0, 0, 0),
+    b = new Vector3(18, 0, 0);
+  const edges = [
+    { a, b },
+    { a, b: new Vector3(0, 18, 0) },
+    { a, b: new Vector3(0, 0, 18) },
+    { a: b, b: new Vector3(18, 18, 0) },
+    { a: b, b: new Vector3(18, 0, 18) },
+  ];
+  const corners = [
+    { p: a, ids: [0, 1, 2] },
+    { p: b, ids: [0, 3, 4] },
+  ];
+  const { profiles } = planCorners(
+    edges,
+    corners,
+    [0, 1, 2, 3, 4],
+    3,
+    { 0: [1, 2] },
+    true,
+  );
+  assert.equal(profiles.size, 1);
+  const stations = profiles.get(0);
+  assert.deepEqual(
+    stations.filter(([z]) => z % 3 === 0),
+    [
+      [0, 3],
+      [3, 3],
+      [6, 1],
+      [9, 1.5],
+      [12, 2],
+      [15, 3],
+      [18, 3],
+    ],
+  );
+  assert.ok(
+    stations.every(
+      ([z, r], i) => r >= 1 && r <= 3 && (!i || z > stations[i - 1][0]),
+    ),
+  );
 });

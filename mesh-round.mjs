@@ -1,6 +1,7 @@
 import {
   findCorners,
   planCorners,
+  transitionTool,
   cornerTool,
   blendCorner,
 } from "./mesh-corners.mjs";
@@ -81,7 +82,7 @@ export function meshRoundSession(k, points) {
   const edges = creases(points);
   const rims = findRims(edges);
   const corners = findCorners(edges);
-  return ({ chosen, radius, radii = {} }) => {
+  return ({ chosen, radius, radii = {}, transition = false }) => {
     if (!chosen)
       return {
         corners: corners.map((c) => c.ids),
@@ -110,7 +111,14 @@ export function meshRoundSession(k, points) {
         throw Error("Select distinct edges.");
       if (!(body.volume() > 0))
         throw Error("Use a closed, outward-facing mesh.");
-      const plan = planCorners(edges, corners, chosen, radius, radii);
+      const { plan, profiles } = planCorners(
+        edges,
+        corners,
+        chosen,
+        radius,
+        radii,
+        transition,
+      );
       for (const i of chosen) {
         const [r, s] = radii[i] ?? [radius, radius];
         if (![r, s].every((v) => Number.isFinite(v) && v > 0))
@@ -142,7 +150,12 @@ export function meshRoundSession(k, points) {
           .makeBasis(x, z.clone().cross(x), z)
           .setPosition(a);
         const cutter = own(
-          k.Manifold.extrude([profile], a.distanceTo(b), 0, 0, [s / r, s / r]),
+          profiles.has(i)
+            ? transitionTool(k, profile, r, profiles.get(i))
+            : k.Manifold.extrude([profile], a.distanceTo(b), 0, 0, [
+                s / r,
+                s / r,
+              ]),
         );
         const tool = own(cutter.transform(matrix.elements));
         const previous = body;

@@ -1102,3 +1102,22 @@ button {
   height: auto;
   padding-block: 9px;
 }
+#transitionRow:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #e4ecf6;
+  margin-top: 10px;
+}
+#transitionRow[hidden] {
+  display: none;
+}
+#transitionRow input {
+  width: 16px;
+  height: 16px;
+  accent-color: #54dfc2;
+}
+#transitionRow span {
+  color: #a5b4c6;
+  font-size: 12px;
+}

@@ -1,14 +1,24 @@
-# Omega 3D Print Studio Pro 1.19.0
+# Omega 3D Print Studio Pro 1.20.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.19.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.20.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
-## Blend outside corners in 1.19
+## Blend outside corners in 1.20
 
 Choose **Box**, open **Mesh fillet** and click **Select corners (8)**. On the default box this selects all 12 edges. Enter 3 mm and choose **Apply to mesh**. To blend just one corner, clear the selection and pick its three incident edges. The status line counts the spherical corners in the selection. Undo restores the previous body.
 
 ![Rounded box with all eight corners blended](docs/rounded-box.png)
 
-A spherical patch joins three mutually perpendicular, convex straight edges. All three must use the same constant radius. Each selected corner needs one radius of space along each incident edge. For example, a 20 mm edge with a blend at both ends requires a radius below 10 mm. Reduce the radius or remove conflicting individual overrides if the editor flags a junction. An edge shared by two selected corners uses the same radius at both ends. The tool does not automatically coordinate unequal radii, oblique junctions, inside corners or more than three incident edges.
+A spherical patch joins three mutually perpendicular, convex straight edges. By default all three use the same constant radius. A 20 mm edge with equal blends at both ends needs a radius below 10 mm. The tool cannot automatically coordinate oblique junctions, inside corners or more than three incident edges.
+
+### Use different radii at one junction
+
+Open **Individual radii** and set the start and end of one selected edge to 1 and 2 mm. Leave the others at 3 mm. Enable **Blend unequal radii** before applying. This option starts off each time you open the dialog. When it is off, a conflicting selection leaves the part unchanged.
+
+![Opt-in radius transitions on a box](docs/transitions.png)
+
+At each selected junction the largest of the three local end radii sets the spherical corner radius R. An edge already at R needs R of length at that end. A smaller edge needs 2R. The first R fits the sphere and the next R transitions to the smaller size. In the example, the narrower edge needs 6 mm at each end. Its length must exceed 12 mm. The remaining span tapers between 1 and 2 mm. The transition uses a sampled cubic curve with zero slope at each end. The resulting mesh is faceted.
+
+Use equal radii or leave the corner unselected if an exact dimension must be maintained up to the junction. A clearance warning means you should reduce the radii or select fewer corners. Inspect thin walls and neighboring cuts in layer preview before printing.
 
 ## Round a rim or bore in 1.18
 

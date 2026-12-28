@@ -119,3 +119,23 @@ with sync_playwright() as p:
     page.click("#undo")
     assert parts()[0]["kind"] == "Box"
     print("Eight blended corners, clearance retry and undo passed")
+    page.click("#meshRound")
+    page.click("#selectCorners")
+    expect(page.locator("#cornerTransition")).not_to_be_checked()
+    page.click("#variable summary")
+    page.locator("#edgeSizes input").first.fill("1")
+    page.locator("#edgeSizes input").nth(1).fill("2")
+    page.click("#roundApply")
+    expect(page.locator("#edgeMessage")).to_contain_text("same constant")
+    page.check("#cornerTransition")
+    page.click("#variable summary")
+    page.screenshot(path="dist/Transitions.png")
+    page.click("#roundApply")
+    page.wait_for_selector("#roundDialog", state="hidden")
+    mixed = parts()[0]
+    assert mixed["kind"] == "Solid" and len(mixed["faces"]) > len(box["faces"])
+    page.click("#undo")
+    assert parts()[0]["kind"] == "Box"
+    page.click("#redo")
+    assert parts()[0] == mixed
+    print("Unequal radius opt-in, retry, undo and redo passed")

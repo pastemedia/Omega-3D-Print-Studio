@@ -49,29 +49,100 @@ export function findCorners(edges) {
   return corners;
 }
 
-export function planCorners(edges, corners, chosen, radius, radii) {
+export function planCorners(
+  edges,
+  corners,
+  chosen,
+  radius,
+  radii,
+  transition = false,
+) {
   const selected = new Set(chosen);
-  const used = new Map();
+  const ends = new Map();
   const plan = [];
   for (const corner of corners) {
     if (!corner.ids.every((i) => selected.has(i))) continue;
-    const r = radii[corner.ids[0]]?.[0] ?? radius;
-    if (!Number.isFinite(r) || r <= 0) throw Error("Use positive radii.");
-    for (const id of corner.ids) {
-      const [start, end] = radii[id] ?? [radius, radius];
-      if (start !== r || end !== r)
+    const entries = corner.ids.map((id) => {
+      const edge = edges[id];
+      const side = edge.a.distanceTo(corner.p) < 1e-5 ? 0 : 1;
+      const pair = radii[id] ?? [radius, radius];
+      if (![pair[0], pair[1]].every((r) => Number.isFinite(r) && r > 0))
+        throw Error("Use positive radii.");
+      return { id, side, pair };
+    });
+    const r = Math.max(...entries.map(({ pair, side }) => pair[side]));
+    for (const { id, side, pair } of entries) {
+      if (!transition && (pair[0] !== r || pair[1] !== r))
         throw Error(
-          "Three edges at a shared corner need the same constant radius.",
+          "Three edges at a shared corner need the same constant radius. Enable radius transitions to blend unequal sizes.",
         );
-      const { a, b } = edges[id];
-      const span = (used.get(id) ?? 0) + r;
-      if (span >= a.distanceTo(b) - 1e-6)
-        throw Error("Corner radius exceeds the available edge length.");
-      used.set(id, span);
+      if (!ends.has(id)) ends.set(id, [0, 0]);
+      ends.get(id)[side] = r;
     }
     plan.push({ ...corner, r });
   }
-  return plan;
+  const profiles = new Map();
+  for (const [id, [left, right]] of ends) {
+    const { a, b } = edges[id];
+    const length = a.distanceTo(b);
+    const [r, s] = radii[id] ?? [radius, radius];
+    const start = left === r ? left : 2 * left;
+    const end = right === s ? right : 2 * right;
+    if (start + end >= length - 1e-6)
+      throw Error(
+        "Corner radius exceeds the available edge length. Reduce the radius or select fewer corners.",
+      );
+    if ((!left || left === r) && (!right || right === s) && r === s) continue;
+    const stations = [[0, left || r]];
+    function extend(z, value) {
+      const [prev, base] = stations.at(-1);
+      if (z === prev) return;
+      const steps = value === base ? 1 : 16;
+      for (let j = 1; j <= steps; j++) {
+        const t = j / steps;
+        stations.push([
+          prev + (z - prev) * t,
+          base + (value - base) * t * t * (3 - 2 * t),
+        ]);
+      }
+    }
+    extend(left, left);
+    extend(start, r);
+    extend(length - end, s);
+    extend(length - right, right || s);
+    extend(length, right || s);
+    profiles.set(id, stations);
+  }
+  return { plan, profiles };
+}
+
+// Stitch scaled sections explicitly so each spherical tangent plane lands
+// on an exact station and long edges need no extra subdivisions.
+export function transitionTool(k, profile, base, stations) {
+  const xyz = [],
+    faces = [],
+    n = profile.length;
+  for (const [z, radius] of stations) {
+    for (const [x, y] of profile)
+      xyz.push((x * radius) / base, (y * radius) / base, z);
+  }
+  for (let row = 0; row < stations.length - 1; row++) {
+    for (let i = 0; i < n; i++) {
+      const a = row * n + i,
+        b = row * n + ((i + 1) % n);
+      faces.push(a, b, b + n, a, b + n, a + n);
+    }
+  }
+  const end = (stations.length - 1) * n;
+  for (const [a, b, c] of k.triangulate([profile]))
+    faces.push(c, b, a, end + a, end + b, end + c);
+  return new k.Manifold(
+    new k.Mesh({
+      numProp: 3,
+      vertProperties: Float32Array.from(xyz),
+      triVerts: Uint32Array.from(faces),
+    }),
+  );
 }
 
 // A triangular spherical grid shares its three borders with the quarter arcs

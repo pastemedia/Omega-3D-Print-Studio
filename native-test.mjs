@@ -264,3 +264,29 @@ console.log(
   roundedJob.report.layers,
   "nonempty layers",
 );
+const mixedRadii = Object.fromEntries(
+  selection.lines.map(([a, b], i) => {
+    const r = 1 + a.findIndex((x, j) => x !== b[j]);
+    return [i, [r, r]];
+  }),
+);
+const mixedStock = fromTriangles(
+  kernel,
+  edgeSession({
+    chosen: selection.lines.map((_, i) => i),
+    radii: mixedRadii,
+    transition: true,
+  }).points,
+);
+const mixedJob = await sliceNative(exe, ini, {
+  ...job,
+  project: { ...job.project, parts: [mixedStock] },
+  slots: { [mixedStock.color]: 1 },
+});
+assert.equal(mixedJob.report.layers, 100);
+for (let i = 1; i <= 100; i++) assert.ok(mixedJob.layer(i).segments.length > 0);
+console.log(
+  "Unequal 1/2/3 mm fillets",
+  mixedJob.report.layers,
+  "nonempty layers",
+);

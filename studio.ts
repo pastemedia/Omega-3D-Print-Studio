@@ -1793,6 +1793,12 @@ function roundEdges(direct) {
   let corners: number[][] = [];
   const selectCorners = $("selectCorners");
   selectCorners.hidden = true;
+  const transition = $("cornerTransition");
+  transition.checked = false;
+  $("transitionRow").hidden = true;
+  transition.onchange = () => {
+    if (!busy) paint();
+  };
   const filter = $("edgeFilter");
   filter.hidden = !direct;
   filter.value = "all";
@@ -1821,6 +1827,7 @@ function roundEdges(direct) {
     worker.terminate();
     filter.onchange = null;
     selectCorners.onclick = null;
+    transition.onchange = null;
     $("edgeRadius").oninput = null;
     orbit.dispose();
     clear(lines);
@@ -1976,6 +1983,7 @@ function roundEdges(direct) {
     const blends = corners.filter((ids) =>
       ids.every((i) => chosen.has(i)),
     ).length;
+    $("transitionRow").hidden = !blends;
     if (blends)
       msg.textContent =
         chosen.size +
@@ -1983,7 +1991,9 @@ function roundEdges(direct) {
         blends +
         " spherical corner" +
         (blends === 1 ? "" : "s") +
-        " · Use the same constant radius at each junction";
+        (transition.checked
+          ? " · Allow up to two corner radii of space per end"
+          : " · Use the same constant radius at each junction");
     apply.disabled = !chosen.size;
     render();
   }
@@ -2119,6 +2129,7 @@ function roundEdges(direct) {
   apply.onclick = () =>
     run({
       chosen: [...chosen],
+      transition: direct && transition.checked,
       radius: $("edgeRadius").valueAsNumber,
       radii: Object.fromEntries(
         [...chosen].map((i) => [

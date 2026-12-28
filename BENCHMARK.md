@@ -204,3 +204,11 @@ The corner tool shares the quarter-arc subdivision count with each cylindrical e
 Run `node --test cad.test.mjs` for single-corner distances, opposing edge orientation, Euler characteristic, reverse selection order, rotation and invalid radii. Run `python fillet_test.py` after building to check the selection, oversize rejection, retry and undo. The packaged slicer check uses a 30 × 24 × 20 mm box and tests every layer for toolpaths.
 
 On the 30 × 24 × 20 mm cuboid, volume error increases with radius at fixed angular resolution. The measured shortfall rose from 0.000032% at 0.1 mm to 0.0163% at 3 mm and 0.2316% at 9.99 mm. The regression checks six additional radii up to 9.99 mm against a 0.25% ceiling. At 10 mm the two ends meet and the tool rejects the request.
+
+## 1.20 · Unequal corner radii
+
+Using the variable blends in Fusion and SolidWorks as reference capabilities, I rate direct mesh filleting **8.1/10 before and 8.3/10 after**. Previously an unequal junction stopped the operation. The new optional transition handles three perpendicular convex edges by widening the smaller ends to a common spherical patch. This changes the radius near the junction. The result is a sampled mesh with no guarantee of exact surface tangency or curvature continuity. Oblique junctions and freeform blends remain open. The overall assessment stays **8.7/10**.
+
+For a 30 mm cube with 1, 2 and 3 mm radii along the three axis directions, the calculation predicted 421.494 mm³ removed. The 12,960-triangle mesh removed 423.255 mm³, a +0.418% difference. The reference splits the cut into eight 3 mm corner regions and twelve edge spans. Each edge has an 18 mm middle section and two 3 mm transition regions. For a cubic transition from a to b using h(t) = 3t² − 2t³, the mean square radius is ab + 13(b−a)²/35. Multiply this by the transition length and (1 − π/4) to obtain the ideal volume removed from the straight edge.
+
+The geometry suite checks both selection orders, unique directed edges with reverse partners, Euler characteristic, tapered ends and insufficient room. Browser checks exercise rejection before opt-in, retry, undo and redo. The native regression uses a 30 × 24 × 20 mm box with 1, 2 and 3 mm radii and checks every layer for toolpaths. All fixtures are for simulation.
