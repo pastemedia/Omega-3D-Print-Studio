@@ -4,6 +4,22 @@ import { machines } from "./driver.mjs";
 
 // Replay the subset emitted by our native FFF slicer. This does not emulate
 // firmware, levelling, offsets or tool-changing macros.
+const modal = new Set([
+  "G17",
+  "G18",
+  "G19",
+  "G21",
+  "G28",
+  "G90",
+  "G91",
+  "G90.1",
+  "G91.1",
+  "M82",
+  "M83",
+  "M200",
+  "M220",
+  "M221",
+]);
 function replay(text, s, events) {
   for (const row of text.matchAll(/[^\n]*\n|[^\n]+$/g)) {
     s.line++;
@@ -21,6 +37,10 @@ function replay(text, s, events) {
     const code = raw.split(";", 1)[0].trim().toUpperCase();
     if (!code) continue;
     const cmd = code.match(/^([GMT])0*(\d+(?:\.\d+)?)/);
+    if (/^N\s*\d/.test(code))
+      throw Error(
+        "G-code line " + s.line + " · Numbered commands cannot be verified.",
+      );
     if (!cmd) {
       events.warn("Unmodelled macro or command");
       continue;
@@ -38,6 +58,11 @@ function replay(text, s, events) {
       fail("Unsupported fractional G command.");
     if (op === "M112" || op === "M999")
       fail("Emergency stop or reset in print job.");
+    if (
+      (modal.has(op) || cmd[1] === "T") &&
+      /[GM]\s*\d/.test(code.slice(cmd[0].length))
+    )
+      fail("Unexpected second command in " + op + ".");
     if (op === "G20") fail("Inch coordinates are unsupported.");
     if (["G17", "G18", "G19"].includes(op)) {
       s.plane = op;
@@ -274,6 +299,8 @@ function flowSettings(text, profile, tools) {
   });
 }
 export function reviewPaths(text, printer, tower = null, profile = {}) {
+  // A bare carriage return can hide a command inside the previous comment.
+  if (/\r(?!\n)/.test(text)) text = text.replace(/\r(?!\n)/g, "\n");
   const machine = machines[printer];
   if (!machine) throw Error("Unsupported FDM printer.");
   const flow = flowSettings(text, profile, machine.tools);

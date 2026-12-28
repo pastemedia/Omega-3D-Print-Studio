@@ -1,4 +1,7 @@
-import { sliceNative } from "./production.mjs";
+import { createRequire } from "node:module";
+const { sliceNative } = process.argv[4]
+  ? createRequire(import.meta.url)(process.argv[4])
+  : await import("./production.mjs");
 import { part } from "./model.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";

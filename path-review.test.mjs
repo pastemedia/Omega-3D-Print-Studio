@@ -274,3 +274,19 @@ test("a second command cannot pass as an unused motion or heater parameter", () 
     );
   assert.equal(job("G1 X11 E.1 ; M112").summary.print, 1);
 });
+test("modal commands, line prefixes and mixed newlines cannot conceal another move", () => {
+  for (const line of [
+    "G90G1 X10",
+    "M83 M112",
+    "T0 G20",
+    "G28 X Y M999",
+    "G91.1 G2",
+    "M220 S100M112",
+    "N5 G1 X500*10",
+    ";comment\rM112",
+  ])
+    assert.throws(() => job(line + "\nG1 X14 E.1"), /G-code line \d+/);
+  const r = job("G28 X Y\r\nG1 X10 Y12 Z.2\r;LAYER_CHANGE\rG1 X11 E.1");
+  assert.equal(r.summary.layers, 2);
+  assert.equal(r.layer(2).segments[2], 11);
+});

@@ -1,6 +1,10 @@
-# Omega 3D Print Studio Pro 1.16.0
+# Omega 3D Print Studio Pro 1.16.1
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.16.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.16.1-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## G-code review in 1.16.1
+
+The native FDM reviewer reports the line, parameter and nearby command text for malformed or duplicate values. It rejects numbered commands, checks for stacked G or M commands on reviewed moves and mode changes, and handles mixed line endings. If review stops, keep the message and check the slicer profile and custom start or end commands before slicing again. Commands specific to firmware may fall outside the reviewer’s coverage.
 
 ## Recover a project
 
@@ -299,6 +303,8 @@ The test-signed build uses a short-lived self-signed Authenticode certificate fo
 Use Node 24 and npm ci in this directory. Use Python 3.11+ and run `python bundle_slicer.py` to stage the verified Windows dependency for local slicing. Pass an existing official 2.9.8 Windows zip as the optional first argument for offline staging. Run npm start for Electron, npm test for geometry tests and npm run dist on Windows for an NSIS build. For browser smoke tests run npm run build followed by python smoke.py, python workflow.py, python design_test.py and python advanced_test.py on Linux with Pillow, Playwright and /usr/bin/chromium.
 
 For a signed release use `./release-windows.ps1` on a Windows x64 host configured with electron-builder signing credentials. It runs tests, requires valid timestamped signatures on the app and installer, runs a synthetic slice with the packaged executable and writes a checksum. Test clean installation, upgrade with a saved project, offline slicing, uninstall and preservation of user files on Windows before distribution.
+
+For a locally built Windows candidate, run `node verify-package.mjs dist/win-unpacked/resources` after packaging. This checks the app version and compares the bundled application files to the local build. It runs the native slicing suite through a temporary copy of the packaged engine. On a Linux test host, pass the absolute path to a Wine launcher for the bundled PrusaSlicer as a second argument. Only run this check on your own trusted builds. The Windows release script includes it before writing the checksum.
 
 For unsigned cross-packaging without Wine run `python bundle_slicer.py`, `npm run build`, `npx electron-builder --win --dir --x64 --config.win.signAndEditExecutable=false` then python setup.py with NSIS 3 installed. Set MAKENSIS to its executable path if outside PATH. This installer runs per user with a fixed destination. Check installation, project round trips, STL export and uninstallation on a disposable Windows machine before distribution.
 

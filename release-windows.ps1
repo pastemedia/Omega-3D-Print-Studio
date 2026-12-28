@@ -27,6 +27,7 @@ foreach ($target in @($binary,$setup[0].FullName)) {
 }
 $engine = Resolve-Path "$output/win-unpacked/resources/PrusaSlicer/prusa-slicer-console.exe"
 Invoke-StudioStep 'npm.cmd' @('run','test:native','--',$engine.Path)
+Invoke-StudioStep "node" @("verify-package.mjs","$output/win-unpacked/resources")
 Invoke-StudioStep 'npm.cmd' @('run','test:printers','--',$engine.Path)
 $hash = Get-FileHash -Path $setup[0].FullName -Algorithm SHA256
 "$($hash.Hash)  $($setup[0].Name)" | Set-Content "$output/SHA256.txt" -Encoding ascii
