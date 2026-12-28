@@ -1,4 +1,4 @@
-# Run only in a new disposable Windows Sandbox with a trusted checkout and local preview builds.
+# Run only in a new disposable Windows Sandbox or GitHub-hosted Windows runner with a trusted checkout and local preview builds.
 # The test never launches Omega or starts a print.
 param(
     [Parameter(Mandatory)][string]$PreviousInstaller,
@@ -7,7 +7,8 @@ param(
     [Parameter(Mandatory)][string]$CurrentSha256
 )
 $ErrorActionPreference = 'Stop'
-if ($env:OS -ne 'Windows_NT' -or ![Environment]::Is64BitProcess -or $env:USERNAME -ne 'WDAGUtilityAccount') {
+$hosted = $env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:RUNNER_OS -eq 'Windows'
+if ($env:OS -ne 'Windows_NT' -or ![Environment]::Is64BitProcess -or (!$hosted -and $env:USERNAME -ne 'WDAGUtilityAccount')) {
     throw 'Use 64-bit PowerShell inside a fresh Windows Sandbox.'
 }
 $meta = Get-Content -Raw -LiteralPath "$PSScriptRoot/package.json" | ConvertFrom-Json

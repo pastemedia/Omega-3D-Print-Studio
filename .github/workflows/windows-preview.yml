@@ -1,0 +1,51 @@
+name: Windows preview lifecycle
+on:
+  push:
+    branches: [develop]
+    paths:
+      - .github/workflows/windows-preview.yml
+      - build-preview-ci.ps1
+      - test-preview-lifecycle.ps1
+      - package.json
+      - package-lock.json
+      - setup.py
+      - verify_setup.py
+      - bundle_slicer.py
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          path: current
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: aeb231aed82a82916cc1ff681af27f799bb57122 # 1.55.0
+          path: previous
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Prepare NSIS
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis --yes --no-progress
+          }
+      - name: Build two local previews and test upgrade and removal
+        working-directory: current
+        shell: pwsh
+        run: ./build-preview-ci.ps1
