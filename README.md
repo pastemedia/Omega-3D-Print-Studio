@@ -1,8 +1,8 @@
-# Omega 3D Print Studio Pro 1.22.0
+# Omega 3D Print Studio Pro 1.23.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.22.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.23.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
-## Preview a fillet in 1.22
+## Preview a fillet in 1.23
 
 Open **Edge fillet** or **Mesh fillet**, choose edges, set the radius and select **Preview**. Drag to orbit or scroll to zoom. Switch between **Original** and **Result** without changing the camera. **Edges** returns to the selectable wireframe. You can still use **Apply to mesh** directly if you want to skip the preview.
 
@@ -20,7 +20,17 @@ On a plate with multiple parts, choose **Whole project** after previewing. The v
 
 Teal marks the selected part. Violet marks linked copies. Amber marks other parts whose centre or orientation changes, and grey indicates unaffected parts. The counts can overlap because an updated part may also move. The result readout includes the summed volume change across all affected parts before rounding for display. This sum counts overlapping volumes separately.
 
-Omega resolves mates and closure constraints on temporary placements before showing the result. A failed constraint leaves the live project unchanged. The placement check uses the current printer’s build volume and bounding boxes. Touching boxes may trigger a possible overlap message. Inspect actual contact surfaces before slicing.
+Omega resolves mates and closure constraints on temporary placements before showing the result. A failed constraint leaves the live project unchanged. The build volume check compares the parts’ bounds with the selected printer’s limits.
+
+### Compare fit before and after a fillet
+
+For multiple parts, a background check compares the original and resulting meshes. Expand the **Result** summary to see each flagged pair. Enter a **Minimum gap** from 0 to 20 mm and select **Check fit** to repeat the check. Zero checks for overlap and contact. A positive value also flags smaller gaps.
+
+![Two linked boxes with a reduced overlap after rounding their edges](docs/fit-check.png)
+
+In **Whole project**, red overrides other colours for parts that overlap in the displayed state. Switch between **Original** and **Result** to compare. The example reduces the intersection from 2,592 to 1,995.4598 mm³. The parts still intersect.
+
+The check uses bounding boxes to skip distant pairs, then measures intersection volume or separation on closed meshes. It examines two static positions. Use the motion study for intermediate poses. If analysis times out or fails, fit remains unverified. Applying a fillet is still possible.
 
 ## Blend outside corners in 1.20
 

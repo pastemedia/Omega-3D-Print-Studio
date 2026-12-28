@@ -1,0 +1,74 @@
+import { worldSolid } from "./boolean.mjs";
+import { inspectPair } from "./motion.mjs";
+
+// Classify the two states independently. A tangent contact has zero volume.
+export function fitChange(before, after) {
+  if (before?.kind === "Overlap" && after?.kind === "Overlap") {
+    const diff = after.volume - before.volume;
+    if (Math.abs(diff) <= 1e-6) return "Existing overlap";
+    return diff > 0 ? "Increased overlap" : "Reduced overlap";
+  }
+  if (after?.kind === "Overlap") return "New overlap";
+  if (before?.kind === "Overlap") return "Overlap removed";
+  if (!after) return "Cleared";
+  if (after.kind === "Contact")
+    return before?.kind === "Contact" ? "Contact" : "New contact";
+  return "Below clearance";
+}
+
+export function compareFits(kernel, { parts, pairs, clearance }) {
+  if (!Number.isFinite(clearance) || clearance < 0 || clearance > 20)
+    throw Error("Use a clearance from 0 to 20 mm.");
+  const bodies = new Map();
+  function get(part) {
+    if (!bodies.has(part)) {
+      const body = worldSolid(kernel, part);
+      const record = { body };
+      bodies.set(part, record);
+      if (body.isEmpty() || !(body.volume() > 0))
+        throw Error("Expected a closed, outward-facing body.");
+      record.box = body.boundingBox();
+    }
+    return bodies.get(part);
+  }
+  try {
+    const rows = [];
+    for (const [a, b] of pairs) {
+      const [x, u] = parts[a],
+        [y, v] = parts[b];
+      const before = inspectPair(get(x), get(y), clearance);
+      const after =
+        x === u && y === v ? before : inspectPair(get(u), get(v), clearance);
+      if (before || after)
+        rows.push({ a, b, before, after, change: fitChange(before, after) });
+    }
+    return rows.sort((a, b) => (b.after?.volume ?? 0) - (a.after?.volume ?? 0));
+  } finally {
+    for (const { body } of bodies.values()) body.delete();
+  }
+}
+
+// Send only bodies whose bounds could touch in at least one state.
+export function fitRequest(original, stage, boxes, clearance) {
+  const pairs = [],
+    parts = {};
+  for (let a = 0; a < original.length; a++)
+    for (let b = a + 1; b < original.length; b++) {
+      if (
+        !boxes.some((frame) =>
+          frame[a]
+            .clone()
+            .expandByScalar(clearance + 1e-6)
+            .intersectsBox(frame[b]),
+        )
+      )
+        continue;
+      pairs.push([a, b]);
+      for (const i of [a, b])
+        parts[i] ??= [
+          original[i],
+          stage.changed[i] || stage.moved[i] ? stage.parts[i] : original[i],
+        ];
+    }
+  return { parts, pairs, clearance };
+}

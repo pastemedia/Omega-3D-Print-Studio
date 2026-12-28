@@ -159,6 +159,23 @@
         </div>
         <div id="edgeList"></div>
       </div>
+      <details id="fitPanel" hidden>
+        <summary id="fitSummary" aria-live="polite">Check mesh fit</summary>
+        <section>
+          <label
+            >Minimum gap · mm
+            <input
+              type="number"
+              min="0"
+              max="20"
+              step=".05"
+              value="0"
+              id="fitLimit" /></label
+          ><button id="fitRun">Check fit</button>Original → Result · red marks
+          overlapping parts
+        </section>
+        <div id="fitPairs"></div>
+      </details>
       <details id="variable">
         <summary>
           Individual radii · Start and end for segments, one for each loop · mm
@@ -925,7 +942,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.22.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.23.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

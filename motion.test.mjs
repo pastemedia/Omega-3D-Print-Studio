@@ -146,3 +146,61 @@ test("demo lever clears its pivot and sweeps into a cylindrical stop", async () 
     ),
   );
 });
+
+import { fitRequest, compareFits } from "./fit-check.mjs";
+import { Box3 } from "three";
+import { mesh } from "./model.mjs";
+function compare(before, after, clearance = 0) {
+  const boxes = [before, after].map((list) =>
+    list.map((p) => new Box3().setFromObject(mesh(p), true)),
+  );
+  const data = fitRequest(
+    before,
+    {
+      parts: after,
+      changed: before.map(() => false),
+      moved: before.map((p, i) => p !== after[i]),
+    },
+    boxes,
+    clearance,
+  );
+  return compareFits(k, structuredClone(data));
+}
+test("fit checks include candidates from either state and quantify changed intersections", () => {
+  const base = box(0);
+  const run = (a, b) => compare([base, box(a)], [base, box(b)])[0];
+  assert.equal(run(20, 8).change, "New overlap");
+  assert.equal(run(8, 20).change, "Overlap removed");
+  assert.equal(run(7, 8).change, "Reduced overlap");
+  assert.equal(run(8, 7).change, "Increased overlap");
+  assert.equal(run(8, 8).change, "Existing overlap");
+  assert.equal(run(10, 10).change, "Contact");
+  assert.equal(run(20, 10).change, "New contact");
+  assert.equal(run(10, 20).change, "Cleared");
+  assert.ok(Math.abs(run(7, 8).before.volume - 300) < 1e-6);
+  assert.ok(Math.abs(run(7, 8).after.volume - 200) < 1e-6);
+});
+test("nested bounds remain clear until the shaft approaches the bore", () => {
+  const sleeve = part("Bushing");
+  const shaft = { ...part("Cylinder"), w: 10, d: 10, h: 20 };
+  const before = [sleeve, shaft];
+  assert.deepEqual(compare(before, before), []);
+  const close = compare(before, [sleeve, { ...shaft, x: 1.8 }], 0.5);
+  assert.equal(close[0].change, "Below clearance");
+  assert.ok(Math.abs(close[0].after.gap - 0.2) < 0.01);
+  assert.equal(
+    compare(before, [sleeve, { ...shaft, x: 3 }])[0].change,
+    "New overlap",
+  );
+  assert.throws(() => compare(before, before, 21), /clearance/);
+});
+test("fit reports include unchanged contacts and omit separated pairs", () => {
+  const bodies = [box(0), box(10), box(50), box(55)];
+  const rows = compare(bodies, bodies);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(
+    rows.map((r) => r.change),
+    ["Existing overlap", "Contact"],
+  );
+  assert.ok(Math.abs(rows[0].after.volume - 500) < 1e-6);
+});

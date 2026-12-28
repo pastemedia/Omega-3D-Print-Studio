@@ -1,3 +1,4 @@
+import { compareFits } from "./fit-check.mjs";
 import { inspectBody } from "./preflight.mjs";
 import { study } from "./motion.mjs";
 import { meshRoundSession } from "./mesh-round.mjs";
@@ -11,9 +12,13 @@ const ready = init({ wasmBinary }).then((k) => {
 });
 let source;
 onmessage = async ({
-  data: { inspection, motion, edgeJob, o, action = "hollow", options },
+  data: { fit, inspection, motion, edgeJob, o, action = "hollow", options },
 }) => {
   try {
+    if (fit) {
+      postMessage({ rows: compareFits(await ready, fit) });
+      return;
+    }
     if (inspection) {
       const report = inspectBody(await ready, inspection);
       postMessage({ report }, [

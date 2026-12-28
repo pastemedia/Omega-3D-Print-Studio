@@ -1,7 +1,8 @@
+import { fitPanel } from "./fit-panel.mjs";
 import * as T from "three";
 import { stageFillet } from "./fillet-assembly.mjs";
 import { center, orientation } from "./pose.mjs";
-import { mesh, check, beds } from "./model.mjs";
+import { mesh, beds } from "./model.mjs";
 import { measures } from "./stl.mjs";
 
 // Borrow the source geometry. Only the result belongs to this dialog.
@@ -15,6 +16,11 @@ export function filletPreview(
   objects,
   metrics,
 ) {
+  const fit = fitPanel();
+  const clash = new T.MeshStandardMaterial({
+    color: 0xff5555,
+    roughness: 0.55,
+  });
   const scene = new T.Scene();
   const light = new T.DirectionalLight(0xfff5e2, 2.5);
   light.position.set(2, -3, 5);
@@ -69,7 +75,41 @@ export function filletPreview(
       group.add(layer);
       return layer;
     });
-    const status = check(stages[1].children, beds[project.bed]);
+    const boxes = stages.map((layer) =>
+      layer.children.map((item) => new T.Box3().setFromObject(item, true)),
+    );
+    const [w, d, h] = beds[project.bed];
+    const outside = boxes[1].some(
+      ({ min, max }) =>
+        min.x < -w / 2 - 0.001 ||
+        max.x > w / 2 + 0.001 ||
+        min.y < -d / 2 - 0.001 ||
+        max.y > d / 2 + 0.001 ||
+        min.z < -0.001 ||
+        max.z > h + 0.001,
+    );
+    const status = outside
+      ? "Outside build volume"
+      : boxes[1].some((b) => b.min.z > 0.001)
+        ? "Floating part"
+        : "Within build volume";
+    const materials = stages.map((layer) =>
+      layer.children.map((item) => item.material),
+    );
+    fit.compare(project.parts, stage, boxes, (rows) => {
+      stages.forEach((layer, j) => {
+        const overlap = new Set(
+          rows
+            .filter((row) => row[j ? "after" : "before"]?.kind === "Overlap")
+            .flatMap((row) => [row.a, row.b]),
+        );
+        layer.children.forEach(
+          (item, i) =>
+            (item.material = overlap.has(i) ? clash : materials[j][i]),
+        );
+      });
+      render();
+    });
     // Use one frame for both states so translations stay visible.
     const extent = bounds.getSize(new T.Vector3()).length();
     if (!source.boundingBox) source.computeBoundingBox();
@@ -130,6 +170,7 @@ export function filletPreview(
     render();
   }
   function reset() {
+    fit.reset();
     wide = false;
     if (assembly) {
       scene.remove(assembly);
@@ -196,7 +237,8 @@ export function filletPreview(
     dispose() {
       reset();
       scope.onclick = null;
-      for (const material of [linked, unchanged, moved]) material.dispose();
+      for (const material of [linked, unchanged, moved, clash])
+        material.dispose();
       original.material.dispose();
       scene.clear();
       for (const b of modes) b.onclick = null;

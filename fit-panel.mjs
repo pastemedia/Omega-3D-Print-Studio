@@ -1,0 +1,123 @@
+import { fitRequest } from "./fit-check.mjs";
+
+const describe = (hit) =>
+  !hit
+    ? "Clear"
+    : hit.kind === "Contact"
+      ? "Contact"
+      : hit.kind === "Clearance"
+        ? hit.gap.toFixed(4) + " mm gap"
+        : hit.volume.toLocaleString("en-US", { maximumFractionDigits: 4 }) +
+          " mm³ overlap";
+
+export function fitPanel() {
+  const panel = document.getElementById("fitPanel"),
+    summary = document.getElementById("fitSummary"),
+    list = document.getElementById("fitPairs"),
+    limit = document.getElementById("fitLimit"),
+    run = document.getElementById("fitRun");
+  let worker, timer;
+  function stop() {
+    clearTimeout(timer);
+    worker?.terminate();
+    worker = undefined;
+  }
+  function reset() {
+    stop();
+    panel.hidden = true;
+    panel.open = false;
+    list.replaceChildren();
+    run.onclick = limit.oninput = null;
+  }
+  function compare(original, stage, boxes, highlight) {
+    panel.hidden = false;
+    const count = (original.length * (original.length - 1)) / 2;
+    const clear = () => {
+      stop();
+      list.replaceChildren();
+      highlight([]);
+      summary.dataset.state = "pending";
+      summary.textContent = "Fit check · Run again for the new clearance";
+    };
+    function complete(rows) {
+      stop();
+      highlight(rows);
+      const overlaps = rows.filter((r) => r.after?.kind === "Overlap").length;
+      const contacts = rows.filter((r) => r.after?.kind === "Contact").length;
+      const near = rows.filter((r) => r.after?.kind === "Clearance").length;
+      summary.dataset.state = overlaps
+        ? "danger"
+        : contacts || near
+          ? "warn"
+          : "ok";
+      summary.textContent =
+        "Result · " +
+        count +
+        " pair" +
+        (count === 1 ? "" : "s") +
+        " checked · " +
+        overlaps +
+        (overlaps === 1 ? " overlap · " : " overlaps · ") +
+        contacts +
+        (contacts === 1 ? " contact · " : " contacts · ") +
+        near +
+        " below clearance · " +
+        (limit.valueAsNumber || 0) +
+        " mm minimum";
+      for (const r of rows) {
+        const row = document.createElement("div");
+        row.textContent =
+          "Parts " +
+          (r.a + 1) +
+          " + " +
+          (r.b + 1) +
+          " · " +
+          r.change +
+          " · " +
+          describe(r.before) +
+          " → " +
+          describe(r.after);
+        list.append(row);
+      }
+      if (!rows.length)
+        list.textContent =
+          "No contact, overlap or clearance violation in either state.";
+    }
+    function fail(reason) {
+      stop();
+      summary.dataset.state = "warn";
+      summary.textContent = "Fit check incomplete · " + reason;
+    }
+    run.onclick = () => {
+      clear();
+      const clearance = limit.valueAsNumber;
+      if (!Number.isFinite(clearance) || clearance < 0 || clearance > 20)
+        return fail("Use 0–20 mm.");
+      const fit = fitRequest(original, stage, boxes, clearance);
+      if (!fit.pairs.length) return complete([]);
+      summary.textContent = "Checking mesh intersections…";
+      try {
+        const current = (worker = new Worker("hollow.js", { type: "module" }));
+        current.onmessage = ({ data }) => {
+          if (worker !== current) return;
+          if (data.error) fail(data.error);
+          else complete(data.rows);
+        };
+        current.onerror = () => {
+          if (worker === current) fail("Mesh worker unavailable.");
+        };
+        timer = setTimeout(
+          () => fail("Timed out. Try a smaller project."),
+          60000,
+        );
+        current.postMessage({ fit });
+      } catch {
+        fail("Could not start the mesh check.");
+      }
+    };
+    limit.oninput = clear;
+    run.click();
+  }
+  reset();
+  return { reset, compare };
+}

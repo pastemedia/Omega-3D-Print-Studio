@@ -228,3 +228,11 @@ Using in-context assembly editing in Fusion and SolidWorks as a reference, I rat
 The preview copies part records and constraint links before rebuilding. It shares read-only geometry with the viewport and uses one new mesh for all affected occurrences. A linked pair of 36 mm boxes with 5 mm blends showed a summed change of −4,318.741 mm³. The browser test checks this against twice the volume change computed from saved triangles at full precision. Summing the individually rounded display values would differ by 0.001 mm³.
 
 Run `python preview_fillet_test.py` after building for linked geometry, view switching, cancellation, commit and undo. Run `node --test cad.test.mjs` for a constrained stack, changing loop clearance, an unreachable loop and a triangular prism whose rounded tip moves its side mate. The prism test compares the predicted shift against half the change in width and the final committed pose.
+
+## 1.23.0 · Assembly fit during fillet preview
+
+Fusion Interference and SOLIDWORKS Interference Detection are the reference workflows for identifying colliding components and measuring common volume. SOLIDWORKS Clearance Verification also provides a useful benchmark for checking separation. This is a feature comparison without timed competitor trials.
+
+Fillet inspection improved from **8.5 to 8.8/10** by my assessment. A bounds warning previously left the user to distinguish nesting, touching and penetration. The preview now compares mesh intersections in both states, highlights affected parts and checks a requested gap. The linked-box browser fixture measured 2,592 → 1,995.4598 mm³. Tests also covered face contact, a 2 mm gap under a 3 mm requirement and a shaft moving from the centre of a bore into its wall.
+
+Overall readiness remains **8.7/10**. Highlighting entire parts leaves the exact interference region to locate manually. The two poses cannot rule out collisions during motion. Printer simulations and a test certificate still leave hardware qualification and trusted Windows distribution open.

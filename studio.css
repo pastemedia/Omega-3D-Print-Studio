@@ -1163,3 +1163,57 @@ button {
   white-space: pre-line;
   line-height: 1.55;
 }
+#fitPanel[hidden] {
+  display: none;
+}
+#fitPanel {
+  margin-top: 10px;
+  font-size: 13px;
+}
+#fitSummary[data-state="danger"] {
+  color: #ff978c;
+}
+#fitSummary[data-state="warn"] {
+  color: #ffc67d;
+}
+#fitPanel section {
+  margin: 8px 0;
+  gap: 14px;
+  color: #abbacb;
+}
+#fitPanel label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#fitLimit {
+  width: 86px;
+}
+#fitPairs {
+  max-height: 98px;
+  overflow: auto;
+  font-variant-numeric: tabular-nums;
+}
+#fitPairs div {
+  padding: 6px 0;
+  border-top: 1px solid #394450;
+}
+#fitPanel section {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+#fitPanel button {
+  width: auto;
+  margin: 0;
+}
+#fitPanel summary {
+  margin-bottom: 5px;
+}
+#fitPanel {
+  margin: 7px 0;
+}
+#fitPanel label {
+  width: auto;
+  margin: 0;
+}

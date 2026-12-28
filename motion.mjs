@@ -65,7 +65,7 @@ function boundsGap(a, b) {
   return Math.sqrt(sum);
 }
 
-function inspectPair(a, b, clearance) {
+export function inspectPair(a, b, clearance) {
   const eps = 1e-6;
   const lower = boundsGap(a.box, b.box);
   if (lower > clearance + eps) return;
