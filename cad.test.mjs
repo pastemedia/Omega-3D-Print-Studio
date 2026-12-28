@@ -633,3 +633,104 @@ test("sloping bracket walls follow the actual included angle", () => {
     }
   }
 });
+
+function rimFixture(body, rotate = false) {
+  const geo = mesh(body).geometry;
+  if (rotate) geo.rotateY(Math.PI / 2);
+  const points = (geo.index ? geo.toNonIndexed() : geo).attributes.position
+    .array;
+  return meshRoundSession(k, points);
+}
+test("right-angle rim detection separates closed circular loops from elliptical and partial paths", () => {
+  for (const [kind, total, bores] of [
+    ["Cylinder", 2, 0],
+    ["Bushing", 4, 2],
+    ["Plate", 8, 8],
+    ["Flange", 16, 14],
+  ]) {
+    const { rims } = rimFixture(part(kind))({});
+    assert.equal(rims.length, total);
+    assert.equal(rims.filter((r) => r.bore).length, bores);
+    assert.equal(
+      new Set(rims.flatMap((r) => r.members)).size,
+      rims.reduce((n, r) => n + r.members.length, 0),
+    );
+  }
+  assert.equal(rimFixture({ ...part("Cylinder"), d: 25 })({}).rims.length, 0);
+  assert.equal(rimFixture(part("Bushing"), true)({}).rims.length, 4);
+});
+test("bushing sweeps match analytic volume, preserve bore and reject conflicting selections", () => {
+  const f = rimFixture(part("Bushing"));
+  const { rims, lines } = f({});
+  const chosen = rims.map((_, i) => lines.length + i);
+  const radius = 1.5;
+  const solid = fromTriangles(k, f({ chosen, radius }).points);
+  const n = 64;
+  const factor = n * Math.sin((2 * Math.PI) / n);
+  const initial = factor * (18 ** 2 - 7 ** 2) * 10;
+  const expected = 2 * factor * radius ** 2 * 25 * (1 - Math.PI / 4);
+  const removed = initial - measures(mesh(solid).geometry).volume;
+  assert.ok(Math.abs(removed - expected) < 0.004 * expected);
+  const distances = [];
+  for (let i = 0; i < solid.vertices.length; i += 3)
+    distances.push(Math.hypot(solid.vertices[i], solid.vertices[i + 1]));
+  assert.ok(Math.abs(Math.min(...distances) - 7) < 0.001);
+  assert.ok(Math.abs(Math.max(...distances) - 18) < 0.001);
+  assert.throws(
+    () => f({ chosen: [chosen[0], rims[0].members[0]], radius }),
+    /separately/,
+  );
+  assert.throws(
+    () => f({ chosen, radii: { [chosen[0]]: [1, 2] }, radius }),
+    /constant/,
+  );
+  assert.throws(() => f({ chosen, radius: 20 }), /smaller/);
+  const shallow = rimFixture({ ...part("Cylinder"), h: 1 });
+  assert.throws(
+    () => shallow({ chosen: [shallow({}).lines.length], radius: 4 }),
+    /clearance/,
+  );
+});
+test("an incomplete polygon cannot offer a circular fillet", async () => {
+  const { findRims } = await import("./mesh-rims.mjs");
+  const axis = new Vector3(0, 0, 1);
+  const vertices = Array.from(
+    { length: 32 },
+    (_, i) =>
+      new Vector3(
+        Math.cos((i * Math.PI) / 16),
+        Math.sin((i * Math.PI) / 16),
+        0,
+      ),
+  );
+  const loop = vertices.map((a, i) => ({
+    a,
+    b: vertices[(i + 1) % 32],
+    normals: [axis],
+    x: a,
+  }));
+  assert.equal(findRims(loop).length, 1);
+  assert.equal(findRims(loop.slice(1)).length, 0);
+});
+test("offset bolt hole blend changes only the selected opening", () => {
+  const f = rimFixture(part("Flange"));
+  const { lines, rims } = f({});
+  const id = rims.findIndex((r) => r.bore && r.radius < 3);
+  const {
+    center: [x, y, z],
+  } = rims[id];
+  const result = fromTriangles(
+    k,
+    f({ chosen: [lines.length + id], radius: 0.75 }).points,
+  );
+  let added = 0;
+  for (let i = 0; i < result.vertices.length; i += 3) {
+    const [a, b, c] = result.vertices.slice(i, i + 3);
+    if (Math.abs(c) < 2.999) {
+      assert.ok(Math.abs(c - z) <= 0.751);
+      assert.ok(Math.hypot(a - x, b - y) < 2.751);
+      added++;
+    }
+  }
+  assert.ok(added > 200);
+});

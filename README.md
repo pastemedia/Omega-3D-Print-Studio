@@ -1,6 +1,14 @@
-# Omega 3D Print Studio Pro 1.17.0
+# Omega 3D Print Studio Pro 1.18.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.17.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.18.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Round a rim or bore in 1.18
+
+Choose **Bushing**, then **Mesh fillet**. The **Circular edges** list shows the two outside rims and the two bore openings. Each entry shows the diameter and the centre in local XYZ coordinates. Pick an opening in the list or click its outline. The full loop turns amber. Expand **Individual radii** to give each selected loop its own constant radius. For example, try 1.5 mm on the bore and 2 mm on the outside rim at the same Z. Choose **Apply to mesh** and inspect the result in layer preview. Undo returns to the original parametric part.
+
+![Bushing with one outer rim and one bore opening selected](docs/circular-fillet.png)
+
+For straight edges, switch to **All segments**, **Inside** or **Outside**. Selecting a segment replaces any selection of its complete loop and vice versa. Changing the filter alone retains selections. The detector accepts closed, regularly spaced polygonal loops with at least 12 sides at a right angle to a planar cap. It can also recognize a deliberately polygonal part, so check the highlighted path before applying a cut. The radius must be smaller than the loop radius. Reduce it if cuts overlap or the wall is too thin.
 
 ## G-code review in 1.16.1
 
@@ -92,7 +100,7 @@ Save an Omega project to keep the editable sequence. STEP carries the rebuilt ge
 
 To reinforce an L-bracket, filter the list to **Inside**, select the corner and try a 2 mm radius. For a taper, expand **Individual start and end radii** and enter two values. The direction follows the mesh segment. **Apply to mesh** replaces the body with a solid mesh. Use Undo to restore it. The operation merges contiguous collinear edges with matching adjacent planes. Inside fillets compare the added volume with the expected tangent arc. A clearance warning leaves the part unchanged. Reduce the radius or apply fewer edges together.
 
-Check the result in layer preview. A nearby wall can interfere, especially with a large outside cutter. The volume check cannot guarantee clearance everywhere. Curved paths and coordinated blends where several edges meet remain limited. Try **Edge fillet** on a CAD feature.
+Check the result in layer preview. A nearby wall can interfere, especially with a large outside cutter. The volume check cannot guarantee clearance everywhere. Freeform curved paths and coordinated blends where several edges meet remain limited. Try **Edge fillet** on a CAD feature.
 
 **Assembly updates** start with a tree of component relationships. The reference group stays anchored when joining two groups. Resize the reference or edit a feature and the connected components regenerate their positions. Side uses projected bounding widths along the original placement axis, which rotates with the group. Stack uses reference height. Concentric preserves vertical offset. Keep preserves the initial relative position. Choose Left, Side, Front, Back, Stack or Below to mate opposing bounds, or Center to coincide all three centres. Reopen Assemble to edit gaps and relative Z rotations. Rotations are measured from the reference component. Moving or rotating a component moves the whole group. Duplicate creates an independent copy. **Linked copy** shares the geometry definition across occurrences. Edit a dimension, native CAD feature or mesh on any instance to update its siblings and regenerate connected mates. Positions and colours remain local. Unlink separates the selection. Boolean operations consume the operands and produce a separate solid. Removing a component also removes its incident mates. Surviving connected groups retain their internal mates.
 

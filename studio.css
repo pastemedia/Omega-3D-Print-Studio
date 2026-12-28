@@ -1093,3 +1093,12 @@ button {
 #edgeList button[data-side="outside"][aria-pressed="false"] {
   color: #60d9e2;
 }
+.rimPosition {
+  margin-top: 4px;
+  font-size: 11px;
+  opacity: 0.85;
+}
+#edgeList button[data-side="rim"] {
+  height: auto;
+  padding-block: 9px;
+}

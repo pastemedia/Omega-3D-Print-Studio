@@ -1788,6 +1788,8 @@ function roundEdges(direct) {
   let timeout;
   let busy = false;
   let inside: boolean[] = [];
+  let rims = [],
+    rimOf = [];
   const filter = $("edgeFilter");
   filter.hidden = !direct;
   filter.value = "all";
@@ -1856,6 +1858,22 @@ function roundEdges(direct) {
           length.toFixed(2) +
           " mm";
       }
+      const rim = rims[i - edgeCount];
+      if (rim) {
+        b.dataset.side = "rim";
+        b.textContent =
+          (rim.bore ? "Bore " : "Rim ") +
+          (i - edgeCount + 1) +
+          " · Ø" +
+          (rim.radius * 2).toFixed(2) +
+          " mm";
+        const position = document.createElement("div");
+        position.className = "rimPosition";
+        position.textContent =
+          "XYZ  " + rim.center.map((v) => Number(v.toFixed(2))).join(" / ");
+        position.title = "Centre in local coordinates (mm)";
+        b.append(position);
+      }
       b.dataset.edge = i;
       b.setAttribute("aria-pressed", String(chosen.has(i)));
       b.onclick = () => toggle(i);
@@ -1869,7 +1887,12 @@ function roundEdges(direct) {
   function toggle(i) {
     if (busy) return;
     if (chosen.has(i)) chosen.delete(i);
-    else chosen.add(i);
+    else {
+      const rim = rims[i - edgeCount];
+      if (rim) for (const member of rim.members) chosen.delete(member);
+      else if (rimOf[i] !== undefined) chosen.delete(rimOf[i]);
+      chosen.add(i);
+    }
     paint();
   }
   function revisedRadius() {
@@ -1881,17 +1904,22 @@ function roundEdges(direct) {
     $("edgeSizes").replaceChildren();
     for (const i of chosen) {
       const row = document.createElement("section");
-      row.append(
-        (direct ? (inside[i] ? "Inside " : "Outside ") : "Edge ") + (i + 1),
-      );
-      for (const k of [0, 1]) {
+      const rim = rims[i - edgeCount];
+      if (rim) row.append((rim.bore ? "Bore " : "Rim ") + (i - edgeCount + 1));
+      else
+        row.append(
+          (direct ? (inside[i] ? "Inside " : "Outside ") : "Edge ") + (i + 1),
+        );
+      for (const k of rim ? [0] : [0, 1]) {
         const field = document.createElement("input");
         field.type = "number";
         field.step = ".1";
-        field.placeholder = k ? "End" : "Start";
+        field.placeholder = rim ? "Radius" : k ? "End" : "Start";
         field.setAttribute(
           "aria-label",
-          "Edge " + (i + 1) + " " + field.placeholder,
+          (rim ? row.firstChild.textContent : "Edge " + (i + 1)) +
+            " " +
+            field.placeholder,
         );
         field.value = radii[i]?.[k] ?? "";
         field.oninput = () => {
@@ -1913,7 +1941,17 @@ function roundEdges(direct) {
       const color = new T.Color(),
         attr = batch.geometry.attributes.color;
       for (let i = 0; i < edgeCount; i++) {
-        color.set(chosen.has(i) ? 0xffb348 : inside[i] ? 0xd2a4ff : 0x60d9e2);
+        color.set(
+          chosen.has(i) || chosen.has(rimOf[i])
+            ? 0xffb348
+            : filter.value === "rims"
+              ? rimOf[i] === undefined
+                ? 0x374550
+                : 0x60d9e2
+              : inside[i]
+                ? 0xd2a4ff
+                : 0x60d9e2,
+        );
         color.toArray(attr.array, i * 6);
         color.toArray(attr.array, i * 6 + 3);
       }
@@ -1922,11 +1960,15 @@ function roundEdges(direct) {
       lines.children.forEach((l, i) =>
         l.material.color.set(chosen.has(i) ? 0xffb348 : 0x60d9e2),
       );
-    msg.textContent =
-      chosen.size +
-      " of " +
-      edgeCount +
-      " edges selected · Click to toggle · Drag to orbit · Scroll to zoom";
+    msg.textContent = rims.length
+      ? chosen.size +
+        (filter.value === "rims"
+          ? " selected · Click a full loop · One radius per loop · XYZ in local mm"
+          : " selected · Click a segment · Switch to Circular edges for whole loops")
+      : chosen.size +
+        " of " +
+        edgeCount +
+        " edges selected · Click to toggle · Drag to orbit · Scroll to zoom";
     apply.disabled = !chosen.size;
     render();
   }
@@ -1950,10 +1992,17 @@ function roundEdges(direct) {
       ),
       cam,
     );
-    const hit = ray.intersectObjects(lines.children)[0];
+    const hit = ray
+      .intersectObjects(lines.children)
+      .find(
+        (hit) =>
+          !direct ||
+          filter.value !== "rims" ||
+          rimOf[hit.index / 2] !== undefined,
+      );
     if (!hit) return;
     const i = batch ? hit.index / 2 : lines.children.indexOf(hit.object);
-    toggle(i);
+    toggle(direct && filter.value === "rims" ? rimOf[i] : i);
   };
   worker.onerror = () => fail("CAD engine unavailable.");
   worker.onmessage = ({ data }) => {
@@ -1968,17 +2017,31 @@ function roundEdges(direct) {
       if (direct) {
         const count = inside.filter(Boolean).length;
         filter.disabled = false;
-        filter.options[1].textContent = "Inside (" + count + ") · add material";
-        filter.options[2].textContent =
+        rims = data.rims ?? [];
+        const loops = rims.map((rim, j) => {
+          const id = edgeCount + j;
+          for (const member of rim.members) rimOf[member] = id;
+          return { id, line: [] };
+        });
+        filter.options[1].textContent = "Circular edges (" + rims.length + ")";
+        filter.options[1].disabled = !rims.length;
+        filter.options[2].textContent = "Inside (" + count + ") · add material";
+        filter.options[3].textContent =
           "Outside (" + (edgeCount - count) + ") · remove material";
-        filter.onchange = () =>
+        filter.value = rims.length ? "rims" : "all";
+        filter.onchange = () => {
           showEdges(
-            filter.value === "all"
-              ? all
-              : all.filter(
-                  ({ id }) => inside[id] === (filter.value === "inside"),
-                ),
+            filter.value === "rims"
+              ? loops
+              : filter.value === "all"
+                ? all
+                : all.filter(
+                    ({ id }) => inside[id] === (filter.value === "inside"),
+                  ),
           );
+          if (!busy) paint();
+        };
+        if (rims.length) showEdges(loops);
       }
       if (direct) {
         const geo = new T.BufferGeometry();
@@ -2033,7 +2096,11 @@ function roundEdges(direct) {
       radii: Object.fromEntries(
         [...chosen].map((i) => [
           i,
-          [0, 1].map((k) => radii[i]?.[k] ?? $("edgeRadius").valueAsNumber),
+          [0, 1].map(
+            (k) =>
+              radii[i]?.[i >= edgeCount ? 0 : k] ??
+              $("edgeRadius").valueAsNumber,
+          ),
         ]),
       ),
     });

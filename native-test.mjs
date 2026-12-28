@@ -218,3 +218,25 @@ const blendJob = await sliceNative(exe, ini, {
 assert.equal(blendJob.report.layers, 100);
 for (const i of [1, 50, 100]) assert.ok(blendJob.layer(i).segments.length > 0);
 console.log("Tapered inside fillet", blendJob.report.layers, "layers");
+const { meshRoundSession } = await import("./mesh-round.mjs");
+const { mesh: buildMesh } = await import("./model.mjs");
+const bushing = buildMesh(part("Bushing")).geometry;
+const sweep = meshRoundSession(kernel, bushing.attributes.position.array);
+const loops = sweep({});
+assert.equal(loops.rims.length, 4);
+const ring = fromTriangles(
+  kernel,
+  sweep({
+    chosen: loops.rims.map((_, i) => loops.lines.length + i),
+    radius: 1.5,
+  }).points,
+);
+const ringJob = await sliceNative(exe, ini, {
+  ...job,
+  project: { ...job.project, parts: [ring] },
+  slots: { [ring.color]: 1 },
+});
+assert.equal(ringJob.report.layers, 100);
+for (const layer of [1, 50, 100])
+  assert.ok(ringJob.layer(layer).segments.length > 0);
+console.log("Four circular edge fillets", ringJob.report.layers, "layers");

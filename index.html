@@ -140,7 +140,8 @@
         <h3 id="roundTitle">Edge fillet</h3>
         <span></span
         ><select id="edgeFilter" aria-label="Filter mesh edge list" hidden>
-          <option value="all">All edges</option>
+          <option value="all">All segments</option>
+          <option value="rims">Circular edges</option>
           <option value="inside">Inside · add material</option>
           <option value="outside">Outside · remove material</option></select
         ><button id="roundClose">Close</button>
@@ -150,7 +151,9 @@
         <div id="edgeList"></div>
       </div>
       <details id="variable">
-        <summary>Individual start and end radii · mm</summary>
+        <summary>
+          Individual radii · Start and end for segments, one for each loop · mm
+        </summary>
         <div id="edgeSizes"></div>
       </details>
       <p id="edgeMessage"></p>
@@ -900,7 +903,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.17.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.18.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

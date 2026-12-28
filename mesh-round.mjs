@@ -1,3 +1,4 @@
+import { findRims, cutRim } from "./mesh-rims.mjs";
 import { Matrix4, Vector3, Triangle } from "three";
 
 // Extract signed creases directly on a consistently wound triangle soup.
@@ -47,6 +48,8 @@ function creases(points) {
         x,
         half,
         inside,
+        normals:
+          !inside && Math.abs(half - Math.PI / 4) < 1e-5 ? [n, other] : null,
       });
     }
   }
@@ -68,9 +71,16 @@ function creases(points) {
 
 export function meshRoundSession(k, points) {
   const edges = creases(points);
+  const rims = findRims(edges);
   return ({ chosen, radius, radii = {} }) => {
     if (!chosen)
       return {
+        rims: rims.map(({ members, radius, direction, center }) => ({
+          center: center.toArray(),
+          members,
+          radius,
+          bore: direction < 0,
+        })),
         inside: edges.map((e) => e.inside),
         lines: edges.map((e) => [e.a.toArray(), e.b.toArray()]),
       };
@@ -91,10 +101,22 @@ export function meshRoundSession(k, points) {
       if (!(body.volume() > 0))
         throw Error("Use a closed, outward-facing mesh.");
       for (const i of chosen) {
-        const { a, b, x, z, half, inside } = edges[i];
         const [r, s] = radii[i] ?? [radius, radius];
         if (![r, s].every((v) => Number.isFinite(v) && v > 0))
           throw Error("Use positive radii.");
+        if (i >= edges.length) {
+          const rim = rims[i - edges.length];
+          if (r !== s)
+            throw Error("Use a constant radius around a circular edge.");
+          if (rim.members.some((id) => chosen.includes(id)))
+            throw Error("Select the rim or its segments separately.");
+          const previous = body;
+          body = own(cutRim(k, body, rim, r));
+          owned.splice(owned.indexOf(previous), 1);
+          previous.delete();
+          continue;
+        }
+        const { a, b, x, z, half, inside } = edges[i];
         // The centre of the tangent arc lies r / cos(half) inside the edge.
         const span = Math.sin(half),
           offset = 1 / Math.cos(half),

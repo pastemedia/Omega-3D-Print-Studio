@@ -182,3 +182,13 @@ The test bracket is 20 mm high. In the XY plane its outline in millimetres is (0
 | 20 | 84.271 | +0.19% |
 
 The clearance check compares measured and predicted **polygonal** gain with a 0.5% tolerance and a 0.000001 mm³ absolute floor. This separate check cannot rule out local interference. The test suite also exercises an oversized 40 mm radius, opposite taper directions and equal additions and cuts in either order. Run `node --test cad.test.mjs` for geometry, `python fillet_test.py` after building for the editor, and `node verify-package.mjs` on a Windows build for the native slice. Test fixtures are for simulation only.
+
+## 1.18 · Circular mesh fillets
+
+Compared with selecting a complete circular edge in Fusion or SolidWorks, the direct mesh tool now handles a common class of cylindrical parts with one selection per loop. I rate direct mesh filleting **7/10 before and 7.7/10 after**. The overall studio assessment remains **8.7/10**. Irregular tessellations, open arcs, elliptical paths and shared-corner blends still require separate work.
+
+The detector groups right-angle outside creases by cap plane, walks closed loops, then checks every vertex against equal angular spacing. It distinguishes rims from bore openings using the outward normals. The cutter sweeps a 24-segment quarter arc with the original loop's angular resolution. A measured volume change more than 1% away from the expected cut stops the operation. This check can miss local interference.
+
+For the 64-sided bushing with a 36 mm outer diameter and 14 mm bore, four 1.5 mm blends removed 151.846 mm³. The reference value of 151.450 mm³ uses the original polygonal circumference geometry and an exact circular cross-section. For matched pairs of outside and bore fillets, the radial correction terms cancel. With n sides, outer radius R, bore radius B and fillet radius r, the four cuts remove 2 n sin(2π/n) (R+B) r² (1−π/4). The difference of +0.262% is consistent with chord approximation. This measurement describes the model before printing.
+
+Run `node --test cad.test.mjs` for the detection, diameter, volume, off-centre hole and rejection checks. Run `python fillet_test.py` after building for loop selection, separate radii and undo. The packaged Windows engine under Wine generated 100 layers for the rounded bushing with nonempty toolpaths at layers 1, 50 and 100. The test configuration must never be printed.

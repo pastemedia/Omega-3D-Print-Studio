@@ -77,3 +77,22 @@ with sync_playwright() as p:
     page.click("#redo")
     assert parts()[0] == result
     print("Inside fillet, retry, variable radius, undo and redo passed")
+    page.click("#fresh")
+    page.get_by_text("Bushing", exact=True).click()
+    page.click("#meshRound")
+    expect(page.locator("#edgeFilter")).to_have_value("rims")
+    expect(page.locator("#edgeList button")).to_have_count(4)
+    page.locator("#edgeList button").filter(has_text="Bore").first.click()
+    page.locator("#edgeList button").filter(has_text="Rim").first.click()
+    page.click("#variable summary")
+    expect(page.locator("#edgeSizes input")).to_have_count(2)
+    page.locator("#edgeSizes input").first.fill("1.5")
+    page.locator("#edgeSizes input").last.fill("2")
+    page.screenshot(path="dist/Rims.png")
+    page.click("#roundApply")
+    page.wait_for_selector("#roundDialog", state="hidden")
+    ring = parts()[0]
+    assert ring["kind"] == "Solid" and len(ring["faces"]) > 10000
+    page.click("#undo")
+    assert parts()[0]["kind"] == "Bushing"
+    print("Bore and rim selection, individual radii and undo passed")
