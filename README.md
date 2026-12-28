@@ -1,6 +1,16 @@
-# Omega 3D Print Studio Pro 1.43.0
+# Omega 3D Print Studio Pro 1.44.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.43.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.44.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## GPU sculpt preview in 1.44
+
+Open **Sculpt & hollow**, choose **Raise**, **Carve**, **Flatten**, **Crease** or **Pinch**, and drag across a subdivided surface. With **GPU preview** enabled, the viewport deforms existing vertices as samples arrive. The preview uses the selected radius, strength, falloff, pen pressure and Mirror X. A coarse surface may have too few vertices under the brush. Subdivide it first or switch to dynamic topology.
+
+![A mirrored Raise stroke displayed while the geometry worker is paused](docs/gpu-stroke.png)
+
+**GPU preview · Validating…** identifies a temporary shape. **Live** shows a geometry result from the worker. Release to commit the validated stroke, or press Escape to cancel. The original surface remains the target for picking throughout the stroke. Final shading, bed placement and geometry can differ from the temporary preview.
+
+**Smooth**, **Inflate**, **Deflate**, dynamic topology and front-face filtering use worker previews. The GPU option is disabled for those settings and for WebGL contexts with too few vertex uniforms. Clear the checkbox if previewing on your graphics driver causes artifacts or slowdowns. Packed meshes still need conversion before sculpting.
 
 ## Faster sculpt previews in 1.43
 

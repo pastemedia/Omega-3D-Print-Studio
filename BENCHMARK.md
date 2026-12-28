@@ -525,3 +525,17 @@ The optimized path visits the mesh but skips unrelated triangles when calculatin
 On 63,488 triangles, Smooth took 2,460 ms before and 1,085 ms after (56% lower median). These larger runs overlapped other validation work and varied widely. The optimized range was 624–1,536 ms, so dense edits still have visible delays. All six pairs matched geometrically.
 
 Subjective sculpt workflow **7.7 → 8.0/10**. Overall readiness **8.7 → 8.7/10**. The measurements support faster CPU computation. They do not establish interactive frame rates or GPU deformation.
+
+## 1.44 GPU sculpt preview
+
+Blender and ZBrush provide the workflow reference for seeing a surface respond during a stroke. In 1.43 a paused worker left only the cursor and footprint moving. In 1.44 a vertex shader computes provisional positions for Raise, Carve, Flatten, Crease and Pinch from up to 128 input samples. A bounding box skips the nearest-sample search outside each stroke region. The worker remains authoritative for validation and commit.
+
+Run `npm run build`, then `python gpu_test.py` and `python stroke_test.py` in an environment with Playwright and Chromium. The first test delays the initial worker request, compares canvas captures, releases the request and checks the full saved part data. All five brushes produced identical committed parts with the option enabled and disabled. It also checks cancellation, undo, mirrored strokes and disabled controls for front filtering, dynamic topology and neighborhood brushes. The second test covers pen pressure and release during meshing.
+
+| Fixed-topology preview | 1.43 | 1.44 |
+| --- | ---: | ---: |
+| Brushes with shader deformation before the worker replies | 0 of 8 | 5 of 8 |
+| Subjective sculpt workflow | 8.0/10 | 8.3/10 |
+| Overall readiness | 8.7/10 | 8.7/10 |
+
+These are functional tests under Chromium SwiftShader. A canvas change establishes a visible response. It does not measure hardware frame rates or prove every provisional position equals the final mesh. The renderer uses flat shading during the provisional stage. Large strokes can still be expensive and final geometry processing remains on the CPU.

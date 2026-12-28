@@ -69,3 +69,131 @@ export function footprint(source, options, radius) {
     },
   };
 }
+
+// Evaluate against the original mesh. Never read preview positions back into
+// picking, undo, the worker or the exported geometry.
+const previewModes = ["Raise", "Carve", "Flatten", "Crease", "Pinch"];
+export function gpuAvailable(renderer, action, dynamic, frontOnly) {
+  return (
+    !dynamic &&
+    !frontOnly &&
+    renderer.capabilities.maxVertexUniforms >= 384 &&
+    previewModes.includes(action)
+  );
+}
+export function gpuStroke(s, renderer) {
+  const mode = previewModes.indexOf(s.action);
+  const { strength, falloff, mirror, dynamic, frontOnly } = s.options;
+  if (
+    !gpuAvailable(renderer, s.action, dynamic, frontOnly) ||
+    !(strength >= 0.01 && strength <= 10 && s.radius >= 0.5 && s.radius <= 100)
+  )
+    return;
+  const source = s.object;
+  const points = new Float32Array(128 * 4),
+    directions = new Float32Array(128 * 3);
+  const uniforms = {
+    omegaMin: { value: new T.Vector3(1e20, 1e20, 1e20) },
+    omegaMax: { value: new T.Vector3(-1e20, -1e20, -1e20) },
+    omegaPoints: { value: points },
+    omegaDirections: { value: directions },
+    omegaCount: { value: 0 },
+    omegaMode: { value: mode },
+    omegaRadius: { value: s.radius },
+    omegaStrength: { value: strength },
+    omegaMirror: { value: mirror },
+    omegaPlane: { value: source.position.x },
+    omegaRamp: {
+      value: falloff === "Linear" ? 1 : falloff === "Sharp" ? 2 : 0,
+    },
+  };
+  const shader = `
+ uniform vec3 omegaMin,omegaMax;
+ uniform vec4 omegaPoints[128];
+ uniform vec3 omegaDirections[128];
+ uniform int omegaCount,omegaMode,omegaRamp;
+ uniform float omegaStrength,omegaRadius,omegaPlane;
+ uniform bool omegaMirror;
+ vec3 omegaPreview(vec3 local){
+   if(omegaCount==0)return local;
+   vec3 p=(modelMatrix*vec4(local,1.)).xyz;
+   float best=omegaRadius*omegaRadius;
+   vec3 delta=vec3(0.),n=vec3(0.);
+   float weight=0.;
+   for(int side=0;side<2;side++){
+     if(side==1&&!omegaMirror)break;
+     vec3 qpos=p;
+     if(side==1)qpos.x=2.*omegaPlane-p.x;
+     if(any(lessThan(qpos,omegaMin-omegaRadius))||any(greaterThan(qpos,omegaMax+omegaRadius)))continue;
+     for(int i=0;i<128;i++){
+       if(i>=omegaCount)break;
+       vec4 q=omegaPoints[i];
+       if(side==1)q.x=2.*omegaPlane-q.x;
+       vec3 d=q.xyz-p;
+       float dist=dot(d,d);
+       if(dist<best){
+         best=dist;delta=d;weight=q.w;n=omegaDirections[i];
+         if(side==1)n.x=-n.x;
+       }
+     }
+   }
+   if(weight<=0.)return local;
+   float t=1.-sqrt(best)/omegaRadius;
+   float f=(omegaRamp==1?t:omegaRamp==2?t*t:smoothstep(0.,1.,t))*omegaStrength*weight;
+   vec3 shift=n*(omegaMode==1?-f:f);
+   if(omegaMode==2)shift=n*dot(delta,n)*min(1.,f);
+   if(omegaMode==3)shift=delta*min(.6,.25*f)-n*f*f/(omegaStrength*weight);
+   if(omegaMode==4)shift=delta*min(.7,.25*f);
+   return local+inverse(mat3(modelMatrix))*shift;
+ }
+`;
+  const material = source.material.clone();
+  material.flatShading = true;
+  material.customProgramCacheKey = () => "omega-sculpt-preview-1";
+  material.onBeforeCompile = (program) => {
+    Object.assign(program.uniforms, uniforms);
+    program.vertexShader =
+      shader +
+      program.vertexShader.replace(
+        "#include <begin_vertex>",
+        "vec3 transformed=omegaPreview(position);",
+      );
+  };
+  const body = new T.Mesh(source.geometry, material);
+  body.position.copy(source.position);
+  body.quaternion.copy(source.quaternion);
+  body.scale.copy(source.scale);
+  body.frustumCulled = false;
+  body.visible = false;
+  const tint = s.tint.overlay.material;
+  Object.assign(tint.uniforms, uniforms);
+  tint.vertexShader =
+    shader +
+    tint.vertexShader.replace(
+      "vec4(position,1.)",
+      "vec4(omegaPreview(position),1.)",
+    );
+  return {
+    body,
+    show() {
+      const sample = s.samples.at(-1),
+        i = s.samples.length - 1;
+      const point = new T.Vector3(...sample.point);
+      uniforms.omegaMin.value.min(point);
+      uniforms.omegaMax.value.max(point);
+      points.set(sample.point, 4 * i);
+      points[4 * i + 3] = sample.pressure;
+      directions.set(sample.normal, 3 * i);
+      uniforms.omegaCount.value = i + 1;
+      body.visible = true;
+      source.material.visible = false;
+      s.overlay.visible = false;
+      s.tint.follow(source);
+    },
+    hide() {
+      uniforms.omegaCount.value = 0;
+      body.visible = false;
+      s.overlay.visible = true;
+    },
+  };
+}

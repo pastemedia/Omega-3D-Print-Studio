@@ -9,7 +9,7 @@ import { flowJob } from "./flow-calibration.mjs";
 import { showReview } from "./path-panel";
 import { showIslands } from "./island-panel";
 import { inspectionPanel } from "./inspection";
-import { footprint } from "./brush";
+import { footprint, gpuStroke, gpuAvailable } from "./brush";
 import { catalog } from "./catalog.mjs";
 import { printerLibrary } from "./library";
 import { viewportCache } from "./viewport.mjs";
@@ -617,6 +617,8 @@ function previewStroke(s) {
       finishStroke({ pointerId: s.id, type: "commit" });
       return;
     }
+    if (s.gpu && count !== s.samples.length) return previewStroke(s);
+    s.gpu?.hide();
     if (data.solid) {
       clear(s.overlay);
       s.object.material.visible = false;
@@ -660,23 +662,26 @@ function sample(e, hit = surface(e)) {
   stroke.tint.move(hit.point, normal, pressure);
   stroke.ring.position.copy(hit.point);
   stroke.ring.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), normal);
-  draw();
   const last = stroke.samples.at(-1);
   if (
     last &&
     new T.Vector3(...last.point).distanceTo(hit.point) < stroke.radius / 5
   )
-    return;
+    return draw();
   stroke.samples.push({
     pressure,
     point: hit.point.toArray(),
     normal: normal.toArray(),
   });
+  stroke.gpu?.show();
+  draw();
   $("hint").textContent =
     stroke.action +
     " · " +
     stroke.samples.length +
-    " samples · Updating preview…";
+    (stroke.gpu
+      ? " samples · GPU preview · Validating…"
+      : " samples · Updating preview…");
   previewStroke(stroke);
 }
 viewport.addEventListener(
@@ -720,6 +725,13 @@ viewport.addEventListener(
     stroke.ring.renderOrder = 10;
     const active = stroke;
     active.tint = footprint(hit.object, active.options, radius);
+    if (
+      $("gpuPreview").checked &&
+      !project.parts[objects.children.indexOf(hit.object)].packed
+    ) {
+      active.gpu = gpuStroke(active, renderer);
+      if (active.gpu) scene.add(active.gpu.body);
+    }
     active.worker.onerror = () =>
       abortStroke(active, "Sculpt worker failed. Plate unchanged.");
     scene.add(active.overlay, active.ring, active.tint.overlay);
@@ -753,6 +765,10 @@ function finishStroke(e) {
   }
   clearTimeout(stroke.timer);
   if (pendingStroke.open) pendingStroke.close();
+  if (stroke.gpu) {
+    scene.remove(stroke.gpu.body);
+    stroke.gpu.body.material.dispose();
+  }
   scene.remove(stroke.tint.overlay);
   stroke.tint.overlay.material.dispose();
   const error = stroke.error;
@@ -1180,11 +1196,18 @@ $("refine").onclick = () => applyShape("refine", {});
 const hint = $("hint").textContent;
 $("brush").onchange = () => {
   const active = $("brush").value !== "Off";
+  $("gpuPreview").disabled = !gpuAvailable(
+    renderer,
+    $("brush").value,
+    $("dynamic").checked,
+    $("frontOnly").checked,
+  );
   $("hint").textContent = active
     ? $("brush").value + " · Drag to preview · Release to commit"
     : hint;
   renderer.domElement.style.cursor = active ? "crosshair" : "";
 };
+$("dynamic").onchange = $("frontOnly").onchange = $("brush").onchange;
 $("sculpt").ontoggle = () => {
   if (!$("sculpt").open) {
     $("brush").value = "Off";
