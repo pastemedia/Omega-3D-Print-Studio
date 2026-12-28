@@ -1,6 +1,19 @@
-# Omega 3D Print Studio Pro 1.51.0
+# Omega 3D Print Studio Pro 1.52.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.51.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.52.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Low nozzle targets in 1.52
+
+During annotated deposition, Omega holds network upload if the active nozzle target is below 170 °C. This is the lower limit of Omega’s temperature calibration range. It is a conservative screening threshold. A specialty material may need a different minimum, and even 170 °C may be too cold for your filament. Check the approved material profile and firmware settings.
+
+| Command sequence | Upload review |
+| --- | --- |
+| Standby at 145 °C, travel, reheat to 210 °C before depositing | No low-target hold |
+| Deposit at 145 °C, then reheat to 210 °C | Held at the first affected layer and line |
+| XL nozzle T1 idle at 145 °C while T0 prints at 210 °C | No low-target hold for T0 |
+| M302 P1 or M302 S0 | Held because the command can disable cold extrusion protection |
+
+The M302 check also flags a minimum below 170 °C or unrecognised numeric parameters. It permits a status query, P0 and thresholds at or above 170 °C. Omega does not simulate the firmware’s own minimum or verify that the hot end has reached its target.
 
 ## Heater review in 1.51
 
@@ -435,7 +448,7 @@ These are estimates from nominal feed and extrusion commands. Acceleration, firm
 
 After a native FDM slice, review **Heaters** in the Production panel. Omega lists peak and final commanded targets with the last command and line for each observed heater. For an MMU, material slots share one nozzle. The XL tracks tools separately.
 
-**Upload held** appears if a final explicit target exceeds zero, the file has no explicit positive nozzle heating, or Omega detects a print move without a positive target for its nozzle. For each affected nozzle, Omega reports the first such layer and line. Reheating later cannot clear an earlier hold. Check the trusted printer profile’s start and end sequences for every tool and the bed, then slice again. The local preview and offline save remain available. Do not print a held job. Omega never appends shutdown commands automatically.
+**Upload held** appears if a final explicit target exceeds zero, the file has no explicit positive nozzle heating, or Omega detects annotated deposition with a missing nozzle target or a target below 170 °C. For each affected nozzle, Omega reports the first such layer and line. Reheating later cannot clear an earlier hold. Check the trusted printer profile’s start and end sequences for every tool and the bed, then slice again. The local preview and offline save remain available. Do not print a held job. Omega never appends shutdown commands automatically.
 
 The review reads M104, M109, M140 and M190. It cannot measure temperatures, verify firmware execution or interpret custom shutdown macros. A macro-based profile can therefore be held even when its macro would turn heaters off. A zero target does not certify cooling or overall print safety. This check covers annotated deposition paths. It does not validate a material’s minimum extrusion temperature, warm-up time, stationary priming or every startup macro.
 
@@ -633,7 +646,7 @@ Run `npm run test:printers -- /path/to/prusa-slicer-console.exe` to exercise all
 
 Append `--report new-file.json` to the native command to save the results. Run `npm run test:printers -- --report preview.json` for preview checks alone. Both commands refuse to overwrite an existing report.
 
-[Recorded 1.51.0 results under Wine](docs/printer-checks-1.51.0.json) cover ten presets. Never print the synthetic fixtures.
+[Recorded 1.52.0 results under Wine](docs/printer-checks-1.52.0.json) cover ten presets. Never print the synthetic fixtures.
 
 | Configurations | Software evidence |
 | --- | --- |

@@ -1,11 +1,13 @@
 import { Shape, Path, ExtrudeGeometry } from "three";
 import { part } from "./model.mjs";
 
+export const minimumPrintTarget = 170;
+
 export function temperatureBands({ low, high }) {
   if (
     !Number.isInteger(low) ||
     !Number.isInteger(high) ||
-    low < 170 ||
+    low < minimumPrintTarget ||
     high > 280 ||
     high - low < 10 ||
     high - low > 30 ||

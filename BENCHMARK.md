@@ -694,3 +694,9 @@ Subjective evidence quality rose from 8.0 to 8.5 out of 10. The reference detect
 Replay of nine synthetic jobs against the 1.50 parser produced zero upload holds for unsupported heater commands. The 1.51 parser held all nine. Tests cover preset selectors on four temperature commands, chamber heating and waits, standby tool temperatures and Klipper heater commands. Plain firmware retractions and commented commands still pass. Two thousand repeated chamber commands yield one diagnostic with the first source line.
 
 These tests measure detection of selected syntax. They do not establish firmware behavior. The conservative check may hold valid profile-specific commands, and unknown macros can still change temperatures. Subjective heater review coverage improved from 7.5 to 8.5 out of 10. Overall readiness stays at 8.7 pending hardware and Windows qualification.
+
+## 1.52 cold extrusion review
+
+The first ten regression tests were replayed against the previous parser. Nine failed on 1.51 and all ten passed on 1.52. Four exposed low positive targets, four covered M302 changes and one checked a shared nozzle. The remaining test confirmed standby travel, safe M302 forms and the inclusive 170 °C boundary. Additional tests check circular deposition and every combination of 169 and 170 °C for five XL tools. The expected holds matched the exact affected tools in all 32 cases.
+
+Heater review coverage increased from 8.5 to 8.8 out of 10 by subjective assessment. The software screen cannot verify actual temperature, manufacturer material limits or custom startup behavior. Overall readiness remains 8.7 out of 10 pending independent qualification.

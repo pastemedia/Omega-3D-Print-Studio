@@ -80,7 +80,9 @@ try {
           args[1] = args[1].replace("G1 X30 Z1", "G1 X44 Z1");
         if (crossing === "offset")
           args[1] = args[1].replace("G1 X30 Z1", "G1 X40.25 Z1");
-        if (cold) args[1] += "\nlayer_gcode = M104 T0 S0\n";
+        if (cold)
+          args[1] +=
+            "\nlayer_gcode = M104 T0 S" + (cold === "standby" ? 145 : 0) + "\n";
         if (hold)
           args[1] = args[1].replace(
             "end_gcode = M104 S0",
@@ -194,6 +196,21 @@ try {
   assert.equal(confirmation, undefined);
   assert.equal(received, undefined);
   assert.ok((await handlers["job:layer"](event, 1)).segments.length);
+  cold = "standby";
+  const standby = await handlers["job:slice"](event, job);
+  assert.ok(!standby.error, standby.error);
+  assert.match(
+    standby.report.path.uploadBlocks.join(" "),
+    /T0 extrusion target 145 °C below 170 °C at layer 2/,
+  );
+  assert.match(
+    (await handlers["job:network"](event, { target, token: status.token }))
+      .error,
+    /Upload held/,
+  );
+  assert.equal(confirmation, undefined);
+  assert.equal(received, undefined);
+  assert.ok((await handlers["job:layer"](event, 2)).segments.length);
   cold = false;
   crossing = true;
   const low = await handlers["job:slice"](event, job);

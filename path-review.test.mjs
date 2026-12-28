@@ -886,3 +886,62 @@ test("unsupported heat warnings remain bounded and survive a later shutdown", ()
   assert.equal(r.summary.uploadBlocks.length, 1);
   assert.match(r.summary.uploadBlocks[0], /M141 at line 11$/);
 });
+
+for (const change of ["M104 S1", "M109 R169.99", "M104 T0 S150", "M109 S120"])
+  test("deposit held after " + change, () => {
+    const r = job(
+      change + "\nG1 X20 E1\nG1 X30 E1\nM109 S215\nM104 S0\nM140 S0",
+    );
+    assert.equal(r.summary.uploadBlocks.length, 1);
+    assert.match(
+      r.summary.uploadBlocks[0],
+      /^T0 .*below 170 °C.*layer 1 · line 11$/,
+    );
+    assert.ok(r.warnings.includes(r.summary.uploadBlocks[0]));
+    assert.throws(
+      () => requireHeaterReview({ path: r.summary }),
+      /Upload held/,
+    );
+  });
+for (const override of ["M302 P1", "M302 S0", "M302 S160", "M302 P1 S200"])
+  test("cold extrusion override held " + override, () => {
+    const r = nozzleJob(override + "\nG1 X20 E1");
+    assert.match(r.uploadBlocks.join(" "), /M302.*line 10/);
+  });
+test("standby and travel below threshold are allowed until deposition", () => {
+  for (const command of ["M302", "M302 P0", "M302 S170", "M302 S180 P0"])
+    assert.deepEqual(
+      nozzleJob(command + "\nM104 S110\nG1 X20\nM109 R170\nG1 X30 E1")
+        .uploadBlocks,
+      [],
+    );
+});
+test("standby heater belongs to physical tool, not material slot", () => {
+  const body = "M104 T1 S150\nG1 X20 E1\nM104 T1 S0\nM104 T0 S0\nM140 S0";
+  assert.deepEqual(job(body, "Prusa XL 2T").summary.uploadBlocks, []);
+  assert.match(
+    job(body, "Prusa MK4S MMU3").summary.uploadBlocks.join(" "),
+    /^T0 .*150 °C/,
+  );
+});
+
+test("XL isolates each standby tool at the threshold across 32 combinations", () => {
+  for (let mask = 0; mask < 32; mask++) {
+    const tools = [0, 1, 2, 3, 4];
+    const code = [
+      ...tools.map((i) => "M104 T" + i + " S" + (mask & (1 << i) ? 169 : 170)),
+      ...tools.map((i) => "T" + i + "\nG1 X" + (20 + i * 10) + " E1"),
+      ...tools.map((i) => "M104 T" + i + " S0"),
+      "M140 S0",
+    ].join("\n");
+    const blocks = job(code, "Prusa XL 5T").summary.uploadBlocks;
+    assert.deepEqual(
+      blocks.map((b) => b.slice(0, 2)),
+      tools.filter((i) => mask & (1 << i)).map((i) => "T" + i),
+    );
+  }
+});
+test("low target on a circular deposition is held", () => {
+  const blocks = nozzleJob("M109 R160\nG2 X20 Y12 I5 J0 E1").uploadBlocks;
+  assert.match(blocks.join(" "), /T0 extrusion target 160 °C/);
+});

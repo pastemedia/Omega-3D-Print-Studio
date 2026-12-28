@@ -1,3 +1,4 @@
+import { minimumPrintTarget } from "./temperature.mjs";
 import { nozzleReview } from "./nozzle-review.mjs";
 import { xyArc } from "./arc.mjs";
 import { beds } from "./model.mjs";
@@ -121,7 +122,14 @@ function replay(text, s, events) {
       events.unverifiedHeat?.(op, s.line);
     const heat = ["M104", "M109", "M140", "M190"].includes(op);
     const arc = op === "G2" || op === "G3";
-    if (!heat && !arc && op !== "G0" && op !== "G1" && op !== "G92") {
+    if (
+      op !== "M302" &&
+      !heat &&
+      !arc &&
+      op !== "G0" &&
+      op !== "G1" &&
+      op !== "G92"
+    ) {
       if (cmd[1] === "G" && op !== "G21" && op !== "G4")
         events.warn("Unmodelled " + op);
       continue;
@@ -159,6 +167,15 @@ function replay(text, s, events) {
         );
       p[m[1]] = +m[2];
       offset = param.lastIndex;
+    }
+    if (op === "M302") {
+      if (
+        Object.keys(p).some((k) => k !== "S" && k !== "P") ||
+        (p.P !== undefined && p.P !== 0) ||
+        (p.S !== undefined && p.S < minimumPrintTarget)
+      )
+        events.unverifiedHeat?.(op, s.line);
+      continue;
     }
     if (heat) {
       const bed = op === "M140" || op === "M190";
@@ -445,10 +462,18 @@ export function reviewPaths(
           }
         }
         const heater = "T" + (machine.mmu ? 0 : s.tool);
-        if (!heaters.get(heater)?.target && !coldDeposits.has(heater)) {
+        const target = heaters.get(heater)?.target ?? 0;
+        if (target < minimumPrintTarget && !coldDeposits.has(heater)) {
           const reason =
             heater +
-            " extrusion without a positive explicit heater target at layer " +
+            (target === 0
+              ? " extrusion without a positive explicit heater target"
+              : " extrusion target " +
+                target +
+                " °C below " +
+                minimumPrintTarget +
+                " °C") +
+            " at layer " +
             s.layer +
             " · line " +
             s.line;
