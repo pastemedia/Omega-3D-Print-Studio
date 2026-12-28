@@ -741,3 +741,9 @@ The previous physical trial check compared height and exposure while missing X a
 | SL1S SPEED | 12 × 8 mm | 12 × 8 mm | 12 × 8 mm |
 
 All four digital masks met the two-pixel limit on each axis. The release check rejects missing spans or transposed axes. This cannot measure cured parts, separate support tips from model pixels or distinguish shapes sharing the same envelope. Subjective trial traceability rose from 8.3 to 8.5 out of 10. Overall readiness remains 8.7 pending physical and trusted Windows validation.
+
+### Windows installation file audit
+
+The previous verifier checked four named build files and did not inspect an installed tree. The new verifier also inventories every staged application file. A Linux comparison of the 1.56 preview and an independent copy matched 1,195 files. Changing the copied slicer executable caused rejection. Tests cover missing DLLs, altered profiles, extra files, nested paths, symbolic links and an absent uninstaller. PowerShell tests used simulated signatures and rejected a wrong publisher for either installed executable.
+
+Subjective file verification coverage improved from 5.5 to 8.5 out of 10. No native Windows install, upgrade, uninstall or trusted signing was performed. Overall readiness remains 8.7 out of 10.

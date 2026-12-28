@@ -61,7 +61,7 @@ function Get-AuthenticodeSignature {
     [CmdletBinding()]
     param([string]$LiteralPath)
     $sig = New-TestSignature
-    if ($LiteralPath.EndsWith('Fixture.exe') -and $script:mismatch) {
+    if (($LiteralPath.EndsWith('Fixture.exe') -and $script:mismatch) -or ($script:badInstalled -and [IO.Path]::GetFileName($LiteralPath) -ceq $script:badInstalled)) {
         $sig.SignerCertificate.RawData = [byte[]](120,121,122)
     }
     return $sig
@@ -85,7 +85,7 @@ try {
     $initial = Get-StudioCandidateFiles $dir Fixture $validPin
     $saved = $initial | ConvertTo-Json -Depth 5 | ConvertFrom-Json
     Confirm-StudioFiles $saved (Get-StudioCandidateFiles $dir Fixture $validPin)
-    $report = [pscustomobject]@{ schema = 2; version = '1.2.3'; publisherSha256 = $validPin; files = $saved }
+    $report = [pscustomobject]@{ schema = 3; version = '1.2.3'; publisherSha256 = $validPin; files = $saved }
     $sum = "$($initial.installer.sha256)  Setup.exe"
     Confirm-StudioReport $report $initial '1.2.3' $validPin $sum
     Assert-Rejected { Confirm-StudioReport $report $initial '1.2.4' $validPin $sum } 'checkout and publisher'
@@ -96,6 +96,25 @@ try {
         Assert-Rejected { Confirm-StudioFiles $saved (Get-StudioCandidateFiles $dir Fixture $validPin) } "changed $role"
         [IO.File]::WriteAllText($paths[$role],'fixture')
     }
+    $candidate = Join-Path $dir 'payload candidate'
+    $installed = Join-Path $dir 'installed application'
+    $product = (Get-Content -LiteralPath "$PSScriptRoot/package.json" -Raw | ConvertFrom-Json).productName
+    $null = New-Item -ItemType Directory -Path $candidate
+    Copy-Item -LiteralPath "$dir/win-unpacked" -Destination "$candidate/win-unpacked" -Recurse
+    Rename-Item -LiteralPath "$candidate/win-unpacked/Fixture.exe" -NewName "$product.exe"
+    Copy-Item -LiteralPath "$candidate/win-unpacked" -Destination $installed -Recurse
+    [IO.File]::WriteAllText("$installed/Uninstall $product.exe", 'fixture')
+    & node "$PSScriptRoot/payload.mjs" create $candidate
+    if ($LASTEXITCODE -ne 0) { throw 'Payload fixture generation failed.' }
+    $inventoryHash = (Get-FileHash -LiteralPath "$candidate/payload.json" -Algorithm SHA256).Hash
+    Confirm-StudioPayload $candidate $inventoryHash $product $validPin
+    Confirm-StudioPayload $candidate $inventoryHash $product $validPin $installed
+    Assert-Rejected { Confirm-StudioPayload $candidate '' $product $validPin $installed } 'inventory hash mismatch'
+    foreach ($fileName in "$product.exe","Uninstall $product.exe") {
+        $script:badInstalled = $fileName
+        Assert-Rejected { Confirm-StudioPayload $candidate $inventoryHash $product $validPin $installed } 'Rejected installed signature'
+    }
+    $script:badInstalled = $null
     $path = "$dir/printer-checks.json"
     $matrix = Get-Content -LiteralPath "$PSScriptRoot/docs/printer-checks-1.56.0.json" -Raw -Encoding UTF8 | ConvertFrom-Json
     function Save-TestMatrix {

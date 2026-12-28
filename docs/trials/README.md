@@ -46,12 +46,13 @@ Omega counts pixels at least 50% bright, includes both edge pixels and allows tw
 
 Both stages use schema 4 trial records. Earlier baselines lack resin size results. Preserve prior records with the matching checkout and start any new trial in a fresh folder.
 
-From the repository root run the following in PowerShell.
+Close Omega and use the separate installed application folder and schema 3 release directory. Both stages compare the installed files with the candidate and verify the application and uninstaller signatures. From the repository root run the following in PowerShell.
 
 ```powershell
 $candidate = Read-Host 'Verified Windows candidate directory'
+$installed = Read-Host 'Installed Windows application directory'
 $trial = Read-Host 'New private trial directory'
-./printer-trial.ps1 prepare $candidate $trial
+./printer-trial.ps1 prepare -Directory $candidate -TrialDirectory $trial -InstalledDirectory $installed
 ```
 
 Keep the resulting baseline.json in trusted storage alongside the original files. The baseline records SHA-256 hashes for the acceptance record, installer, plan, configuration and job. It is unsigned. Anyone able to replace the entire evidence set could alter it. Never run trial.mjs directly for acceptance because the Windows wrapper supplies the publisher and package verification.
@@ -63,7 +64,7 @@ Follow your approved print and inspection procedure. Enter one object in runs.js
 If a trial must stop, retain the failed attempt. Do not restart a printer to fill the planned count. A partial series with at least one attempt can be reviewed. Missing observations must be resolved before evaluation.
 
 ```powershell
-./printer-trial.ps1 review $candidate $trial
+./printer-trial.ps1 review -Directory $candidate -TrialDirectory $trial -InstalledDirectory $installed
 ```
 
 The review verifies the candidate again and compares all baseline hashes. Any mismatch stops review. A completed assessment writes review.json with the original inputs, observations, maximum absolute error and largest minus smallest dimension on each axis. A stopped series, failed print, failed shutdown observation or exceeded limit produces outside-criteria and a PowerShell error after saving the review. Equality to a limit is allowed. Less than two measurements leave spread undefined. These are simple repeatability checks with no statistical confidence claim.

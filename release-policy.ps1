@@ -69,7 +69,7 @@ function Confirm-StudioFiles {
 
 function Confirm-StudioReport {
     param($Report, $Files, [string]$Version, [string]$Fingerprint, [string]$Checksum)
-    if ($Report.schema -ne 2 -or $Report.version -cne $Version -or
+    if ($Report.schema -ne 3 -or $Report.version -cne $Version -or
         $Report.publisherSha256 -cne (Get-StudioPublisherPin $Fingerprint)) {
         throw 'Candidate report does not match this checkout and publisher.'
     }
@@ -112,4 +112,25 @@ function Confirm-StudioPrinterReport {
     }
     $detail = & node "$PSScriptRoot/verify-fixtures.mjs" (Resolve-Path -LiteralPath $Path).Path
     if ($LASTEXITCODE -ne 0) { throw "Printer fixture mismatch. $detail" }
+}
+
+function Confirm-StudioPayload {
+    param([string]$Directory, [string]$ExpectedHash, [string]$ProductName, [string]$Fingerprint, [string]$InstalledDirectory)
+    $manifest = Join-Path $Directory 'payload.json'
+    if ($ExpectedHash -cne (Get-FileHash -LiteralPath $manifest -Algorithm SHA256 -ErrorAction Stop).Hash) {
+        throw 'Payload inventory hash mismatch.'
+    }
+    $arguments = @("$PSScriptRoot/payload.mjs", 'verify', (Resolve-Path -LiteralPath $Directory).Path)
+    if ($InstalledDirectory) {
+        $arguments += (Resolve-Path -LiteralPath $InstalledDirectory).Path
+    }
+    & node @arguments
+    if ($LASTEXITCODE -ne 0) { throw 'Payload file verification failed.' }
+    if ($InstalledDirectory) {
+        foreach ($name in "$ProductName.exe", "Uninstall $ProductName.exe") {
+            $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $InstalledDirectory $name) -ErrorAction Stop
+            try { Confirm-StudioSignature $signature $Fingerprint }
+            catch { throw "Rejected installed signature for $name. $($_.Exception.Message)" }
+        }
+    }
 }

@@ -22,6 +22,8 @@ Invoke-StudioStep 'npm.cmd' @('ci')
 Invoke-StudioStep 'npm.cmd' @('test')
 Invoke-StudioStep 'npm.cmd' @('run','dist','--','--publish','never','--config.forceCodeSigning=true',"--config.directories.output=$output")
 $before = Get-StudioCandidateFiles $output $metadata.productName $pin
+Invoke-StudioStep 'node' @('payload.mjs','create',$output)
+$inventoryHash = (Get-FileHash -LiteralPath "$output/payload.json" -Algorithm SHA256).Hash
 $engine = Resolve-Path "$output/win-unpacked/resources/PrusaSlicer/prusa-slicer-console.exe"
 Invoke-StudioStep 'npm.cmd' @('run','test:native','--',$engine.Path)
 Invoke-StudioStep "node" @("verify-package.mjs","$output/win-unpacked/resources")
@@ -29,7 +31,8 @@ Invoke-StudioStep 'npm.cmd' @('run','test:printers','--',$engine.Path,'--report'
 $files = Get-StudioCandidateFiles $output $metadata.productName $pin
 Confirm-StudioFiles $before $files
 $report = [ordered]@{
-    schema = 2
+    schema = 3
+    payloadSha256 = $inventoryHash
     version = $version
     printerReportSha256 = (Get-FileHash -LiteralPath "$output/printer-checks.json" -Algorithm SHA256).Hash
     publisherSha256 = $pin

@@ -82,8 +82,13 @@ export async function trial(action, candidate, folder) {
   const version = (await json(new URL("./package.json", import.meta.url)))
     .version;
   assert(
-    acceptance.schema === 2 && acceptance.version === version,
+    acceptance.schema === 3 && acceptance.version === version,
     "Wrong candidate version",
+  );
+  assert.equal(
+    await hash(release("payload.json")),
+    acceptance.payloadSha256,
+    "Payload inventory changed",
   );
   const report = await json(release("printer-checks.json"));
   assert(

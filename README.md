@@ -703,7 +703,7 @@ $env:OMEGA_PUBLISHER_SHA256 = Read-Host 'Approved certificate SHA-256 fingerprin
 ./release-windows.ps1
 ```
 
-The release script runs policy fixtures, builds into a unique directory with publishing disabled and requires a valid embedded Authenticode signature with a timestamp on the app and installer. Both must match the approved certificate. It checks their hashes and those of the application archive and slicer executable before and after package and slicing tests. After successful checks, the directory contains `SHA256.txt`, `printer-checks.json` and `acceptance.json`. The schema 2 acceptance record includes the version, check time, expected publisher fingerprint, four package hashes and the printer report hash. Verification requires a Windows report from this version with six native profiles and ten software checks. Keep the acceptance record in trusted storage. Its hash checks alone cannot detect replacement of both JSON files.
+The release script runs policy fixtures, builds into a unique directory with publishing disabled and requires a valid embedded Authenticode signature with a timestamp on the app and installer. Both must match the approved certificate. It checks their hashes and those of the application archive and slicer executable before and after package and slicing tests. The script inventories every file in win-unpacked before running tests and compares the tree again at the end. Keep `SHA256.txt`, `payload.json`, `printer-checks.json` and `acceptance.json` alongside the candidate. The schema 3 acceptance record includes the version, check time, expected publisher fingerprint, four package hashes and hashes of the printer report and file inventory. Verification requires a Windows report from this version with six native profiles and ten software checks. Keep the acceptance record in trusted storage. The unsigned records cannot independently establish trust if the entire evidence set is replaced. Use the matching earlier checkout to inspect older candidates.
 
 Before acceptance, recheck the intact build directory with the same approved fingerprint using Node 24 and the trusted matching checkout. The verifier compares each machine, build volume, tool sequence counts, shutdown targets and mask results against the checked-in 1.56.0 reference. Review any intentional fixture or slicer changes before updating the reference. The verifier does not run the installer.
 
@@ -712,7 +712,17 @@ $candidate = Read-Host 'Full path to the release directory'
 ./verify-windows.ps1 -Directory $candidate
 ```
 
-A successful check means the files pass this host's trust and identity checks. The report is an unsigned local record. It cannot independently attest to the build process or the installed payload. Test clean installation, upgrade with a saved project, offline slicing, uninstall and preservation of user files on Windows before distribution. Confirm publisher trust on a clean Windows host. The scripts do not publish artifacts.
+After installing on a disposable Windows host, close Omega. Select the application directory containing its executable, separate from the build directory. Run this again after upgrading.
+
+```powershell
+$installed = Read-Host 'Full path to the installed application directory'
+./verify-windows.ps1 -Directory $candidate -InstalledDirectory $installed
+```
+
+The installed check compares paths, byte lengths and SHA-256 hashes with the verified unpacked tree. It rejects missing or unexpected files and symbolic links. The only expected additional file is the installer-generated uninstaller. Both installed executables must pass timestamp and publisher checks. This does not verify the uninstaller byte for byte, running processes, shortcuts, registry entries or user data. The verifier never launches either executable.
+
+Test clean installation, upgrade with a saved project, offline slicing, uninstall and preservation of user files on Windows before distribution. Confirm publisher trust on a clean Windows host. The scripts do not publish artifacts.
+
 For repeatable physical measurements, use the [printer trial procedure and blank records](docs/trials/README.md). It checks the Windows candidate, job and settings again during review. Physical observations stay separate from the automated compatibility report.
 
 Run `./test-release-policy.ps1` in PowerShell for isolated policy tests using synthetic signature records. Windows supplies the trust decision during real verification. Internal preview builds remain reproducible without signing credentials using the separate preview script.

@@ -178,9 +178,14 @@ async function setup(t) {
     version,
   };
   await save("printer-checks.json", report);
+  await save("payload.json", { version });
   await save("acceptance.json", {
     version,
-    schema: 2,
+    schema: 3,
+    payloadSha256: createHash("sha256")
+      .update(JSON.stringify({ version }))
+      .digest("hex")
+      .toUpperCase(),
     files: { installer: { sha256: "A".repeat(64) } },
     printerReportSha256: createHash("sha256")
       .update(JSON.stringify(report))
@@ -204,6 +209,7 @@ for (const name of [
   "job.sl1",
   "settings.json",
   "acceptance.json",
+  "payload.json",
   "plan.json",
   "printer-checks.json",
 ])
