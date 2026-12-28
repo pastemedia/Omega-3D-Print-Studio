@@ -1,6 +1,20 @@
-# Omega 3D Print Studio Pro 1.34.0
+# Omega 3D Print Studio Pro 1.35.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.34.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.35.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Check the entire project for interference in 1.35
+
+Choose **Assemble → Check all parts for interference** with at least two parts. The check starts at 0 mm and includes every pair in the project, even across separate groups. Choose a **Minimum gap** from 0 to 20 mm and click **Check fit** to look for smaller gaps. Changing the value invalidates the previous results. This setting is local to the review and leaves mate constraints unchanged.
+
+Try the [four-box example](examples/Interference.omega3d) at 3 mm. The red boxes share 2,592 mm³. The report also lists a face contact and a 2 mm gap. A part involved in both an overlap and a contact appears red.
+
+![Six pairs checked with one overlap, one contact and one small gap](docs/project-review.png)
+
+Select **Show intersection** to isolate the pair. Drag to orbit, scroll to zoom and use **Fit view** to recenter. The red solid shows the shared volume.
+
+![Isolated intersection inside two translucent boxes](docs/project-overlap.png)
+
+**Export CSV** saves one row per pair in project order. A blank gap means the pair cleared the threshold without a reported distance. The example is for inspection only. This read-only check uses closed triangle meshes at their current positions. It does not prevent movement, predict collisions during travel or certify printability. Curved faces use the available mesh resolution. Use **Motion study** to inspect sampled movement.
 
 ## Preview a fillet in 1.24
 

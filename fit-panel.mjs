@@ -29,19 +29,21 @@ export function fitPanel() {
     list.replaceChildren();
     run.onclick = limit.oninput = null;
   }
-  function compare(original, stage, boxes, highlight, isolate) {
+  function compare(original, stage, boxes, highlight, isolate, report) {
     panel.hidden = false;
     const count = (original.length * (original.length - 1)) / 2;
     const clear = () => {
       stop();
       list.replaceChildren();
       highlight([]);
+      report?.(null);
       summary.dataset.state = "pending";
       summary.textContent = "Fit check · Run again for the new clearance";
     };
     function complete(rows) {
       stop();
       highlight(rows);
+      report?.(rows);
       const overlaps = rows.filter((r) => r.after?.kind === "Overlap").length;
       const contacts = rows.filter((r) => r.after?.kind === "Contact").length;
       const near = rows.filter((r) => r.after?.kind === "Clearance").length;
@@ -72,11 +74,13 @@ export function fitPanel() {
           " + " +
           (r.b + 1) +
           " · " +
-          r.change +
-          " · " +
-          describe(r.before) +
-          " → " +
-          describe(r.after);
+          (report
+            ? describe(r.after)
+            : r.change +
+              " · " +
+              describe(r.before) +
+              " → " +
+              describe(r.after));
         if ([r.before, r.after].some((hit) => hit?.kind === "Overlap")) {
           const button = document.createElement("button");
           button.textContent = "Show intersection";
@@ -133,8 +137,9 @@ export function fitPanel() {
         list.append(row);
       }
       if (!rows.length)
-        list.textContent =
-          "No contact, overlap or clearance violation in either state.";
+        list.textContent = report
+          ? "No contact, overlap or clearance violation detected."
+          : "No contact, overlap or clearance violation in either state.";
     }
     function fail(reason) {
       stop();

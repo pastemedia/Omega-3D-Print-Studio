@@ -1318,3 +1318,35 @@ button {
 .jointRow button {
   margin-bottom: 8px;
 }
+#assemblyReview {
+  width: min(930px, 94vw);
+  max-height: 94vh;
+}
+#assemblyReview h2 {
+  font-size: 18px;
+  margin: 4px 0;
+}
+#reviewScene {
+  height: clamp(180px, 43vh, 520px);
+  background: radial-gradient(#324353, #111922);
+  margin-top: 14px;
+  border-radius: 8px;
+}
+#reviewNote {
+  white-space: pre-wrap;
+}
+#assemblyReview .comparisonHint {
+  display: none;
+}
+#assemblyReview #fitPairs {
+  max-height: 19vh;
+}
+#assemblyReview #fitPairs div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#reviewScene canvas {
+  position: static;
+  display: block;
+}

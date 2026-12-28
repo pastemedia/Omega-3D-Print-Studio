@@ -401,3 +401,48 @@ test("all 24 signed crossings past a contact or near miss report penetration", (
         assert.ok(Math.abs(entry.inside - entry.outside) <= 0.001);
       }
 });
+
+import { fitCsv } from "./fit-check.mjs";
+test("static review includes unmated pairs, reports true intersection and leaves unmeasured gaps blank", () => {
+  const parts = [-53, 17, -19, 55].map((x) => ({ ...part("Box"), x }));
+  const rows = compare(parts, parts, 3);
+  const csv = fitCsv(4, rows, 3).trim().split("\r\n");
+  assert.equal(csv.length, 7);
+  assert.equal(csv[1], "1,2,3,Clear,,0");
+  assert.equal(csv[2], "1,3,3,Overlap,0,2592");
+  assert.equal(csv[4], "2,3,3,Contact,0,0");
+  assert.equal(csv[5], "2,4,3,Clearance,2,0");
+  assert.equal(compare(parts, parts, 2).length, 2);
+});
+test("all 1225 clear pairs at the project limit have distinct CSV records", () => {
+  const lines = fitCsv(50, [], 0).trim().split("\r\n");
+  assert.equal(new Set(lines).size, 1226);
+  assert.equal(lines.at(-1), "49,50,0,Clear,,0");
+});
+
+test("50 independent boxes prune 1,224 pairs while retaining a single nonadjacent overlap", () => {
+  const parts = Array.from({ length: 50 }, (_, i) => ({
+    ...part("Box"),
+    w: 10,
+    d: 10,
+    h: 10,
+    x: (i % 10) * 22 - 99,
+    y: Math.floor(i / 10) * 22 - 44,
+  }));
+  parts[49] = { ...parts[0], x: parts[0].x + 9 };
+  const boxes = parts.map((p) => new Box3().setFromObject(mesh(p), true));
+  const request = fitRequest(
+    parts,
+    { parts, changed: [], moved: [] },
+    [boxes],
+    1,
+  );
+  assert.deepEqual(request.pairs, [[0, 49]]);
+  assert.deepEqual(Object.keys(request.parts), ["0", "49"]);
+  const rows = compareFits(k, structuredClone(request));
+  assert.ok(Math.abs(rows[0].after.volume - 100) < 1e-9);
+  assert.equal(
+    fitCsv(50, rows, 1).trim().split("\r\n")[49],
+    "1,50,1,Overlap,0," + rows[0].after.volume,
+  );
+});

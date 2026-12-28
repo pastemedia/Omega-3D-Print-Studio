@@ -31,6 +31,37 @@ with sync_playwright() as p:
     page.click("#linkCopy")
     project = json.loads(download("#save"))
 
+    # Four independent boxes. Part 3 cuts into part 1 and touches part 2.
+    page.set_input_files("#file", "examples/Interference.omega3d")
+    page.click("#parts button:nth-child(4)")
+    initial = parts()
+    page.click("#assembly")
+    page.click("#checkAssembly")
+    expect(page.locator("#fitSummary")).to_contain_text("6 pairs checked · 1 overlap · 1 contact")
+    page.fill("#fitLimit", "3")
+    expect(page.locator("#fitCsv")).to_be_disabled()
+    page.click("#fitRun")
+    expect(page.locator("#fitSummary")).to_contain_text("1 below clearance")
+    page.screenshot(path="dist/ProjectReview.png")
+    csv = download("#fitCsv").decode()
+    assert len(csv.splitlines()) == 7, csv
+    assert "1,3,3,Overlap,0,2592" in csv.splitlines(), csv
+    assert "2,4,3,Clearance,2,0" in csv.splitlines(), csv
+    page.click("#fitPairs button")
+    expect(page.locator("#reviewNote")).to_contain_text("2592 mm³")
+    page.screenshot(path="dist/ProjectOverlap.png")
+    page.click("#reviewClose")
+    page.click("#checkAssembly")
+    expect(page.locator("#fitLimit")).to_have_value("0")
+    page.fill("#fitLimit", "21")
+    page.click("#fitRun")
+    expect(page.locator("#fitSummary")).to_contain_text("incomplete")
+    expect(page.locator("#fitCsv")).to_be_disabled()
+    page.keyboard.press("Escape")
+    page.click("#cancelJoin")
+    assert parts() == initial
+    expect(page.locator("#roundDialog #fitPanel")).to_have_count(1)
+
     def inspect(gap):
         project["parts"][1].update(x=36 + gap, y=0, z=0)
         page.set_input_files(

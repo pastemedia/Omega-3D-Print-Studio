@@ -379,3 +379,17 @@ The reference workflow is a bounded mate in mechanical CAD. Here the bound appli
 Replayed the same input with 1.33 and 1.34. The previous build ignored the new field. Protected edits violating the limit rejected **0/4 → 4/4**, valid edits accepted **2/2 → 2/2**. In a separate single-loop test, the two roots were −4 and 16 mm. With a zero minimum, Omega selected 16 mm. Run `node --test cad.test.mjs` to check both scenarios.
 
 Subjective assembly constraint score **8.4 → 8.6/10**. Overall readiness remains **8.7/10**. Multiple coupled branches, physical contact and collision-free trajectories remain outside this check.
+
+## 1.35 project interference review
+
+The workflow reference is SOLIDWORKS Interference Detection, specifically the ability to review an assembly independently of feature editing and isolate intersecting material. The benchmark compares Omega builds. No competing application was timed.
+
+| Workflow | 1.34 | 1.35 |
+| --- | --- | --- |
+| All-pairs mesh comparison during a fillet preview | Yes | Yes |
+| Standalone review of all current parts | No dedicated command | Available from Assemble |
+| Export of all static pair results | Unavailable in fit panel | One row per pair |
+
+The four-box case gives a 2 × 36 × 36 mm intersection, a contact and a 2 mm gap at a 3 mm threshold. Browser checks verify the 6-row export, isolation, project preservation, invalid input, reopening and subsequent fillet preview. With 50 separated or nearly separated boxes, the bounds test retained the only intersecting pair (1 and 50) and eliminated the other 1,224. Dense layouts can still require all 1,225 mesh tests. The review times out after 60 seconds and disables export if incomplete.
+
+Subjective static interference workflow **7.4 → 8.6/10**. Overall readiness **8.7 → 8.7/10**. Intersection volumes below the 0.000001 mm³ tolerance can be classified as contact. The reviewer does not automatically reposition parts.

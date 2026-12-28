@@ -171,8 +171,10 @@
               step=".05"
               value="0"
               id="fitLimit" /></label
-          ><button id="fitRun">Check fit</button>Original → Result · red marks
-          overlapping parts
+          ><button id="fitRun">Check fit</button
+          ><span class="comparisonHint"
+            >Original → Result · red marks overlapping parts</span
+          >
         </section>
         <div id="fitPairs"></div>
       </details>
@@ -524,11 +526,22 @@
         </div>
       </div>
     </dialog>
+    <dialog id="assemblyReview">
+      <section>
+        <h2>Project interference</h2>
+        <span></span><button id="reviewReset">Fit view</button
+        ><button id="fitCsv" disabled>Export CSV</button
+        ><button id="reviewClose">Close</button>
+      </section>
+      <div id="reviewScene"></div>
+      <p id="reviewNote"></p>
+    </dialog>
     <dialog id="join">
       <section>
         <h2>Assembly constraints</h2>
         <span></span><button id="cancelJoin">Close</button>
       </section>
+      <button id="checkAssembly">Check all parts for interference</button>
       <p id="joining"></p>
       <details id="loopPanel">
         <summary>Close a distance loop</summary>
@@ -1054,7 +1067,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.34.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.35.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

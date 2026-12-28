@@ -88,3 +88,24 @@ export function fitRequest(original, stage, boxes, clearance) {
     }
   return { parts, pairs, clearance };
 }
+
+// A clear pair can be discarded by the bounds test. Do not invent a gap.
+export function fitCsv(count, rows, minimum) {
+  const hits = new Map(rows.map((r) => [r.a * count + r.b, r.after]));
+  const out = ["part_a,part_b,minimum_mm,result,gap_mm,overlap_mm3"];
+  for (let a = 0; a < count; a++)
+    for (let b = a + 1; b < count; b++) {
+      const hit = hits.get(a * count + b);
+      out.push(
+        [
+          a + 1,
+          b + 1,
+          minimum,
+          hit?.kind ?? "Clear",
+          hit?.gap ?? "",
+          hit?.volume ?? 0,
+        ].join(","),
+      );
+    }
+  return out.join("\r\n") + "\r\n";
+}

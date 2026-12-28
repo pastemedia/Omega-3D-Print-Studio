@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "bed": "Prusa MK4S",
+  "parts": [
+    {
+      "kind": "Box",
+      "x": -53,
+      "y": 0,
+      "z": 0,
+      "w": 36,
+      "d": 36,
+      "h": 36,
+      "angle": 0,
+      "twist": 75,
+      "color": "#47cdb6"
+    },
+    {
+      "kind": "Box",
+      "x": 17,
+      "y": 0,
+      "z": 0,
+      "w": 36,
+      "d": 36,
+      "h": 36,
+      "angle": 0,
+      "twist": 75,
+      "color": "#47cdb6"
+    },
+    {
+      "kind": "Box",
+      "x": -19,
+      "y": 0,
+      "z": 0,
+      "w": 36,
+      "d": 36,
+      "h": 36,
+      "angle": 0,
+      "twist": 75,
+      "color": "#47cdb6"
+    },
+    {
+      "kind": "Box",
+      "x": 55,
+      "y": 0,
+      "z": 0,
+      "w": 36,
+      "d": 36,
+      "h": 36,
+      "angle": 0,
+      "twist": 75,
+      "color": "#47cdb6"
+    }
+  ]
+}

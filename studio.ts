@@ -1,3 +1,4 @@
+import { reviewAssembly } from "./assembly-review.mjs";
 import { replaceShape } from "./fillet-assembly.mjs";
 import { filletPreview } from "./fillet-preview.mjs";
 import { recoveryPanel } from "./recovery.mjs";
@@ -1825,6 +1826,8 @@ for (const id of ["edges", "gridToggle"])
     $(id).classList.toggle("active");
     refresh();
   };
+$("checkAssembly").onclick = () =>
+  reviewAssembly(project.parts, objects.children, download);
 $("assembly").onclick = () => {
   const current = project.parts[selected],
     fixed = $("fixed");
