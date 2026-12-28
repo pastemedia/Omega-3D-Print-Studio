@@ -1,0 +1,534 @@
+import init from "manifold-3d";
+import wasmBinary from "manifold-3d/manifold.wasm";
+import { combine } from "./boolean.mjs";
+let kernel;
+init({ wasmBinary })
+  .then((m) => {
+    m.setup();
+    kernel = m;
+  })
+  .catch(console.error);
+import * as T from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { STLExporter } from "three/addons/exporters/STLExporter.js";
+import { beds, shapes, part, valid, mesh, check } from "./model.mjs";
+const $ = (id: string) => document.getElementById(id) as any;
+const main = document.querySelector("main")!;
+const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+main.append(renderer.domElement);
+const scene = new T.Scene(),
+  camera = new T.PerspectiveCamera(38, 1, 0.1, 10000);
+camera.up.set(0, 0, 1);
+const control = new OrbitControls(camera, renderer.domElement);
+const plate = new T.Group(),
+  objects = new T.Group();
+const sun = new T.DirectionalLight(0xfff6e8, 2.4),
+  rim = new T.DirectionalLight(0xc2ecff, 2);
+sun.position.set(-120, -150, 240);
+rim.position.set(60, 150, 70);
+scene.add(
+  plate,
+  objects,
+  sun,
+  rim,
+  new T.HemisphereLight(0xffffff, 0x9ab7db, 1.3),
+);
+function draw() {
+  renderer.render(scene, camera);
+}
+control.addEventListener("change", draw);
+new ResizeObserver(() => {
+  renderer.setSize(main.clientWidth, main.clientHeight);
+  camera.aspect = main.clientWidth / main.clientHeight;
+  camera.updateProjectionMatrix();
+  draw();
+}).observe(main);
+let project = { version: 1, bed: "Prusa MK4S", parts: [part("Vase")] },
+  selected = 0;
+let past: string[] = [],
+  future: string[] = [];
+const snapshot = () => JSON.stringify(project);
+const recovery = "omega3d-draft";
+try {
+  const saved = JSON.parse(localStorage.getItem(recovery) || "null");
+  if (valid(saved)) project = saved;
+} catch {}
+function view(direction = [0.72, -1, 0.76], focus = false) {
+  const [w, d, h] = beds[project.bed],
+    o = project.parts[selected];
+  const target = control.target;
+  target.set(0, 0, 20);
+  let distance = Math.max(w, d) * 1.78;
+  if (focus && o) {
+    target.set(o.x, o.y, o.z + o.h / 2);
+    distance = Math.max(o.w, o.d, o.h) * 2.6;
+  }
+  camera.position
+    .fromArray(direction)
+    .normalize()
+    .multiplyScalar(
+      distance / Math.min(1, main.clientWidth / main.clientHeight / 1.15),
+    )
+    .add(target);
+  control.update();
+  draw();
+}
+$("home").onclick = () => view();
+$("topView").onclick = () => view([0, -0.00001, 1]);
+$("front").onclick = () => view([0, -1, 0]);
+$("fit").onclick = () => view(undefined, true);
+function edit(fn: () => void) {
+  const before = snapshot();
+  past.push(before);
+  while (past.length > 80 || past.reduce((n, x) => n + x.length, 0) > 48000000)
+    past.shift();
+  fn();
+  if (snapshot().length > 16000000) {
+    project = JSON.parse(before);
+    past.pop();
+    refresh();
+    alert("Project exceeds the 16 MB geometry limit.");
+    return;
+  }
+  future = [];
+  refresh();
+}
+function historyStep(from: string[], to: string[]) {
+  if (!from.length) return;
+  to.push(snapshot());
+  project = JSON.parse(from.pop()!);
+  refresh();
+}
+$("undo").onclick = () => historyStep(past, future);
+$("redo").onclick = () => historyStep(future, past);
+function add(o) {
+  if (project.parts.length >= 50)
+    return alert("50 parts per plate in this preview.");
+  edit(() => {
+    const [w, d] = beds[project.bed];
+    const gap = Math.max(o.w, o.d) / 2 + 2;
+    let found = false;
+    if (project.parts.length)
+      for (let y = -d / 2 + gap; y <= d / 2 - gap && !found; y += 5)
+        for (let x = -w / 2 + gap; x <= w / 2 - gap; x += 5) {
+          if (
+            project.parts.every(
+              (a) =>
+                Math.max(Math.abs(a.x - x), Math.abs(a.y - y)) >
+                gap + Math.hypot(a.w, a.d) / 2,
+            )
+          ) {
+            Object.assign(o, { x, y });
+            found = true;
+            break;
+          }
+        }
+    selected = project.parts.push(o) - 1;
+  });
+}
+const paths = [
+  "M8 3Q12 10 6 16Q4 21 9 26H21Q26 21 24 16Q18 10 22 3ZM11 26Q8 21 12 15T12 3M17 26Q20 21 17 15T18 3",
+  "M3 8L15 2L27 8V22L15 28L3 22ZM3 8L15 14L27 8M15 14V28",
+  "M5 6C5 0 25 0 25 6V24C25 30 5 30 5 24ZM5 6C5 12 25 12 25 6",
+  "M3 15A12 12 0 1 0 27 15A12 12 0 1 0 3 15M3 15Q15 23 27 15M15 3Q4 15 15 27",
+  "M15 2L3 23C4 29 26 29 27 23Z",
+  "M2 15A13 9 0 1 0 28 15A13 9 0 1 0 2 15M9 15A6 3 0 1 0 21 15A6 3 0 1 0 9 15",
+  "M2 5H28V25H2ZM5 8H9V12H5ZM21 8H25V12H21ZM5 18H9V22H5ZM21 18H25V22H21Z",
+  "M3 9C3 0 27 0 27 9V21C27 30 3 30 3 21ZM3 9C3 18 27 18 27 9M10 9A5 3 0 1 0 20 9A5 3 0 1 0 10 9",
+  "M2 15A13 13 0 1 0 28 15A13 13 0 1 0 2 15M10 15A5 5 0 1 0 20 15A5 5 0 1 0 10 15M14 5H16V7H14ZM14 23H16V25H14ZM5 14H7V16H5ZM23 14H25V16H23Z",
+];
+shapes.forEach((kind, i) => {
+  const b = document.createElement("button");
+  b.innerHTML =
+    '<svg width="30" height="30"><path fill-rule="evenodd" d="' +
+    paths[i] +
+    '"/></svg>' +
+    kind;
+  b.onclick = () => add(part(kind));
+  $("palette").append(b);
+});
+for (const name of Object.keys(beds)) $("printer").add(new Option(name, name));
+$("printer").onchange = (e) => {
+  edit(() => (project.bed = e.target.value));
+  view();
+};
+function clear(group) {
+  for (const item of group.children) {
+    item.geometry.dispose();
+    item.material.dispose();
+  }
+  group.clear();
+}
+function refresh() {
+  selected = Math.max(0, Math.min(selected, project.parts.length - 1));
+  clear(objects);
+  clear(plate);
+  const bed = beds[project.bed],
+    [w, d, h, type] = bed;
+  const base = new T.Mesh(
+    new T.BoxGeometry(w, d, 3),
+    new T.MeshStandardMaterial({ color: 0x252f3b }),
+  );
+  base.position.z = -1.55;
+  plate.add(base);
+  const points = [];
+  for (let x = -Math.floor(w / 20) * 10; x <= w / 2; x += 10)
+    points.push(x, -d / 2, 0, x, d / 2, 0);
+  for (let y = -Math.floor(d / 20) * 10; y <= d / 2; y += 10)
+    points.push(-w / 2, y, 0, w / 2, y, 0);
+  const lines = new T.BufferGeometry();
+  lines.setAttribute("position", new T.Float32BufferAttribute(points, 3));
+  plate.add(
+    new T.LineSegments(lines, new T.LineBasicMaterial({ color: 0x465563 })),
+  );
+  $("parts").replaceChildren();
+  project.parts.forEach((o, i) => {
+    const item = mesh(o);
+    objects.add(item);
+    if (i === selected) item.material.emissive.set(0x091314);
+    const b = document.createElement("button");
+    b.innerHTML = "<i></i>" + o.kind + " " + (i + 1);
+    b.firstChild!.style.background = o.color;
+    b.className = i === selected ? "active" : "";
+    b.onclick = () => {
+      selected = i;
+      refresh();
+    };
+    $("parts").append(b);
+  });
+  $("count").textContent = project.parts.length;
+  $("printer").value = project.bed;
+  $("size").textContent = type + "   •   " + [w, d, h].join(" × ") + " mm";
+  const status = check(objects.children, bed);
+  $("status").textContent = "●　" + status;
+  $("status").style.color =
+    status === "Within build volume" ? "#65e2bf" : "#ffc573";
+  $("exportBtn").disabled =
+    !objects.children.length || status === "Outside build volume";
+  $("undo").disabled = !past.length;
+  $("redo").disabled = !future.length;
+  const o = project.parts[selected],
+    editor = $("editor");
+  editor.replaceChildren();
+  if (o) {
+    editor.innerHTML = "<h2>" + o.kind + " " + (selected + 1) + "</h2>";
+    function fields(title, keys, labels) {
+      const row = document.createElement("section");
+      editor.insertAdjacentHTML("beforeend", "<h3>" + title + "</h3>");
+      editor.append(row);
+      keys.forEach((k, i) => {
+        const label = document.createElement("label");
+        label.textContent = labels[i];
+        const input = document.createElement("input");
+        input.type = k === "color" ? "color" : "number";
+        input.value = o[k];
+        input.step = "any";
+        input.onchange = () => {
+          const v = k === "color" ? input.value : input.valueAsNumber;
+          const test = structuredClone(project);
+          test.parts[selected][k] = v;
+          if (!valid(test)) {
+            input.value = o[k];
+            alert(
+              "Check dimensions (1–1000 mm). Holes must fit without touching. Corner radius must not exceed inset.",
+            );
+            return;
+          }
+          edit(() => (o[k] = v));
+        };
+        label.append(input);
+        row.append(label);
+      });
+    }
+    fields("Dimensions · mm", ["w", "d", "h"], ["Width", "Depth", "Height"]);
+    if (o.kind === "Plate")
+      fields(
+        "Drilling · mm",
+        ["bore", "inset", "radius"],
+        ["Hole Ø", "Inset", "Corner R"],
+      );
+    if (o.kind === "Bushing") fields("Through hole · mm", ["bore"], ["Bore Ø"]);
+    if (o.kind === "Flange") {
+      fields(
+        "Bolt circle · mm",
+        ["bore", "pcd", "bolt"],
+        ["Bore Ø", "Pitch Ø", "Hole Ø"],
+      );
+      fields("Circular pattern", ["holes"], ["Holes (2–24)"]);
+    }
+    fields("Position · mm", ["x", "y", "z"], ["X", "Y", "Base Z"]);
+    fields(
+      "Rotation · degrees",
+      o.kind === "Vase" ? ["angle", "twist"] : ["angle"],
+      ["Z axis", "Twist"],
+    );
+    fields("Appearance", ["color"], ["Preview colour"]);
+    editor.insertAdjacentHTML(
+      "beforeend",
+      '<hr><section><button id="copy">Duplicate</button><button id="remove">Delete</button></section>',
+    );
+    if (project.parts.length > 1) {
+      editor.insertAdjacentHTML(
+        "beforeend",
+        '<h3>Boolean • selected first</h3><select aria-label="Operation" id="op"><option value="add">Union</option><option value="subtract">Subtract tool</option><option value="intersect">Intersection</option></select><select id="tool" aria-label="Tool body"></select><button id="apply">Combine bodies</button>',
+      );
+      project.parts.forEach((p, i) => {
+        if (i !== selected)
+          $("tool").add(new Option(p.kind + " " + (i + 1), String(i)));
+      });
+      $("apply").onclick = () => {
+        try {
+          if (!kernel)
+            throw Error(
+              "Geometry engine unavailable. Try again after loading.",
+            );
+          const j = Number($("tool").value);
+          const result = combine(kernel, o, project.parts[j], $("op").value);
+          edit(() => {
+            project.parts[selected] = result;
+            project.parts.splice(j, 1);
+            if (j < selected) selected--;
+          });
+        } catch (e) {
+          alert(e.message || "Check the geometry and overlap.");
+        }
+      };
+    }
+    $("copy").onclick = () => add({ ...o });
+    $("remove").onclick = () => edit(() => project.parts.splice(selected, 1));
+  }
+  draw();
+  try {
+    localStorage.setItem(recovery, snapshot());
+  } catch {
+    $("status").textContent += " · Autosave unavailable";
+  }
+}
+let down = [0, 0];
+renderer.domElement.onpointerdown = (e) => (down = [e.clientX, e.clientY]);
+renderer.domElement.onclick = (e) => {
+  if (Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+  const ray = new T.Raycaster();
+  ray.setFromCamera(
+    new T.Vector2(
+      (e.offsetX / main.clientWidth) * 2 - 1,
+      1 - (e.offsetY / main.clientHeight) * 2,
+    ),
+    camera,
+  );
+  const hit = ray.intersectObjects(objects.children)[0];
+  if (hit) {
+    selected = objects.children.indexOf(hit.object);
+    refresh();
+  }
+};
+function download(ext, data) {
+  const a = document.createElement("a");
+  a.download = "Plate." + ext;
+  a.href = URL.createObjectURL(
+    new Blob([data], { type: "application/octet-stream" }),
+  );
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+$("fresh").onclick = () => {
+  edit(() => (project.parts = []));
+  view();
+};
+$("save").onclick = () => download("omega3d", snapshot());
+$("open").onclick = () => $("file").click();
+$("file").onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  try {
+    if (f.size > 32000000) throw Error();
+    const data = JSON.parse(await f.text());
+    if (!valid(data)) throw Error();
+    edit(() => {
+      project = data;
+      selected = 0;
+    });
+    view();
+  } catch {
+    alert("Invalid or unsupported Omega 3D project.");
+  }
+};
+$("exportBtn").onclick = () => {
+  const status = check(objects.children, beds[project.bed]);
+  if (
+    status !== "Within build volume" &&
+    !confirm(status + ". Export separate shells anyway?")
+  )
+    return;
+  download("stl", new STLExporter().parse(objects, { binary: true }));
+};
+refresh();
+view();
+window.addEventListener("keydown", (e) => {
+  if ($("slicing").open) return;
+  if (e.target instanceof HTMLInputElement) return;
+  const action = e.ctrlKey
+    ? { s: "save", o: "open", z: "undo", y: "redo", d: "copy" }[
+        e.key.toLowerCase()
+      ]
+    : e.key === "Delete"
+      ? "remove"
+      : null;
+  if (action) {
+    e.preventDefault();
+    $(action)?.click();
+  }
+});
+let worker: Worker;
+const dialog = $("slicing");
+$("closeSlice").onclick = () => dialog.close();
+dialog.onclose = () => worker?.terminate();
+$("slice").onclick = () => {
+  const bed = beds[project.bed],
+    resin = bed[3] === "Resin";
+  $("mode").textContent = bed[3] + " layer preview";
+  $("machine").textContent = project.bed;
+  $("fdm").hidden = resin;
+  $("resin").hidden = !resin;
+  $("height").replaceChildren(
+    ...(resin ? [0.05, 0.025, 0.1] : [0.2, 0.1, 0.15, 0.25, 0.3]).map(
+      (n) => new Option(String(n)),
+    ),
+  );
+  $("warning").textContent = resin
+    ? "Exposure metadata only. Masks are 0.1 mm inspection images without machine encoding."
+    : "Simulation only. Includes heating and motion. Unverified firmware, PLA, 0.4 mm nozzle. Do not run on hardware.";
+  $("generate").textContent = resin
+    ? "Export PNG stack"
+    : "Export simulation G-code";
+  const canvas = $("preview"),
+    ctx = canvas.getContext("2d");
+  const slider = $("layer");
+  function request(exportAll = false) {
+    worker?.terminate();
+    worker = new Worker("slicer.js");
+    $("generate").disabled = true;
+    $("progress").textContent = exportAll ? "Generating…" : "Calculating…";
+    if (!exportAll) {
+      $("summary").textContent = "";
+      ctx.clearRect(0, 0, 720, 600);
+      $("layerInfo").textContent = "";
+    }
+    for (const id of [
+      "height",
+      "infill",
+      "layer",
+      "normal",
+      "bottom",
+      "base",
+      "supports",
+    ])
+      $(id).disabled = exportAll;
+    function finish(message) {
+      $("progress").textContent = message;
+      for (const id of [
+        "height",
+        "infill",
+        "layer",
+        "normal",
+        "bottom",
+        "base",
+        "supports",
+      ])
+        $(id).disabled = false;
+    }
+    worker.onerror = () => finish("Slicing worker unavailable.");
+    worker.onmessage = ({ data }) => {
+      if (data.error) return finish(data.error);
+      if (data.progress) {
+        $("progress").textContent =
+          "Layer " + data.progress + " / " + slider.max;
+        return;
+      }
+      $("generate").disabled = false;
+      finish("");
+      if (data.result) {
+        download(
+          resin
+            ? "masks.zip"
+            : project.bed.replaceAll(" ", "-") + ".simulation.gcode",
+          data.result,
+        );
+        return;
+      }
+      $("summary").textContent =
+        data.posts +
+        " support posts" +
+        (resin
+          ? " · " + data.timing.totalSeconds.toFixed(1) + " s total exposure"
+          : " · 1.75 mm filament");
+      slider.max = data.count;
+      slider.value = data.index + 1;
+      $("layerInfo").textContent =
+        "Layer " +
+        slider.value +
+        " / " +
+        data.count +
+        "   ·   Z " +
+        (slider.value * $("height").value).toFixed(3) +
+        " mm" +
+        (resin
+          ? " · " +
+            (data.index < data.timing.base
+              ? data.timing.bottom
+              : data.timing.normal) +
+            " s exposure"
+          : "");
+      const points = data.paths.concat(data.supports).flat();
+      let extent = 1;
+      for (const [x, y] of points)
+        extent = Math.max(extent, Math.abs(x), Math.abs(y));
+      const scale = 272 / extent;
+      ctx.beginPath();
+      for (const path of data.paths) {
+        path.forEach(([x, y], i) =>
+          ctx[i ? "lineTo" : "moveTo"](360 + x * scale, 300 - y * scale),
+        );
+        if (resin) ctx.closePath();
+      }
+      ctx.fillStyle = "white";
+      ctx.strokeStyle = "#54dfc2";
+      ctx.lineWidth = Math.max(0.75, 0.38 * scale);
+      if (resin) ctx.fill("evenodd");
+      else ctx.stroke();
+      ctx.beginPath();
+      for (const path of data.supports)
+        path.forEach(([x, y], i) =>
+          ctx[i ? "lineTo" : "moveTo"](360 + x * scale, 300 - y * scale),
+        );
+      ctx.fillStyle = ctx.strokeStyle = "#ffb458";
+      if (resin) ctx.fill();
+      else ctx.stroke();
+    };
+    worker.postMessage({
+      project,
+      step: +$("height").value,
+      index: +slider.value - 1,
+      infill: +$("infill").value,
+      settings: {
+        supports: $("supports").checked,
+        normal: $("normal").valueAsNumber,
+        bottom: $("bottom").valueAsNumber,
+        base: $("base").valueAsNumber,
+      },
+      exportAll,
+    });
+  }
+  for (const id of ["supports", "normal", "bottom", "base"])
+    $(id).onchange = () => request();
+  slider.value = 1;
+  slider.oninput =
+    $("height").onchange =
+    $("infill").onchange =
+      () => request();
+  $("generate").onclick = () => request(true);
+  dialog.showModal();
+  request();
+};

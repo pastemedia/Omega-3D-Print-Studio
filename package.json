@@ -1,0 +1,46 @@
+{
+  "name": "omega-3d-print-studio-pro",
+  "productName": "Omega 3D Print Studio Pro",
+  "version": "0.3.0",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "build": "esbuild studio.ts --loader:.wasm=binary --external:node:* --format=esm --bundle --outfile=bundle.js --minify && esbuild worker.js --bundle --outfile=slicer.js --minify",
+    "start": "npm run build && electron .",
+    "test": "node --test model.test.mjs",
+    "dist": "npm run build && electron-builder --win nsis --x64"
+  },
+  "build": {
+    "appId": "in.omega.printstudio",
+    "files": [
+      "main.cjs",
+      "THREE-LICENSE.txt",
+      "index.html",
+      "studio.css",
+      "bundle.js",
+      "slicer.js",
+      "NOTICES.txt",
+      "MANIFOLD-LICENSE.txt"
+    ],
+    "win": {
+      "signAndEditExecutable": false,
+      "icon": "studio.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "createDesktopShortcut": true
+    }
+  },
+  "devDependencies": {
+    "clipper-lib": "^6.4.2",
+    "electron": "45.8.2",
+    "electron-builder": "26.0.12",
+    "esbuild": "0.28.1",
+    "fflate": "^0.8.4",
+    "manifold-3d": "^4.0.0",
+    "prettier": "3.6.2",
+    "three": "0.188.0"
+  }
+}

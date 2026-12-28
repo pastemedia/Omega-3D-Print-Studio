@@ -1,0 +1,5 @@
+dist/
+slicer.js
+node_modules/
+bundle.js
+__pycache__/
