@@ -240,3 +240,27 @@ assert.equal(ringJob.report.layers, 100);
 for (const layer of [1, 50, 100])
   assert.ok(ringJob.layer(layer).segments.length > 0);
 console.log("Four circular edge fillets", ringJob.report.layers, "layers");
+const stock = buildMesh({ ...part("Box"), w: 30, d: 24, h: 20 }).geometry;
+const edgeSession = meshRoundSession(
+  kernel,
+  (stock.index ? stock.toNonIndexed() : stock).attributes.position.array,
+);
+const selection = edgeSession({});
+assert.equal(selection.corners.length, 8);
+const roundedStock = fromTriangles(
+  kernel,
+  edgeSession({ chosen: selection.lines.map((_, i) => i), radius: 3 }).points,
+);
+const roundedJob = await sliceNative(exe, ini, {
+  ...job,
+  project: { ...job.project, parts: [roundedStock] },
+  slots: { [roundedStock.color]: 1 },
+});
+assert.equal(roundedJob.report.layers, 100);
+for (let i = 1; i <= 100; i++)
+  assert.ok(roundedJob.layer(i).segments.length > 0);
+console.log(
+  "Eight spherical corners",
+  roundedJob.report.layers,
+  "nonempty layers",
+);

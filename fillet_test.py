@@ -96,3 +96,26 @@ with sync_playwright() as p:
     page.click("#undo")
     assert parts()[0]["kind"] == "Bushing"
     print("Bore and rim selection, individual radii and undo passed")
+    page.click("#fresh")
+    page.get_by_text("Box", exact=True).click()
+    page.click("#meshRound")
+    page.click("#selectCorners")
+    expect(page.locator("#edgeMessage")).to_contain_text("8 spherical corners")
+    expect(page.locator("#edgeList [aria-pressed=true]")).to_have_count(12)
+    page.fill("#edgeRadius", "19")
+    page.click("#roundApply")
+    expect(page.locator("#edgeMessage")).to_contain_text("available edge length")
+    page.fill("#edgeRadius", "3")
+    page.click("#resetEdges")
+    page.click("#selectCorners")
+    page.screenshot(path="dist/Corners.png")
+    page.click("#roundApply")
+    page.wait_for_selector("#roundDialog", state="hidden")
+    box = parts()[0]
+    assert box["kind"] == "Solid" and len(box["faces"]) > 3000
+    page.click("#fit")
+    page.wait_for_timeout(300)
+    page.screenshot(path="dist/RoundedBox.png")
+    page.click("#undo")
+    assert parts()[0]["kind"] == "Box"
+    print("Eight blended corners, clearance retry and undo passed")

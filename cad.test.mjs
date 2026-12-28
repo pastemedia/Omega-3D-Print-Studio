@@ -734,3 +734,104 @@ test("offset bolt hole blend changes only the selected opening", () => {
   }
   assert.ok(added > 200);
 });
+test("three incident edges share a spherical patch and leave other corners unchanged", () => {
+  const g = new BoxGeometry(30, 30, 30).toNonIndexed();
+  const round = meshRoundSession(k, g.attributes.position.array);
+  const { lines, corners } = round({});
+  assert.equal(corners.length, 8);
+  const chosen = corners.find((ids) =>
+    ids.every((id) => lines[id].some((p) => p.every((x) => x === 15))),
+  );
+  assert.throws(
+    () => round({ chosen, radius: 3, radii: { [chosen[0]]: [2, 3] } }),
+    /same constant/,
+  );
+  const solid = fromTriangles(k, round({ chosen, radius: 3 }).points);
+  let count = 0,
+    untouched = false;
+  for (let i = 0; i < solid.vertices.length; i += 3) {
+    const point = solid.vertices.slice(i, i + 3);
+    if (point.every((x) => x === -15)) untouched = true;
+    if (point.every((x) => x >= 12)) {
+      count++;
+      const distance = Math.hypot(...point.map((x) => x - 12));
+      assert.ok(Math.abs(distance - 3) < 0.004, String(distance));
+    }
+  }
+  assert.ok(untouched && count > 100);
+});
+test("all eight blends form a closed rounded cuboid in either selection order", () => {
+  const g = new BoxGeometry(30, 24, 20).toNonIndexed();
+  const round = meshRoundSession(k, g.attributes.position.array);
+  const chosen = round({}).lines.map((_, i) => i);
+  assert.throws(() => round({ chosen, radius: 10 }), /available edge length/);
+  const r = 3,
+    a = 30 - 2 * r,
+    b = 24 - 2 * r,
+    c = 20 - 2 * r;
+  const ideal =
+    a * b * c +
+    2 * r * (a * b + b * c + c * a) +
+    Math.PI * r * r * (a + b + c) +
+    (4 * Math.PI * r ** 3) / 3;
+  for (const order of [chosen, [...chosen].reverse()]) {
+    const solid = fromTriangles(k, round({ chosen: order, radius: r }).points);
+    const v = measures(mesh(solid).geometry).volume;
+    assert.ok(Math.abs(v - ideal) < ideal * 0.0003, String(v));
+    const pairs = new Map();
+    const faces = solid.faces;
+    for (let i = 0; i < faces.length; i += 3)
+      for (let j = 0; j < 3; j++) {
+        const u = faces[i + j],
+          v = faces[i + ((j + 1) % 3)];
+        assert.notEqual(u, v);
+        const key = u + "," + v;
+        assert.ok(!pairs.has(key));
+        pairs.set(key, [u, v]);
+      }
+    for (const [u, v] of pairs.values()) assert.ok(pairs.has(v + "," + u));
+    assert.equal(
+      solid.vertices.length / 3 - pairs.size / 2 + faces.length / 3,
+      2,
+    );
+  }
+});
+test("rotated mesh corners keep the same volume", () => {
+  const geometry = new BoxGeometry(30, 30, 30)
+    .toNonIndexed()
+    .rotateX(0.47)
+    .rotateY(0.28);
+  const round = meshRoundSession(k, geometry.attributes.position.array);
+  const { lines, corners } = round({});
+  assert.equal(corners.length, 8);
+  const solid = fromTriangles(
+    k,
+    round({ chosen: lines.map((_, i) => i), radius: 3 }).points,
+  );
+  const v = measures(mesh(solid).geometry).volume;
+  const ideal = 24 ** 3 + 6 * 24 ** 2 * 3 + 3 * Math.PI * 24 * 9 + 36 * Math.PI;
+  assert.ok(Math.abs(v - ideal) / ideal < 0.0003);
+});
+
+test("corner patches remain within 0.25% of the ideal volume up to near tangency", () => {
+  const f = meshRoundSession(
+    k,
+    new BoxGeometry(30, 24, 20).toNonIndexed().attributes.position.array,
+  );
+  const chosen = f({}).lines.map((_, i) => i);
+  for (const r of [0.1, 0.25, 1, 5, 9.5, 9.99]) {
+    const body = fromTriangles(k, f({ chosen, radius: r }).points);
+    const a = 30 - 2 * r,
+      b = 24 - 2 * r,
+      c = 20 - 2 * r;
+    const ideal =
+      a * b * c +
+      2 * r * (a * b + b * c + c * a) +
+      Math.PI * r * r * (a + b + c) +
+      (4 * Math.PI * r ** 3) / 3;
+    assert.ok(
+      Math.abs(measures(mesh(body).geometry).volume / ideal - 1) < 0.0025,
+      "Radius " + r,
+    );
+  }
+});

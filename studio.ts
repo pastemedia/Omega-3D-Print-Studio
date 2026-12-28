@@ -1790,6 +1790,9 @@ function roundEdges(direct) {
   let inside: boolean[] = [];
   let rims = [],
     rimOf = [];
+  let corners: number[][] = [];
+  const selectCorners = $("selectCorners");
+  selectCorners.hidden = true;
   const filter = $("edgeFilter");
   filter.hidden = !direct;
   filter.value = "all";
@@ -1817,6 +1820,7 @@ function roundEdges(direct) {
     clearTimeout(timeout);
     worker.terminate();
     filter.onchange = null;
+    selectCorners.onclick = null;
     $("edgeRadius").oninput = null;
     orbit.dispose();
     clear(lines);
@@ -1969,9 +1973,29 @@ function roundEdges(direct) {
         " of " +
         edgeCount +
         " edges selected · Click to toggle · Drag to orbit · Scroll to zoom";
+    const blends = corners.filter((ids) =>
+      ids.every((i) => chosen.has(i)),
+    ).length;
+    if (blends)
+      msg.textContent =
+        chosen.size +
+        " edges selected · " +
+        blends +
+        " spherical corner" +
+        (blends === 1 ? "" : "s") +
+        " · Use the same constant radius at each junction";
     apply.disabled = !chosen.size;
     render();
   }
+  selectCorners.onclick = () => {
+    if (busy) return;
+    for (const ids of corners)
+      for (const id of ids) {
+        if (rimOf[id] !== undefined) chosen.delete(rimOf[id]);
+        chosen.add(id);
+      }
+    paint();
+  };
   $("resetEdges").onclick = () => {
     if (busy) return;
     chosen.clear();
@@ -2017,6 +2041,9 @@ function roundEdges(direct) {
       if (direct) {
         const count = inside.filter(Boolean).length;
         filter.disabled = false;
+        corners = data.corners ?? [];
+        selectCorners.hidden = !corners.length;
+        selectCorners.textContent = "Select corners (" + corners.length + ")";
         rims = data.rims ?? [];
         const loops = rims.map((rim, j) => {
           const id = edgeCount + j;

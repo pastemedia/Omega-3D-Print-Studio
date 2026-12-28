@@ -192,3 +192,15 @@ The detector groups right-angle outside creases by cap plane, walks closed loops
 For the 64-sided bushing with a 36 mm outer diameter and 14 mm bore, four 1.5 mm blends removed 151.846 mm³. The reference value of 151.450 mm³ uses the original polygonal circumference geometry and an exact circular cross-section. For matched pairs of outside and bore fillets, the radial correction terms cancel. With n sides, outer radius R, bore radius B and fillet radius r, the four cuts remove 2 n sin(2π/n) (R+B) r² (1−π/4). The difference of +0.262% is consistent with chord approximation. This measurement describes the model before printing.
 
 Run `node --test cad.test.mjs` for the detection, diameter, volume, off-centre hole and rejection checks. Run `python fillet_test.py` after building for loop selection, separate radii and undo. The packaged Windows engine under Wine generated 100 layers for the rounded bushing with nonempty toolpaths at layers 1, 50 and 100. The test configuration must never be printed.
+
+## 1.19 · Three-edge corner blends
+
+Using the constant-radius corner transitions available in Fusion and SolidWorks as a reference, I rate direct mesh filleting **7.7/10 before and 8.1/10 after**. The straight-edge tool now makes spherical transitions for a common box corner. Variable-radius junctions, nonorthogonal corners and general surface blends still need development. My overall studio assessment remains **8.7/10**.
+
+For a 30 mm cube with 3 mm edge fillets, three independent cuts left a vertex 3.671095 mm from the intended sphere centre. The farthest sampled corner vertex after blending was 3.000001 mm from the centre. Vertex distances describe the tessellated mesh at its vertices. The flat triangle interiors deviate from the analytic sphere. With eight corners selected the rounded cube measured 26,338.078 mm³ versus an ideal 26,340.849 mm³, a −0.011% difference. Rotating the input about X and Y yielded 26,338.079 mm³.
+
+The corner tool shares the quarter-arc subdivision count with each cylindrical edge. It checks the volume removed against the difference between an octant of three intersecting cylinders and a spherical octant, (2 − √2 − π/6) r³. The 5% tolerance applies to that small difference. It cannot establish global clearance or printability.
+
+Run `node --test cad.test.mjs` for single-corner distances, opposing edge orientation, Euler characteristic, reverse selection order, rotation and invalid radii. Run `python fillet_test.py` after building to check the selection, oversize rejection, retry and undo. The packaged slicer check uses a 30 × 24 × 20 mm box and tests every layer for toolpaths.
+
+On the 30 × 24 × 20 mm cuboid, volume error increases with radius at fixed angular resolution. The measured shortfall rose from 0.000032% at 0.1 mm to 0.0163% at 3 mm and 0.2316% at 9.99 mm. The regression checks six additional radii up to 9.99 mm against a 0.25% ceiling. At 10 mm the two ends meet and the tool rejects the request.

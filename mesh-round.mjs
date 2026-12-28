@@ -1,3 +1,9 @@
+import {
+  findCorners,
+  planCorners,
+  cornerTool,
+  blendCorner,
+} from "./mesh-corners.mjs";
 import { findRims, cutRim } from "./mesh-rims.mjs";
 import { Matrix4, Vector3, Triangle } from "three";
 
@@ -69,12 +75,16 @@ function creases(points) {
   return edges;
 }
 
+const arcSteps = (half) => Math.max(6, Math.ceil(half * 24));
+
 export function meshRoundSession(k, points) {
   const edges = creases(points);
   const rims = findRims(edges);
+  const corners = findCorners(edges);
   return ({ chosen, radius, radii = {} }) => {
     if (!chosen)
       return {
+        corners: corners.map((c) => c.ids),
         rims: rims.map(({ members, radius, direction, center }) => ({
           center: center.toArray(),
           members,
@@ -100,6 +110,7 @@ export function meshRoundSession(k, points) {
         throw Error("Select distinct edges.");
       if (!(body.volume() > 0))
         throw Error("Use a closed, outward-facing mesh.");
+      const plan = planCorners(edges, corners, chosen, radius, radii);
       for (const i of chosen) {
         const [r, s] = radii[i] ?? [radius, radius];
         if (![r, s].every((v) => Number.isFinite(v) && v > 0))
@@ -120,7 +131,7 @@ export function meshRoundSession(k, points) {
         // The centre of the tangent arc lies r / cos(half) inside the edge.
         const span = Math.sin(half),
           offset = 1 / Math.cos(half),
-          steps = Math.max(6, Math.ceil(half * 24));
+          steps = arcSteps(half);
         const profile = [];
         for (let j = 0; j <= steps; j++) {
           const t = half * (1 - (2 * j) / steps);
@@ -157,6 +168,15 @@ export function meshRoundSession(k, points) {
                 (i + 1) +
                 " lacks clearance. Reduce the radius or select fewer edges.",
             );
+        }
+      }
+      if (plan.length) {
+        const tool = own(cornerTool(k, arcSteps(Math.PI / 4)));
+        for (const corner of plan) {
+          const previous = body;
+          body = own(blendCorner(body, tool, corner));
+          owned.splice(owned.indexOf(previous), 1);
+          previous.delete();
         }
       }
       if (body.isEmpty() || !(body.volume() > 0) || body.numTri() > 100000)
