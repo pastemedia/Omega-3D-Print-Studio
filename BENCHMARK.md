@@ -61,3 +61,11 @@ The comparison uses the file-transfer workflows of OctoPrint and Moonraker. Omeg
 The 96-test suite includes local HTTP simulators for both APIs, checks for disabled printing, rejection of redirects, invalid receipts, cancellation, stale slices and destination changes. No real printer server or printer was contacted. A separate browser workflow checks that editing a target or slice invalidates transfer controls and that closing the panel clears the key.
 
 After building, run `node transfer-test.mjs /path/to/prusa-slicer` from the repository root for a local integration check. It runs a real slice, mocks Electron dialogs and routes the desktop handlers to an OctoPrint-compatible loopback fixture. The five-layer test file matched byte for byte on Linux and with the bundled Windows engine under Wine. Output sizes were 33,535 and 33,280 bytes respectively. The test does not establish compatibility with a specific live installation or its plugins.
+
+## 1.7 motion review
+
+The comparison uses the interference and joint-motion workflows of Fusion and SOLIDWORKS as references. The new viewer checks mesh intersections, contact and minimum-gap violations at discrete poses. Static mode checks all body pairs. Slide and hinge studies move a body or rigid group relative to the rest. The application does not solve a moving linkage, enforce joint limits or predict loads. The subjective overall rating moves from 8.0 to 8.1 out of 10.
+
+The 105-test suite includes a shaft inside a bushing with intersecting bounds, an enclosed solid, face contact, a 0.2 mm gap, a local-axis slide and a rigid group. An analytic box sweep checks volumes and distances at 101 positions. A separate thin-obstacle case demonstrates why two clear endpoints cannot establish collision-free motion.
+
+For the [lever fixture](examples/Lever-stop.omega3d), 37 poses at 5° increments produced nine overlaps from 70° to 110°. At 90° the volume of the 10 mm wide strip through a circular stop of radius 6 mm and height of engagement 6 mm is 624.565 mm³. The mesh calculation gave 624.127 mm³, a difference of about 0.07%. This result depends on tessellation and does not specify a tolerance for other shapes. Use `node --test motion.test.mjs` for geometry checks and `python motion_test.py` after building for playback, CSV and project immutability checks.

@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "bed": "Prusa MK4S",
+  "parts": [
+    {
+      "kind": "Box",
+      "x": 20,
+      "y": 0,
+      "z": 10,
+      "w": 50,
+      "d": 10,
+      "h": 6,
+      "angle": 0,
+      "twist": 75,
+      "color": "#50ddc0"
+    },
+    {
+      "kind": "Cylinder",
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "w": 9,
+      "d": 9,
+      "h": 9,
+      "angle": 0,
+      "twist": 75,
+      "color": "#81a3cc"
+    },
+    {
+      "kind": "Cylinder",
+      "x": 0,
+      "y": 32,
+      "z": 0,
+      "w": 12,
+      "d": 12,
+      "h": 22,
+      "angle": 0,
+      "twist": 75,
+      "color": "#ffc163"
+    }
+  ]
+}

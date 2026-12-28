@@ -28,7 +28,8 @@
       <button id="roundEdges">Edge fillet</button
       ><button id="meshRound" title="Round convex mesh creases directly">
         Mesh fillet</button
-      ><button id="assembly">Assemble</button>
+      ><button id="assembly">Assemble</button
+      ><button id="motion">Motion study</button>
       <span></span>
       <button id="edges">Wireframe</button><button id="gridToggle">Grid</button>
     </nav>
@@ -208,6 +209,99 @@
           <p id="cadStatus" role="status"></p>
         </div>
         <div id="params"></div>
+      </div>
+    </dialog>
+    <dialog id="study">
+      <section>
+        <h2>Motion study</h2>
+        <span></span><button id="motionSave" disabled>Export CSV</button
+        ><button id="motionClose">Close</button>
+      </section>
+      <div class="layout">
+        <div>
+          <div id="motionStage"></div>
+          <div id="motionTrack" aria-label="Results by sample"></div>
+          <section id="motionBar">
+            <button id="motionPlay">Play</button
+            ><input
+              type="range"
+              min="0"
+              value="0"
+              id="motionSlider"
+              aria-label="Motion sample"
+            />
+          </section>
+          <strong id="motionPosition"></strong>
+          <p id="motionStatus" role="status"></p>
+          <div id="motionHits"></div>
+        </div>
+        <div>
+          <div id="motionFields">
+            <h3 id="motionSubject"></h3>
+            <label
+              >Study<select id="motionMode">
+                <option value="Static">Static interference</option>
+                <option>Slide</option>
+                <option>Hinge</option>
+              </select></label
+            >
+            <label
+              >Minimum gap · mm<input
+                type="number"
+                id="motionGap"
+                min="0"
+                max="20"
+                step=".1"
+                value=".5"
+            /></label>
+            <div id="motionControls">
+              <section>
+                <label
+                  >Axis<select id="motionAxis">
+                    <option>X</option>
+                    <option>Y</option>
+                    <option>Z</option>
+                  </select></label
+                ><label
+                  >Intervals<input
+                    id="motionSteps"
+                    type="number"
+                    min="1"
+                    max="120"
+                    value="24"
+                /></label>
+              </section>
+              <label
+                ><b id="motionUnit"></b
+                ><input id="motionTravel" type="number" value="45" step="any"
+              /></label>
+              <div id="motionPivot">
+                Pivot offset from centre · mm
+                <section>
+                  <label>ΔX<input id="px" type="number" value="0" /></label
+                  ><label>ΔY<input id="py" type="number" value="0" /></label
+                  ><label>ΔZ<input id="pz" type="number" value="0" /></label>
+                </section>
+              </div>
+              <label
+                ><input id="motionLocal" type="checkbox" /> Local axis and
+                offsets</label
+              >
+              <label
+                ><input id="motionGroup" type="checkbox" /> Move assembly
+                together</label
+              >
+            </div>
+          </div>
+          <button id="motionRun" class="primary">Check interference</button>
+          <p>
+            Checks sampled positions only. Short collisions can fall between
+            samples. Increase intervals to inspect narrow gaps.
+          </p>
+          <p id="motionLegend">
+            Amber · Below gap<br />Orange · Contact<br />Red · Overlap
+          </p>
+        </div>
       </div>
     </dialog>
     <dialog id="join">
@@ -539,7 +633,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.6.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.7.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

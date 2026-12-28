@@ -5,19 +5,7 @@ export function combine(kernel, left, right, op) {
     throw Error("Unknown solid operation");
   const owned = [];
   function solid(o) {
-    const obj = mesh(o),
-      g = obj.geometry.applyMatrix4(obj.matrixWorld);
-    const data = new kernel.Mesh({
-      numProp: 3,
-      vertProperties: g.attributes.position.array,
-      triVerts: g.index
-        ? new Uint32Array(g.index.array)
-        : Uint32Array.from(
-            { length: g.attributes.position.count },
-            (_, i) => i,
-          ),
-    });
-    const m = new kernel.Manifold(data.merge());
+    const m = worldSolid(kernel, o);
     owned.push(m);
     return m;
   }
@@ -52,4 +40,19 @@ export function combine(kernel, left, right, op) {
   } finally {
     for (const item of owned) item.delete();
   }
+}
+
+export function worldSolid(kernel, o) {
+  const obj = mesh(o),
+    g = obj.geometry.applyMatrix4(obj.matrixWorld);
+  const data = new kernel.Mesh({
+    numProp: 3,
+    vertProperties: g.attributes.position.array,
+    triVerts: g.index
+      ? new Uint32Array(g.index.array)
+      : Uint32Array.from({ length: g.attributes.position.count }, (_, i) => i),
+  });
+  const m = new kernel.Manifold(data.merge());
+
+  return m;
 }

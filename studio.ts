@@ -1,3 +1,4 @@
+import { motionPanel } from "./motion";
 import { slaMachines } from "./sla.mjs";
 import { maxBinary } from "./dense.mjs";
 import { adjustable, addLoop } from "./design.mjs";
@@ -285,6 +286,7 @@ function refresh() {
     $("parts").append(b);
   });
   plate.children[1].visible = !$("gridToggle").classList.contains("active");
+  $("motion").disabled = project.parts.length < 2;
   $("assembly").disabled =
     project.parts.length < 2 && !project.parts[selected]?.group;
   $("count").textContent = project.parts.length;
@@ -2051,3 +2053,4 @@ async function transfer(upload: boolean) {
 }
 $("netCheck").onclick = () => transfer(false);
 netUpload.onclick = () => transfer(true);
+motionPanel(() => ({ project, index: selected, objects }), download);
