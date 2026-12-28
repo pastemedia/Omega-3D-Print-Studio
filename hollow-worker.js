@@ -1,3 +1,4 @@
+import { inspectBody } from "./preflight.mjs";
 import { study } from "./motion.mjs";
 import { meshRoundSession } from "./mesh-round.mjs";
 let round;
@@ -10,9 +11,19 @@ const ready = init({ wasmBinary }).then((k) => {
 });
 let source;
 onmessage = async ({
-  data: { motion, edgeJob, o, action = "hollow", options },
+  data: { inspection, motion, edgeJob, o, action = "hollow", options },
 }) => {
   try {
+    if (inspection) {
+      const report = inspectBody(await ready, inspection);
+      postMessage({ report }, [
+        report.positions.buffer,
+        report.thickness.buffer,
+        report.areas.buffer,
+        report.slope.buffer,
+      ]);
+      return;
+    }
     if (motion) {
       const result = study(
         await ready,

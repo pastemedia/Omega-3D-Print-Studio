@@ -1,3 +1,4 @@
+import { inspectionPanel } from "./inspection";
 import { footprint } from "./brush";
 import { catalog } from "./catalog.mjs";
 import { printerLibrary } from "./library";
@@ -266,6 +267,7 @@ function refresh() {
   objects.clear();
   const visibleBodies = viewCache.update(project.parts);
   $("renderOpen").disabled = !visibleBodies.length;
+  $("inspectPrint").disabled = !visibleBodies.length;
   clear(plate);
   const bed = beds[project.bed],
     [w, d, h, type] = bed;
@@ -2142,3 +2144,4 @@ netUpload.onclick = () => transfer(true);
 motionPanel(() => ({ project, index: selected, objects }), download);
 
 materialPanel(() => ({ project, selected, objects }), edit, download);
+inspectionPanel(() => project.parts[selected], download);

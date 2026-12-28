@@ -1,6 +1,20 @@
-# Omega 3D Print Studio Pro 1.10.0
+# Omega 3D Print Studio Pro 1.11.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.10.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.11.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Inspect a part before slicing
+
+Select a body, expand **Mesh engineering** and choose **Inspect walls & overhangs**. Enter a wall limit suitable for your material and process. Adjust the angle to flag downward surfaces shallower than that angle from horizontal. A horizontal underside on the bed is excluded. This check uses the current orientation and ignores support from other bodies.
+
+![Inspection of a flange with a 6 mm web and a 6.5 mm limit](docs/inspection.png)
+
+Red marks a triangle with at least one inward path shorter than the limit. Amber marks an overhang and purple marks both. Grey marks unmeasured triangles without an overhang flag. Teal means the available samples met the limits. Choose **Show thin points through walls** to see where short paths start. Drag **Clip above Z** to reveal internal geometry. **Export samples CSV** writes valid ray origins and distances in millimetres. Coordinates use the bed-centred workspace and triangle indices refer to this inspection mesh.
+
+![A 36 mm box with 1 mm walls and a sealed cavity, clipped at 32.4 mm](docs/cavity.png)
+
+For resin, investigate every sealed cavity before slicing. An open channel alone does not establish adequate venting or drainage. A floating shell has no bed contact of its own. Check layer previews for islands and the need for support. Closing this panel leaves the original body unchanged.
+
+This is a sampled screening tool. Corners can produce very short paths, oblique rays can overestimate wall thickness and small features can fall between probes. Check the reported coverage. Simplify or remesh dense imports on a copy first. That conversion can change fine details.
 
 ## Find a printer that fits
 
@@ -22,7 +36,7 @@ Choose **Render** with a body selected. Pick one of eight finishes and adjust ro
 
 Start with the twisted vase or choose New for a blank plate. Pick a printer to set nominal build dimensions. X and Y use the bed centre, Base Z is measured from the plate before tilt. Rotation is about the centre. Use Drop to bed after tilting to set the lowest point to Z zero. Dimensions apply before rotation. Click a part or its list entry to edit it. Save a separate .omega3d project to keep parameters. The last draft is stored automatically. Ctrl+S/O, Ctrl+Z/Y, Ctrl+D and Delete are supported.
 
-Export STL writes all parts as separate triangular shells in millimetres, without colours or Boolean merging. Bounds checks use rotated geometry. Overlap warnings use bounding boxes and can be conservative. The editor does not check wall thickness, structural strength, clearances, or slicer compatibility. Inspect the file and configure your actual machine in a dedicated slicer. Use a validated slicer and printer profile for machine-ready output.
+Export STL writes all parts as separate triangular shells in millimetres, without colours or Boolean merging. Bounds checks use rotated geometry. Overlap warnings use bounding boxes and can be conservative. For wall screening, use Print inspection. For inter-part gaps, use Motion study. Neither establishes structural strength or slicer compatibility. Inspect the file and configure your actual machine in a dedicated slicer. Use a validated slicer and printer profile for machine-ready output.
 
 ## CAD workspace
 

@@ -120,6 +120,7 @@
       <details id="engineering">
         <summary>Mesh engineering</summary>
         <p id="report"></p>
+        <button id="inspectPrint">Inspect walls &amp; overhangs</button>
         <label
           >Tolerance · mm<input
             type="number"
@@ -191,6 +192,60 @@
         <h2>Finishing stroke…</h2>
         <span></span><button id="cancelStroke">Cancel</button>
       </section>
+    </dialog>
+    <dialog id="inspection">
+      <section>
+        <h2>Print inspection</h2>
+        <span></span><button id="checkFit">Reset view</button
+        ><button id="probeExport">Export samples CSV</button
+        ><button class="primary" id="checkClose">Done</button>
+      </section>
+      <div class="layout">
+        <div id="checkStage"></div>
+        <div>
+          <label
+            >Minimum wall · mm<input
+              id="wallLimit"
+              type="number"
+              min=".05"
+              max="50"
+              step=".05"
+              value="1.2"
+          /></label>
+          <label
+            >Overhang below · ° from horizontal<input
+              id="slopeLimit"
+              type="number"
+              min="1"
+              max="89"
+              value="45"
+          /></label>
+          <h3>Shortest sampled path</h3>
+          <strong id="wallStats"></strong>
+          <p id="riskStats"></p>
+          <p id="shellStats"></p>
+          <p>
+            <b style="color: #ff7186">● Thin</b>　<b style="color: #ffc05e"
+              >● Overhang</b
+            >　<b style="color: #e979ed">● Both</b>
+          </p>
+          <label
+            >Clip above Z · <output id="cutValue">Full body</output
+            ><input type="range" min="1" max="100" value="100" id="checkCut"
+          /></label>
+          <p>Teal · sampled within limits<br />Grey · no wall sample</p>
+          <label
+            ><input type="checkbox" id="probeDots" /> Show thin points through
+            walls</label
+          >
+        </div>
+      </div>
+      <p id="checkStatus" role="status"></p>
+      <p>
+        Selected body only. Drag to orbit. Colours cover entire triangles.
+        Inward rays may miss thin spots or clip corners. Inspect flagged
+        regions, supports and drainage in your slicer.
+      </p>
     </dialog>
     <dialog id="library">
       <section>
@@ -746,7 +801,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.10.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.11.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>
