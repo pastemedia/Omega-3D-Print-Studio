@@ -1,6 +1,18 @@
-# Omega 3D Print Studio Pro 1.36.0
+# Omega 3D Print Studio Pro 1.37.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.36.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.37.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Check straight travel in 1.37
+
+Open **Assemble**, enable **Block new or increased overlap**, then choose **Also check straight travel**. Both switches are optional and last for the current session. Edits to X, Y and Base Z, along with **Drop to bed**, now check the entire straight translation between the two positions. Parts travelling together at the same velocity retain their existing relative placement.
+
+1. Open the [thin obstacle example](examples/Travel.omega3d). Box 1 starts above a 1 mm plate. Select Box 1 and choose **Drop to bed**. Both endpoints are clear, but the path goes through the plate. The check keeps Box 1 at Z = 60 mm.
+2. Change Box 1 X to 60 mm. Choose **Drop to bed** again. This time the box passes beside the plate and reaches Z = 0.
+3. In the [four-box example](examples/Interference.omega3d), move Box 4 to X = −95 mm. The dialog lists all three crossings.
+
+![Straight travel blocked by three other parts](docs/travel.png)
+
+**Limits.** This option blocks relative motion starting in penetration, even when the destination is clear. Use the endpoint option alone to resolve an existing overlap. Face contact is allowed. A possible crossing means the geometry check was inconclusive and the move was held. Very thin features can fall below the triangle mesh or numerical tolerance. Rotations, shape changes and mate changes retain the endpoint check. This feature does not simulate printer-head travel.
 
 ## Block overlapping edits in 1.36
 
@@ -12,7 +24,7 @@ Try [Coupled clearances](examples/Coupled-clearances.omega3d). Select Box 4 and 
 
 ![A mate edit blocked because three pairs would overlap](docs/guard.png)
 
-**Coverage.** Numeric part fields, Drop to bed, new mates including surface picks, mate angles, gap edits and distance loops. The check uses the final solved poses and a 0.000001 mm³ numerical tolerance. It cannot detect motion through a part on the way to a clear endpoint. Use the separate project review for other changes such as importing, sculpting or filleting. A minimum gap and the absence of overlap are separate requirements.
+**Coverage.** Numeric part fields, Drop to bed, new mates including surface picks, mate angles, gap edits and distance loops. The check uses the final solved poses and a 0.000001 mm³ numerical tolerance. With straight travel disabled, it cannot detect motion through a part on the way to a clear endpoint. Use the separate project review for other changes such as importing, sculpting or filleting. A minimum gap and the absence of overlap are separate requirements.
 
 ## Check the entire project for interference in 1.35
 

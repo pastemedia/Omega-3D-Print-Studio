@@ -477,3 +477,65 @@ test("guard distinguishes nested bore clearance from penetration after tilt", ()
   const hits = guardOverlaps(k, before, [sleeve, { ...pin, pitch: 40 }]);
   assert.equal(hits[0].change, "New overlap");
 });
+
+import { translationHits } from "./translation-guard.mjs";
+test("straight travel catches thin obstacles on all axes and both signs between clear endpoints", () => {
+  for (const axis of ["x", "y", "z"])
+    for (const sign of [-1, 1])
+      for (const position of [-63, -11, 7, 49]) {
+        const slab = { ...box(0), w: 1, d: 1, h: 1, [axis]: position };
+        const mover = { ...box(0), w: 1, d: 1, h: 1, [axis]: -95 * sign };
+        const end = { ...mover, [axis]: 95 * sign };
+        const before = [slab, mover],
+          after = [slab, end];
+        assert.deepEqual(guardOverlaps(k, before, after), []);
+        assert.equal(
+          translationHits(k, before, after)[0].path,
+          "Path crosses material",
+        );
+        const lateral = axis === "x" ? "y" : "x";
+        for (const offset of [1, 1.1]) {
+          const next = { ...slab, [lateral]: offset };
+          assert.deepEqual(guardOverlaps(k, [next, mover], [next, end]), []);
+          assert.deepEqual(translationHits(k, [next, mover], [next, end]), []);
+        }
+      }
+});
+test("relative sweeps skip equal motion and report crossings, starting overlap and unsupported rotations", () => {
+  const a = box(0),
+    b = box(9);
+  assert.deepEqual(translationHits(k, [a, b], [box(18), box(27)]), []);
+  assert.equal(
+    translationHits(k, [a, b], [a, box(35)])[0].path,
+    "Already overlapping at start",
+  );
+  assert.equal(
+    translationHits(k, [box(-25), box(25)], [box(25), box(-25)])[0].path,
+    "Path crosses material",
+  );
+  assert.throws(
+    () => translationHits(k, [a, b], [{ ...a, angle: 10 }, b]),
+    /orientation/,
+  );
+});
+test("shaft and hollow tube travel through a bore in either pair order, while offset paths collide", () => {
+  const bore = part("Bushing");
+  for (const kind of ["Cylinder", "Bushing"])
+    for (const x of [0, 3]) {
+      const pipe = { ...part(kind), w: 10, d: 10, h: 20, bore: 4, x, z: -40 };
+      const end = { ...pipe, z: 50 };
+      for (const order of [false, true]) {
+        const pair = (o) => (order ? [bore, o] : [o, bore]);
+        const hits = translationHits(k, pair(pipe), pair(end));
+        if (x === 0) assert.deepEqual(hits, []);
+        else assert.equal(hits[0].path, "Path crosses material");
+      }
+    }
+});
+test("a translating assembly checks each member against an outside obstacle", () => {
+  const before = [box(-40), { ...box(-40), y: 14 }, { ...box(0), y: 14 }];
+  const after = [box(40), { ...box(40), y: 14 }, before[2]];
+  assert.deepEqual(translationHits(k, before, after), [
+    { a: 1, b: 2, path: "Path crosses material" },
+  ]);
+});

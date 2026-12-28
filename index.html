@@ -551,10 +551,15 @@
         ><input type="checkbox" id="guardEnable" /> Block new or increased
         overlap</label
       >
+      <label class="guardOption"
+        ><input type="checkbox" id="guardTravel" disabled /> Also check straight
+        travel</label
+      >
       <p>
-        For this session · Checks final positions after mate edits, numeric part
-        edits and Drop to bed. Contact is allowed. Other tools and motion paths
-        are unchecked.
+        For this session · Check final positions after mate edits, numeric part
+        edits and Drop to bed. Straight travel covers X, Y, Base Z and Drop to
+        bed. It blocks moves starting in overlap. Contact is allowed. Rotational
+        paths are unchecked.
       </p>
       <p id="joining"></p>
       <details id="loopPanel">
@@ -1081,7 +1086,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.36.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.37.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

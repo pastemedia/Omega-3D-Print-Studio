@@ -181,12 +181,13 @@ function edit(fn: () => void, alreadySolved = false) {
   return true;
 }
 $("guardEnable").onchange = () => {
+  $("guardTravel").disabled = !$("guardEnable").checked;
   $("assembly").classList.toggle("active", $("guardEnable").checked);
   $("assembly").title = $("guardEnable").checked
     ? "Overlap check enabled for numeric and mate edits"
     : "Assembly constraints";
 };
-function propose(next, fit = false) {
+function propose(next, fit = false, translation = false) {
   if (!$("guardEnable").checked || next.parts.length < 2) {
     if (edit(() => (project = next)) && fit) view();
     return;
@@ -206,6 +207,7 @@ function propose(next, fit = false) {
         if (edit(() => (project = next), true) && fit) view();
       },
       refresh,
+      translation && $("guardTravel").checked,
     );
   } catch (e) {
     refresh();
@@ -468,7 +470,7 @@ function refresh() {
           }
           if (k !== "color" && $("guardEnable").checked) {
             syncInstances(test.parts, test.parts[selected]);
-            propose(test);
+            propose(test, false, ["x", "y", "z"].includes(k));
             return;
           }
           edit(() => {
@@ -516,7 +518,7 @@ function refresh() {
       );
       const next = structuredClone(project);
       moveGroup(next.parts, selected, "z", o.z - base);
-      propose(next);
+      propose(next, false, true);
     };
     editor.append(drop);
     fields("Appearance", ["color"], ["Body colour · 3MF material"]);

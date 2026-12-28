@@ -1,3 +1,4 @@
+import { translationHits } from "./translation-guard.mjs";
 import { guardOverlaps } from "./overlap-guard.mjs";
 import { compareFits } from "./fit-check.mjs";
 import { inspectBody } from "./preflight.mjs";
@@ -26,8 +27,13 @@ onmessage = async ({
 }) => {
   try {
     if (guard) {
+      const k = await ready;
+      const blocked = guardOverlaps(k, guard.before, guard.after);
       postMessage({
-        blocked: guardOverlaps(await ready, guard.before, guard.after),
+        blocked:
+          blocked.length || !guard.travel
+            ? blocked
+            : translationHits(k, guard.before, guard.after),
       });
       return;
     }

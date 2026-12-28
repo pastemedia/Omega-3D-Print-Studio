@@ -62,6 +62,27 @@ with sync_playwright() as p:
     page.click("#guardDismiss")
     assert parts() == initial
     page.evaluate("() => { window.Worker = window.NativeWorker }")
+    # The destination is clear. Reaching it crosses three other boxes.
+    page.click("#assembly")
+    page.check("#guardTravel")
+    page.click("#cancelJoin")
+    move(-95)
+    expect(page.locator("#guardStatus")).to_contain_text("Parts 2 + 4 · Path crosses material")
+    page.screenshot(path="dist/Travel.png")
+    page.click("#guardDismiss")
+    assert parts() == initial
+    move(53)
+    page.wait_for_selector("#guardDialog", state="hidden")
+    assert parts()[3]["x"] == 53
+    page.click("#undo")
+    page.click("#assembly")
+    page.uncheck("#guardTravel")
+    page.click("#cancelJoin")
+    move(-95)
+    page.wait_for_selector("#guardDialog", state="hidden")
+    assert parts()[3]["x"] == -95
+    page.click("#undo")
+    assert parts() == initial
     move(52)
     blocked("Parts 2 + 4 · New overlap · 0 → 1296")
     assert parts() == initial
@@ -94,5 +115,20 @@ with sync_playwright() as p:
     width.fill("48")
     width.blur()
     assert parts()[3]["w"] == 48
+    page.set_input_files("#file", "examples/Travel.omega3d")
+    page.wait_for_selector("#parts button:nth-child(4)", state="detached")
+    page.click("#assembly")
+    page.check("#guardEnable")
+    page.check("#guardTravel")
+    page.click("#cancelJoin")
+    page.get_by_text("Drop to bed", exact=True).click()
+    expect(page.locator("#guardStatus")).to_contain_text("Parts 1 + 2 · Path crosses material")
+    page.click("#guardDismiss")
+    assert parts()[0]["z"] == 60
+    move(60)
+    page.wait_for_selector("#guardDialog", state="hidden")
+    page.get_by_text("Drop to bed", exact=True).click()
+    page.wait_for_selector("#guardDialog", state="hidden")
+    assert parts()[0]["z"] == 0
     assert not errors, errors
     browser.close()

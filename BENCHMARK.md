@@ -409,3 +409,19 @@ The benchmark is the stop-on-collision interaction familiar from mechanical CAD,
 Four problematic cases pass dimension validation. The optional check catches **4/4**. Run `python guard_test.py` after building to exercise the browser workflow including cancellation, simulated worker failure, undo and disabling the check. The geometry tests also cover a tilted shaft and a move where the total intersection volume decreases despite a new pair colliding.
 
 Subjective static interference workflow **8.6 → 8.9/10**. Overall readiness **8.7 → 8.7/10**. Equal-volume changes in penetration location are allowed. Continuous motion, mesh approximation and edits outside the covered controls remain limitations.
+
+## 1.37 straight travel
+
+The reference task is stopping a rigid part during a straight move through another body, as in a CAD collision check. All benchmark moves start and end clear. The tests compare the existing endpoint check with the optional swept check in the same build.
+
+| Case | Endpoint only | Straight travel |
+| --- | ---: | ---: |
+| 1 mm obstacle on X, Y or Z, both directions, four obstacle positions | 0/24 blocked | 24/24 blocked |
+| Tangential passes at one part width | 24/24 allowed | 24/24 allowed |
+| Passes with 0.1 mm spacing | 24/24 allowed | 24/24 allowed |
+
+Run `node --test motion.test.mjs`. Tests also pass a cylinder and a hollow tube through a bushing in both pair orders. A centered path clears the opening. A 3 mm lateral offset causes a crossing. The browser test in `guard_test.py` compares the same X edit with straight travel enabled and disabled and exercises Drop to bed.
+
+Relative displacement reduces each pair to a moving mesh and a fixed one. For convex primitives the swept solid is the hull of the endpoints. For two concave meshes, the hull checks filter candidates before a boundary triangle sweep tests individual prisms. The check holds an unresolved move after 3,000 candidate prism tests or a 60-second worker timeout. The volume tolerance is 0.000001 mm³. Small and nearly parallel features remain sensitive to precision.
+
+Subjective straight-motion collision prevention **3.0 → 8.0/10**. Overall engineering readiness **8.7 → 8.7/10**. This adds protection for straight placement edits. Rotating linkages and toolhead motion need separate validation.
