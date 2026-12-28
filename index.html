@@ -915,6 +915,33 @@
           </details>
           <div id="flowSetup">
             <label
+              ><input type="checkbox" id="headEnable" /> Check head
+              clearance</label
+            >
+            <div id="headFields" hidden>
+              <p>
+                Measure from the nozzle axis to the farthest edge and from the
+                tip up to the lowest housing surface. One cylinder covers all
+                tools. Checks low travel only.
+              </p>
+              <label
+                >Radius · mm<input
+                  id="headRadius"
+                  type="number"
+                  min="0.1"
+                  max="200"
+                  step="any"
+              /></label>
+              <label
+                >Underside height · mm<input
+                  id="headHeight"
+                  type="number"
+                  min="0"
+                  max="200"
+                  step="any"
+              /></label>
+            </div>
+            <label
               ><input id="flowEnable" type="checkbox" /> Calibration
               tests</label
             >
@@ -1097,7 +1124,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.40.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.41.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

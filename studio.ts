@@ -1,3 +1,4 @@
+import { headEnvelope } from "./nozzle-review.mjs";
 import { checkProposedEdit } from "./guard-panel.mjs";
 import { reviewAssembly } from "./assembly-review.mjs";
 import { replaceShape } from "./fillet-assembly.mjs";
@@ -1385,6 +1386,11 @@ $("make").onclick = () => {
   ) as HTMLInputElement[];
   processFields.forEach((el) => (el.value = ""));
   let chosenBase: number | undefined;
+  const headEnable = $("headEnable"),
+    headRadius = $("headRadius"),
+    headHeight = $("headHeight");
+  headEnable.checked = false;
+  headRadius.value = headHeight.value = "";
   const trialControls = [
     "flowEnable",
     "flowTool",
@@ -1414,6 +1420,9 @@ $("make").onclick = () => {
   $("flowHistory").replaceChildren();
   const controls = [
     ...trialControls,
+    headEnable,
+    headRadius,
+    headHeight,
     ...processFields,
     scaleJob,
     ...measurements,
@@ -1521,6 +1530,14 @@ $("make").onclick = () => {
       const enabled = machine && !tile && scaleJob.checked;
       $("jobMeasurements").hidden = !enabled;
       $("jobFactors").textContent = "";
+      $("headFields").hidden = !machine || !headEnable.checked;
+      const head =
+        machine && headEnable.checked
+          ? headEnvelope({
+              radius: headRadius.valueAsNumber,
+              height: headHeight.valueAsNumber,
+            })
+          : undefined;
       const cubeReadings = enabled
         ? measurements.map((input) => input.valueAsNumber)
         : undefined;
@@ -1635,6 +1652,7 @@ $("make").onclick = () => {
             project,
             slots,
             ...(flowTrial ? { flowTrial } : {}),
+            ...(head ? { head } : {}),
             ...(cubeReadings ? { cubeReadings } : {}),
             width,
             rates,
@@ -1649,6 +1667,13 @@ $("make").onclick = () => {
           });
           if (error) throw Error(error);
           $("cost").textContent =
+            (head
+              ? "Head R " +
+                head.radius +
+                " · underside +" +
+                head.height +
+                " mm\n"
+              : "") +
             "Sliced material ₹" +
             r.total.toFixed(2) +
             "\n" +

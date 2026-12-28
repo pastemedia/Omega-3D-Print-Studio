@@ -315,7 +315,14 @@ function flowSettings(text, profile, tools) {
     };
   });
 }
-export function reviewPaths(text, printer, tower = null, profile = {}, trace) {
+export function reviewPaths(
+  text,
+  printer,
+  tower = null,
+  profile = {},
+  trace,
+  head,
+) {
   // A bare carriage return can hide a command inside the previous comment.
   if (/\r(?!\n)/.test(text)) text = text.replace(/\r(?!\n)/g, "\n");
   const machine = machines[printer];
@@ -340,7 +347,7 @@ export function reviewPaths(text, printer, tower = null, profile = {}, trace) {
     feed: 0,
     bed: beds[printer].slice(0, 3),
   };
-  const nozzle = nozzleReview(profile),
+  const nozzle = nozzleReview(profile, head),
     initial = { ...state };
   const warnings = new Set(),
     layers = [],
@@ -462,7 +469,9 @@ export function reviewPaths(text, printer, tower = null, profile = {}, trace) {
   const first = summary.nozzleReview.hits[0];
   if (first)
     summary.uploadBlocks.push(
-      "Low nozzle travel at layer " +
+      (first.head
+        ? "Head envelope conflict at layer "
+        : "Low nozzle travel at layer ") +
         first.layer +
         " · line " +
         first.line +

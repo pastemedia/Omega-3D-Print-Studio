@@ -6,6 +6,7 @@ import {
 } from "./pressure.mjs";
 import { retractProfile, retractionTrace } from "./retraction.mjs";
 import { flowJob, trialProfile, confirmFlow } from "./flow-calibration.mjs";
+import { headEnvelope } from "./nozzle-review.mjs";
 import { reviewPaths } from "./path-review.mjs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -24,8 +25,9 @@ import {
 export async function sliceNative(
   exe,
   ini,
-  { project, slots, width, rates, settings, cubeReadings, flowTrial },
+  { project, slots, width, rates, settings, cubeReadings, flowTrial, head },
 ) {
+  head = headEnvelope(head);
   let trial;
   if (flowTrial) {
     const tools = machines[project.bed]?.tools;
@@ -133,7 +135,7 @@ export async function sliceNative(
             ? retractionTrace(trial)
             : undefined;
     if (trial && !trace) confirmFlow(text, conf);
-    const paths = reviewPaths(text, project.bed, tower, conf, trace);
+    const paths = reviewPaths(text, project.bed, tower, conf, trace, head);
     if (trial?.kind === "temperature" || trial?.kind === "pressure")
       trace.verify(paths.summary);
     else if (trace) trial.retractions = trace.verify(text);

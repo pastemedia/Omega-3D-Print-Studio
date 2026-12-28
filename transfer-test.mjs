@@ -74,6 +74,8 @@ try {
         if (crossing)
           args[1] +=
             "\nlayer_gcode = ;TYPE:Perimeter\\nG1 X20 Y20 Z2 F600\\nG1 X40 E1\\nG1 Y10\\nG1 X30 Z1\\nG1 Y30\\nG1 Z[layer_z]\n";
+        if (crossing === "housing")
+          args[1] = args[1].replace("G1 X30 Z1", "G1 X44 Z1");
         if (crossing === "offset")
           args[1] = args[1].replace("G1 X30 Z1", "G1 X40.25 Z1");
         if (cold) args[1] += "\nlayer_gcode = M104 T0 S0\n";
@@ -197,6 +199,17 @@ try {
   assert.match(
     (await handlers["job:network"](event, { target })).error,
     /Upload held.*near extrusion line/,
+  );
+  assert.equal(received, undefined);
+  assert.equal(confirmation, undefined);
+  crossing = "housing";
+  const head = { radius: 5, height: 0.5 };
+  const housing = await handlers["job:slice"](event, { ...job, head });
+  assert.ok(!housing.error, housing.error);
+  assert.deepEqual(housing.report.path.nozzleReview.hits[0].head, head);
+  assert.match(
+    (await handlers["job:network"](event, { target })).error,
+    /Upload held.*Head envelope conflict/,
   );
   assert.equal(received, undefined);
   assert.equal(confirmation, undefined);

@@ -472,3 +472,20 @@ Compare the same low parallel moves in Omega 1.39 and 1.40. The synthetic profil
 Run `node --test --test-name-pattern="bead width benchmark" path-review.test.mjs`. Separate cases check dual nozzles, estimated widths and a rising move with a clear centreline and low side. The browser test checks the 0.25 mm witness and CSV fields. The review searches a clipped set of paired travel and extrusion positions so the height and XY conditions must hold together.
 
 Subjective nozzle travel review **6.5 → 7.3/10**. Overall readiness **8.7 → 8.7/10**. The screen uses nominal geometry and cannot certify head clearance. Measured equipment envelopes and physical trials remain outstanding.
+
+## 1.41 measured head clearance
+
+[PrusaSlicer sequential printing](https://help.prusa3d.com/article/sequential-printing_124589) provides a reference for planning space around separate objects. Omega checks individual travel moves in the native sliced output. This comparison concerns workflow coverage. No competing slicer was timed or scored.
+
+Run `node --test --test-name-pattern="housing" path-review.test.mjs`. With a 0.6 mm printed line and 0.4 mm nozzle, compare the same trace with the cylinder disabled and enabled (9 mm radius, 0.5 mm underside offset).
+
+| Synthetic case | Result |
+| --- | --- |
+| Low passes at six distances on both sides, cylinder disabled | 0 of 12 held |
+| Same passes, cylinder enabled | 12 of 12 held |
+| At the vertical tolerance or raised above the print | 24 of 24 allowed |
+| Radial tangency or wider gaps | 3 of 3 allowed |
+
+The browser fixture checks required inputs, navigation and CSV coordinates. The transfer fixture injects a low pass into a disposable profile. Never print these fixtures.
+
+Subjective low-travel review **7.3 → 7.8/10**. Overall readiness **8.7 → 8.7/10**. One shared cylinder cannot model an asymmetric carriage or moving gantry. Physical printer validation and trusted distribution signing remain open.

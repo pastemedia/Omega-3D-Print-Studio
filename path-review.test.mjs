@@ -693,8 +693,14 @@ function widthJob(offset, options = {}) {
     "G1 X20",
     "M104 T0 S0",
   ].join("\n");
-  return reviewPaths(text, "Prusa XL 2T", null, { nozzle_diameter: diameters })
-    .summary;
+  return reviewPaths(
+    text,
+    "Prusa XL 2T",
+    null,
+    { nozzle_diameter: diameters },
+    undefined,
+    options.head,
+  ).summary;
 }
 test("bead width benchmark across grid seams holds 12 low passes and clears tangency and raised controls", () => {
   for (const sign of [-1, 1])
@@ -746,4 +752,31 @@ test("sloped tip can clip the side before reaching a clear centreline", () => {
   assert.ok(
     hit.tip < 1.991 && hit.y < 10 && hit.separation > 0 && hit.separation < 0.5,
   );
+});
+test("measured housing catches lateral passes and respects radial and vertical limits", () => {
+  const head = { radius: 9, height: 0.5 };
+  for (const sign of [-1, 1])
+    for (const gap of [1, 2, 4, 6, 8.5, 9.29]) {
+      const d = sign * gap;
+      assert.deepEqual(widthJob(d).uploadBlocks, []);
+      const job = widthJob(d, { head });
+      assert.match(job.uploadBlocks[0], /Head envelope conflict/);
+      assert.deepEqual(job.nozzleReview.hits[0].head, head);
+      assert.deepEqual(widthJob(d, { head, height: 1.49 }).uploadBlocks, []);
+      assert.deepEqual(widthJob(d, { head, height: 2.1 }).uploadBlocks, []);
+    }
+  for (const d of [-9.3, 9.3, 10])
+    assert.deepEqual(widthJob(d, { head }).uploadBlocks, []);
+});
+test("reject invalid housing measurements", () => {
+  for (const head of [
+    null,
+    {},
+    { radius: 0, height: 0 },
+    { radius: 201, height: 0 },
+    { radius: 5, height: -1 },
+    { radius: 1, height: NaN },
+    { radius: "4", height: 0 },
+  ])
+    assert.throws(() => widthJob(3, { head }), /head radius/);
 });

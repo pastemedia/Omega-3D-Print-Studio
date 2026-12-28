@@ -31,18 +31,16 @@ function crossing(t, x, y, u, v, z, end) {
 // Segment fractions f (travel) and g (extrusion) lie in the unit square.
 // Clip that square by the vertical clearance requirement. Unless the XY
 // centrelines intersect, the closest pair lies on a clipped boundary edge.
-function footprint(t, x, y, u, v, z, end, width, estimated) {
-  const radius = (width + t.diameter) / 2;
-  if (
-    !(radius > 0) ||
-    Math.max(z, end) - Math.min(t.z, t.end) <= threshold + eps
-  )
+function footprint(t, x, y, u, v, z, end, width, estimated, head) {
+  const limit = threshold + (head?.height ?? 0);
+  const radius = width / 2 + (head?.radius ?? t.diameter / 2);
+  if (!(radius > 0) || Math.max(z, end) - Math.min(t.z, t.end) <= limit + eps)
     return;
   const dx = u - x,
     dy = v - y,
     dt = t.end - t.z,
     dz = end - z;
-  const clearance = (f, g) => z + g * dz - t.z - f * dt - threshold - 2 * eps;
+  const clearance = (f, g) => z + g * dz - t.z - f * dt - limit - 2 * eps;
   let best = Math.max(0, radius - eps) ** 2,
     hit;
   function edge(f, g, F, G) {
@@ -66,6 +64,7 @@ function footprint(t, x, y, u, v, z, end, width, estimated) {
       width,
       diameter: t.diameter,
       estimated,
+      ...(head ? { head } : {}),
     };
   }
   let cut;
@@ -100,7 +99,24 @@ function chords(x, y, u, v, z, end, arc, visit) {
 
 // Index only travels below the highest printed Z. Ordinary monotonic jobs
 // require no second replay and store no deposition geometry.
-export function nozzleReview(profile = {}) {
+export function headEnvelope(input) {
+  if (input === undefined) return;
+  const { radius, height } = input ?? {};
+  if (
+    !Number.isFinite(radius) ||
+    radius < 0.1 ||
+    radius > 200 ||
+    !Number.isFinite(height) ||
+    height < 0 ||
+    height > 200
+  )
+    throw Error(
+      "Enter head radius (0.1–200 mm) and underside height (0–200 mm).",
+    );
+  return { radius, height };
+}
+export function nozzleReview(profile = {}, input) {
+  const head = headEnvelope(input);
   const diameters = String(profile.nozzle_diameter ?? "")
     .split(",")
     .map(Number);
@@ -153,7 +169,11 @@ export function nozzleReview(profile = {}) {
         line: s.line,
         arc: !!arc,
       };
-      bins(a, b, c, d, candidate.diameter / 2, (key) => {
+      const pad =
+        head && peak - Math.min(h, k) > head.height + threshold + eps
+          ? Math.max(head.radius, candidate.diameter / 2)
+          : candidate.diameter / 2;
+      bins(a, b, c, d, pad, (key) => {
         if (++refs > 200000) {
           limited = true;
           return;
@@ -182,7 +202,8 @@ export function nozzleReview(profile = {}) {
           t.seen = serial;
           const hit =
             crossing(t, a, b, c, d, h, k) ??
-            footprint(t, a, b, c, d, h, k, width, !s.beadWidth);
+            footprint(t, a, b, c, d, h, k, width, !s.beadWidth) ??
+            (head && footprint(t, a, b, c, d, h, k, width, !s.beadWidth, head));
           if (hit) {
             hits.set(t.line, {
               ...hit,
@@ -206,6 +227,7 @@ export function nozzleReview(profile = {}) {
     finish(replay) {
       if (cells.size && !limited) replay(check);
       return {
+        ...(head ? { head } : {}),
         hits: [...hits.values()].sort((a, b) => a.line - b.line),
         limited,
       };
