@@ -688,3 +688,9 @@ Subjective evidence quality rose from 5.5 to 8.0 out of 10 for reproducibility, 
 The earlier verifier counted distinct printers and jobs. A substituted model or a changed final heater target could pass when the accompanying hash was regenerated. The shared fixture policy now checks the specific machines and job results during generation and independent verification. Fifteen altered reports exercise the policy, including missing pressure restoration, duplicate heaters and missing resin mask evidence. Two additional PowerShell cases check the integration. A fresh packaged slicer run under Wine matched the reference for six native profiles and four preview-only configurations.
 
 Subjective evidence quality rose from 8.0 to 8.5 out of 10. The reference detects regression against the reviewed fixtures. It cannot establish physical printer behavior or authenticate an untrusted checkout.
+
+## 1.51 heater review
+
+Replay of nine synthetic jobs against the 1.50 parser produced zero upload holds for unsupported heater commands. The 1.51 parser held all nine. Tests cover preset selectors on four temperature commands, chamber heating and waits, standby tool temperatures and Klipper heater commands. Plain firmware retractions and commented commands still pass. Two thousand repeated chamber commands yield one diagnostic with the first source line.
+
+These tests measure detection of selected syntax. They do not establish firmware behavior. The conservative check may hold valid profile-specific commands, and unknown macros can still change temperatures. Subjective heater review coverage improved from 7.5 to 8.5 out of 10. Overall readiness stays at 8.7 pending hardware and Windows qualification.

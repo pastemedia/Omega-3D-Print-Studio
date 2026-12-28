@@ -848,3 +848,41 @@ test("a depositing pass beside a tall wall can strike just the housing", () => {
   assert.deepEqual(hit.head, head);
   assert.equal(hit.separation, 4);
 });
+
+import { requireHeaterReview } from "./network.mjs";
+for (const command of [
+  "M104 I1 S0",
+  "M109 I2",
+  "M140 S0 I1",
+  "M190 I1",
+  "M141 S55",
+  "M191 R60",
+  "M568 P1 S230",
+  "G10 P0 R150 S215",
+  "set_heater_temperature heater=extruder target=205",
+])
+  test("upload held for unverified heating via " + command, () => {
+    const review = job("G1 X15 E1\nM104 S0\nM140 S0\n" + command);
+    assert.equal(review.summary.uploadBlocks.length, 1);
+    assert.match(
+      review.summary.uploadBlocks[0],
+      /Unverified heater command .* at line 13$/,
+    );
+    assert.ok(review.warnings.includes(review.summary.uploadBlocks[0]));
+    assert.throws(
+      () => requireHeaterReview({ path: review.summary }),
+      /Upload held/,
+    );
+    assert.ok(review.layer(1));
+  });
+test("heater review ignores comments and plain firmware retracts", () => {
+  const review = job(
+    "G1 X15 E1\nG10 ; S240\nG11\nM104 S0 ; M141 S50\nM140 S0\n; SET_HEATER_TEMPERATURE",
+  );
+  requireHeaterReview({ path: review.summary });
+});
+test("unsupported heat warnings remain bounded and survive a later shutdown", () => {
+  const r = job("G1 X15 E1\n" + "M141 S50\n".repeat(2000) + "M104 S0\nM140 S0");
+  assert.equal(r.summary.uploadBlocks.length, 1);
+  assert.match(r.summary.uploadBlocks[0], /M141 at line 11$/);
+});

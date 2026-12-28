@@ -84,7 +84,9 @@ try {
         if (hold)
           args[1] = args[1].replace(
             "end_gcode = M104 S0",
-            "end_gcode = M104 T0 S201",
+            hold === "preset"
+              ? "end_gcode = M104 I1 S0"
+              : "end_gcode = M104 T0 S201",
           );
         if (badProfile)
           args[1] = args[1].replace(
@@ -139,6 +141,21 @@ try {
   assert.match(
     (await handlers["job:network"](event, { target })).error,
     /Upload held/,
+  );
+  assert.match(
+    (await handlers["job:network"](event, { target, token: status.token }))
+      .error,
+    /Upload held/,
+  );
+  assert.equal(confirmation, undefined);
+  assert.equal(received, undefined);
+  assert.ok((await handlers["job:layer"](event, 1)).segments.length);
+  hold = "preset";
+  const preset = await handlers["job:slice"](event, job);
+  assert.ok(!preset.error, preset.error);
+  assert.match(
+    preset.report.path.uploadBlocks.join(" "),
+    /Unverified heater command M104/,
   );
   assert.match(
     (await handlers["job:network"](event, { target, token: status.token }))

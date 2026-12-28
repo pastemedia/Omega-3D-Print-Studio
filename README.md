@@ -1,6 +1,12 @@
-# Omega 3D Print Studio Pro 1.50.0
+# Omega 3D Print Studio Pro 1.51.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.50.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.51.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Heater review in 1.51
+
+Omega holds network upload when a job uses a temperature command it cannot interpret. The warning identifies the first command and line. Layer review remains available. Inspect the printer profile and firmware documentation before slicing again. A later nozzle or bed shutdown cannot clear an unknown chamber or standby temperature.
+
+The check covers M141, M191, M568, G10 with R or S, SET_HEATER_TEMPERATURE and extra parameters on M104, M109, M140 or M190. For example, a preset selector in `M104 I1 S0` can change the effective temperature on firmware that supports presets. Legitimate custom profiles using these forms may also trigger a hold. This check does not interpret arbitrary macros, measure temperatures or prevent printing a saved file outside Omega.
 
 ## Editing sketch vertices in 1.50
 
@@ -627,7 +633,7 @@ Run `npm run test:printers -- /path/to/prusa-slicer-console.exe` to exercise all
 
 Append `--report new-file.json` to the native command to save the results. Run `npm run test:printers -- --report preview.json` for preview checks alone. Both commands refuse to overwrite an existing report.
 
-[Recorded 1.50.0 results under Wine](docs/printer-checks-1.50.0.json) cover ten presets. Never print the synthetic fixtures.
+[Recorded 1.51.0 results under Wine](docs/printer-checks-1.51.0.json) cover ten presets. Never print the synthetic fixtures.
 
 | Configurations | Software evidence |
 | --- | --- |

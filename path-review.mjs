@@ -47,6 +47,8 @@ function replay(text, s, events) {
         "G-code line " + s.line + " · Numbered commands cannot be verified.",
       );
     if (!cmd) {
+      if (/^SET_HEATER_TEMPERATURE(?:\s|$)/.test(code))
+        events.unverifiedHeat?.("SET_HEATER_TEMPERATURE", s.line);
       events.warn("Unmodelled macro or command");
       continue;
     }
@@ -109,6 +111,14 @@ function replay(text, s, events) {
         );
       continue;
     }
+    // These can set chamber, standby or tool temperatures outside our model.
+    if (
+      op === "M141" ||
+      op === "M191" ||
+      op === "M568" ||
+      (op === "G10" && /[RS]/.test(code.slice(cmd[0].length)))
+    )
+      events.unverifiedHeat?.(op, s.line);
     const heat = ["M104", "M109", "M140", "M190"].includes(op);
     const arc = op === "G2" || op === "G3";
     if (!heat && !arc && op !== "G0" && op !== "G1" && op !== "G92") {
@@ -152,6 +162,11 @@ function replay(text, s, events) {
     }
     if (heat) {
       const bed = op === "M140" || op === "M190";
+      // Preset selectors such as I can override an apparent S0 shutdown.
+      if (
+        Object.keys(p).some((k) => k !== "S" && k !== "R" && (bed || k !== "T"))
+      )
+        events.unverifiedHeat?.(op, s.line);
       const t = p.T ?? s.tool;
       if (!bed && (!Number.isInteger(t) || t < 0 || t >= s.tools))
         fail("Invalid heater tool.");
@@ -349,6 +364,7 @@ export function reviewPaths(
   };
   const nozzle = nozzleReview(profile, head),
     initial = { ...state };
+  let unverifiedHeat;
   const warnings = new Set(),
     layers = [],
     heaters = new Map(),
@@ -382,6 +398,9 @@ export function reviewPaths(
         index,
         state: { ...s, layer: s.layer - 1, line: s.line - 1 },
       });
+    },
+    unverifiedHeat(op, line) {
+      unverifiedHeat ??= "Unverified heater command " + op + " at line " + line;
     },
     heat(bed, t, target, line, command, layer) {
       trace?.heat?.(bed, t, target, line, command, layer);
@@ -462,6 +481,10 @@ export function reviewPaths(
         h.command +
         ")",
     );
+  if (unverifiedHeat) {
+    summary.uploadBlocks.push(unverifiedHeat);
+    warnings.add(unverifiedHeat);
+  }
   summary.uploadBlocks.push(...coldDeposits.values());
   summary.nozzleReview = nozzle.finish((move) =>
     replay(text, initial, { heat() {}, warn() {}, layer() {}, move }),
