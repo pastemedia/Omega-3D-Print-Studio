@@ -65,7 +65,7 @@ function boundsGap(a, b) {
   return Math.sqrt(sum);
 }
 
-export function inspectPair(a, b, clearance) {
+export function inspectPair(a, b, clearance, capture) {
   const eps = 1e-6;
   const lower = boundsGap(a.box, b.box);
   if (lower > clearance + eps) return;
@@ -75,7 +75,11 @@ export function inspectPair(a, b, clearance) {
       const volume = intersection.volume();
       if (!Number.isFinite(volume) || volume < -eps)
         throw Error("Unreliable intersection. Inspect source geometry.");
-      if (volume > eps) return { kind: "Overlap", volume, gap: 0 };
+      if (volume > eps) {
+        const hit = { kind: "Overlap", volume, gap: 0 };
+        if (capture) hit.region = capture(intersection);
+        return hit;
+      }
     } finally {
       intersection.delete();
     }

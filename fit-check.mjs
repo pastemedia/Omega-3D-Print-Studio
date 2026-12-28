@@ -16,7 +16,21 @@ export function fitChange(before, after) {
   return "Below clearance";
 }
 
-export function compareFits(kernel, { parts, pairs, clearance }) {
+// Only the selected pair needs display geometry. Keep bulk checks numeric.
+function region(body) {
+  if (body.numTri() > 1000000)
+    throw Error("Intersection exceeds the display limit.");
+  const { vertProperties, triVerts, numProp } = body.getMesh();
+  const positions = new Float32Array(triVerts.length * 3);
+  for (let i = 0; i < triVerts.length; i++) {
+    const start = triVerts[i] * numProp;
+    for (let j = 0; j < 3; j++)
+      positions[3 * i + j] = vertProperties[start + j];
+  }
+  return positions;
+}
+export function compareFits(kernel, { parts, pairs, clearance, isolate }) {
+  const capture = isolate ? region : undefined;
   if (!Number.isFinite(clearance) || clearance < 0 || clearance > 20)
     throw Error("Use a clearance from 0 to 20 mm.");
   const bodies = new Map();
@@ -36,9 +50,11 @@ export function compareFits(kernel, { parts, pairs, clearance }) {
     for (const [a, b] of pairs) {
       const [x, u] = parts[a],
         [y, v] = parts[b];
-      const before = inspectPair(get(x), get(y), clearance);
+      const before = inspectPair(get(x), get(y), clearance, capture);
       const after =
-        x === u && y === v ? before : inspectPair(get(u), get(v), clearance);
+        x === u && y === v
+          ? before
+          : inspectPair(get(u), get(v), clearance, capture);
       if (before || after)
         rows.push({ a, b, before, after, change: fitChange(before, after) });
     }

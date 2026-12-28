@@ -45,6 +45,22 @@ export function filletPreview(
     roughness: 0.65,
   });
   const moved = new T.MeshStandardMaterial({ color: 0xffae52, roughness: 0.5 });
+  const ghost = new T.MeshBasicMaterial({
+    color: 0xb7d6eb,
+    transparent: true,
+    opacity: 0.16,
+    depthWrite: false,
+  });
+  let isolation;
+  const regions = [];
+  function removeRegions() {
+    for (const item of regions) {
+      item.removeFromParent();
+      item.geometry.dispose();
+    }
+    regions.length = 0;
+    isolation = undefined;
+  }
   let assembly,
     wide = false,
     partStats = "",
@@ -96,20 +112,66 @@ export function filletPreview(
     const materials = stages.map((layer) =>
       layer.children.map((item) => item.material),
     );
-    fit.compare(project.parts, stage, boxes, (rows) => {
-      stages.forEach((layer, j) => {
-        const overlap = new Set(
-          rows
-            .filter((row) => row[j ? "after" : "before"]?.kind === "Overlap")
-            .flatMap((row) => [row.a, row.b]),
-        );
-        layer.children.forEach(
-          (item, i) =>
-            (item.material = overlap.has(i) ? clash : materials[j][i]),
-        );
-      });
-      render();
-    });
+    fit.compare(
+      project.parts,
+      stage,
+      boxes,
+      (rows) => {
+        removeRegions();
+        stages.forEach((layer, j) => {
+          const overlap = new Set(
+            rows
+              .filter((row) => row[j ? "after" : "before"]?.kind === "Overlap")
+              .flatMap((row) => [row.a, row.b]),
+          );
+          layer.children.forEach((item, i) => {
+            item.visible = true;
+            item.material = overlap.has(i) ? clash : materials[j][i];
+          });
+        });
+        if (assembly) show(mode);
+      },
+      (pair) => {
+        isolation = {};
+        for (const [view, hit] of [
+          ["original", pair.before],
+          ["result", pair.after],
+        ]) {
+          isolation[view] =
+            (view === "original" ? "Original" : "Result") +
+            " · Parts " +
+            (pair.a + 1) +
+            " + " +
+            (pair.b + 1) +
+            " · " +
+            (hit?.region
+              ? hit.volume.toLocaleString("en-US", {
+                  maximumFractionDigits: 6,
+                }) + " mm³ intersection"
+              : "No overlap") +
+            "\nRed shows shared volume · Translucent parts show placement";
+        }
+        stages.forEach((layer, j) => {
+          layer.children.forEach((item, i) => {
+            item.visible = i === pair.a || i === pair.b;
+            item.material = ghost;
+          });
+          const positions = (j ? pair.after : pair.before)?.region;
+          if (!positions) return;
+          const geometry = new T.BufferGeometry();
+          geometry.setAttribute(
+            "position",
+            new T.BufferAttribute(positions, 3),
+          );
+          geometry.computeVertexNormals();
+          const item = new T.Mesh(geometry, clash);
+          layer.add(item);
+          regions.push(item);
+        });
+        wide = true;
+        show(pair.after?.region ? "result" : "original");
+      },
+    );
     // Use one frame for both states so translations stay visible.
     const extent = bounds.getSize(new T.Vector3()).length();
     if (!source.boundingBox) source.computeBoundingBox();
@@ -161,7 +223,9 @@ export function filletPreview(
     }
     scope.hidden = !assembly;
     scope.setAttribute("aria-pressed", String(inProject));
-    stats.textContent = inProject ? projectStats : partStats;
+    stats.textContent = inProject
+      ? (isolation?.[mode] ?? projectStats)
+      : partStats;
     for (const b of modes) {
       b.disabled = b.dataset.view === "result" && !result;
       b.setAttribute("aria-pressed", String(b.dataset.view === mode));
@@ -171,6 +235,7 @@ export function filletPreview(
   }
   function reset() {
     fit.reset();
+    removeRegions();
     wide = false;
     if (assembly) {
       scene.remove(assembly);
@@ -237,7 +302,7 @@ export function filletPreview(
     dispose() {
       reset();
       scope.onclick = null;
-      for (const material of [linked, unchanged, moved, clash])
+      for (const material of [linked, unchanged, moved, clash, ghost])
         material.dispose();
       original.material.dispose();
       scene.clear();

@@ -29,7 +29,7 @@ export function fitPanel() {
     list.replaceChildren();
     run.onclick = limit.oninput = null;
   }
-  function compare(original, stage, boxes, highlight) {
+  function compare(original, stage, boxes, highlight, isolate) {
     panel.hidden = false;
     const count = (original.length * (original.length - 1)) / 2;
     const clear = () => {
@@ -77,6 +77,59 @@ export function fitPanel() {
           describe(r.before) +
           " → " +
           describe(r.after);
+        if ([r.before, r.after].some((hit) => hit?.kind === "Overlap")) {
+          const button = document.createElement("button");
+          button.textContent = "Show intersection";
+          button.setAttribute("aria-pressed", "false");
+          button.onclick = () => {
+            const active = button.getAttribute("aria-pressed") === "true";
+            stop();
+            for (const other of list.querySelectorAll("button")) {
+              other.textContent = "Show intersection";
+              other.setAttribute("aria-pressed", "false");
+            }
+            highlight(rows);
+            if (active) return;
+            button.setAttribute("aria-pressed", "true");
+            button.textContent = "Cancel loading";
+            function failed() {
+              stop();
+              button.setAttribute("aria-pressed", "false");
+              button.textContent = "View unavailable · Retry";
+            }
+            try {
+              const current = (worker = new Worker("hollow.js", {
+                type: "module",
+              }));
+              current.onmessage = ({ data }) => {
+                if (worker !== current) return;
+                const pair = data.rows?.[0];
+                if (!pair) return failed();
+                stop();
+                isolate(pair);
+                button.textContent = "Hide intersection";
+              };
+              current.onerror = () => {
+                if (worker === current) failed();
+              };
+              timer = setTimeout(failed, 60000);
+              const parts = {};
+              for (const i of [r.a, r.b])
+                parts[i] = [original[i], stage.parts[i]];
+              current.postMessage({
+                fit: {
+                  parts,
+                  pairs: [[r.a, r.b]],
+                  clearance: 0,
+                  isolate: true,
+                },
+              });
+            } catch {
+              failed();
+            }
+          };
+          row.append(" ", button);
+        }
         list.append(row);
       }
       if (!rows.length)

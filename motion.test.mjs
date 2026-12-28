@@ -204,3 +204,39 @@ test("fit reports include unchanged contacts and omit separated pairs", () => {
   );
   assert.ok(Math.abs(rows[0].after.volume - 500) < 1e-6);
 });
+test("isolated overlap uses world coordinates and disappears on contact", () => {
+  const parts = [
+    [box(40), box(40)],
+    [box(48), box(50)],
+  ];
+  const request = { parts, pairs: [[0, 1]], clearance: 0 };
+  assert.equal(compareFits(k, request)[0].before.region, undefined);
+  const [pair] = compareFits(k, { ...request, isolate: true });
+  const xs = pair.before.region.filter((_, i) => i % 3 === 0);
+  assert.equal(Math.min(...xs), 43);
+  assert.equal(Math.max(...xs), 45);
+  assert.equal(pair.after.kind, "Contact");
+  assert.equal(pair.after.region, undefined);
+});
+import { BufferGeometry, BufferAttribute } from "three";
+import { measures } from "./stl.mjs";
+test("rotated intersection triangles reproduce the reported volumes in both poses", () => {
+  const a = box(-16);
+  const b = { ...box(-13), pitch: 25, angle: 35 };
+  const [pair] = compareFits(k, {
+    parts: [
+      [a, a],
+      [b, { ...b, roll: 60, x: -9 }],
+    ],
+    pairs: [[0, 1]],
+    clearance: 0,
+    isolate: true,
+  });
+  for (const hit of [pair.before, pair.after]) {
+    const geometry = new BufferGeometry().setAttribute(
+      "position",
+      new BufferAttribute(hit.region, 3),
+    );
+    assert.ok(Math.abs(measures(geometry).volume - hit.volume) < 0.001);
+  }
+});

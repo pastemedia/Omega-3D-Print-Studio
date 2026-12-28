@@ -1,8 +1,8 @@
-# Omega 3D Print Studio Pro 1.23.0
+# Omega 3D Print Studio Pro 1.24.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.23.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.24.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
-## Preview a fillet in 1.23
+## Preview a fillet in 1.24
 
 Open **Edge fillet** or **Mesh fillet**, choose edges, set the radius and select **Preview**. Drag to orbit or scroll to zoom. Switch between **Original** and **Result** without changing the camera. **Edges** returns to the selectable wireframe. You can still use **Apply to mesh** directly if you want to skip the preview.
 
@@ -31,6 +31,14 @@ For multiple parts, a background check compares the original and resulting meshe
 In **Whole project**, red overrides other colours for parts that overlap in the displayed state. Switch between **Original** and **Result** to compare. The example reduces the intersection from 2,592 to 1,995.4598 mm³. The parts still intersect.
 
 The check uses bounding boxes to skip distant pairs, then measures intersection volume or separation on closed meshes. It examines two static positions. Use the motion study for intermediate poses. If analysis times out or fails, fit remains unverified. Applying a fillet is still possible.
+
+### Locate an intersection
+
+Expand the fit summary and choose **Show intersection** beside an overlapping pair. Omega hides the other parts, makes the selected pair translucent and displays their shared volume in red. Drag to orbit. Switch between **Original** and **Result** to compare the same pair from the same angle. If the fillet removed the overlap, the view opens on **Original**. A state with no penetration shows both parts without a red region.
+
+![Translucent linked parts with the shared rounded volume in red](docs/intersection.png)
+
+**Hide intersection** restores the assembly. **Cancel loading** stops the selected calculation. The viewer builds only one pair on demand and limits each intersection to one million triangles. If this takes over 60 seconds or exceeds the limit, the numeric comparison stays available. The red geometry is temporary and never enters the printed model.
 
 ## Blend outside corners in 1.20
 

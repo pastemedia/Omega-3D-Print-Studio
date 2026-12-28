@@ -290,3 +290,11 @@ test("modal commands, line prefixes and mixed newlines cannot conceal another mo
   assert.equal(r.summary.layers, 2);
   assert.equal(r.layer(2).segments[2], 11);
 });
+test("turning off the active nozzle leaves an earlier hot tool flagged", () => {
+  const program = "G1 X14 E1\nT1\nM109 S200\nG1 X18 E1\nM104 S0\nM140 S0\n";
+  const check = (extra) => job(program + extra, "Prusa XL 2T").warnings;
+  assert.deepEqual(check(""), [
+    "T0 last explicit target 215 °C · verify shutdown",
+  ]);
+  assert.deepEqual(check("M104 T0 S0"), []);
+});

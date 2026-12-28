@@ -236,3 +236,9 @@ Fusion Interference and SOLIDWORKS Interference Detection are the reference work
 Fillet inspection improved from **8.5 to 8.8/10** by my assessment. A bounds warning previously left the user to distinguish nesting, touching and penetration. The preview now compares mesh intersections in both states, highlights affected parts and checks a requested gap. The linked-box browser fixture measured 2,592 → 1,995.4598 mm³. Tests also covered face contact, a 2 mm gap under a 3 mm requirement and a shaft moving from the centre of a bore into its wall.
 
 Overall readiness remains **8.7/10**. Highlighting entire parts leaves the exact interference region to locate manually. The two poses cannot rule out collisions during motion. Printer simulations and a test certificate still leave hardware qualification and trusted Windows distribution open.
+
+## 1.24.0 · Locate an intersection
+
+The reference task from SOLIDWORKS Interference Detection is to locate the common volume inside an assembly. With 1.23 the operator saw two red parts and a numeric difference. With 1.24 the operator can isolate the pair and inspect the shared material in each pose. The first implementation retained the assembly colour legend during isolation. Review caught that mismatch and the revised readout identifies the pose, pair and corresponding volume.
+
+Subjective fillet inspection score **8.8 → 9.0/10**. Overall readiness **8.7 → 8.7/10**. The box fixture verifies world placement and removal at contact. An independent triangle-volume calculation agrees with the kernel within 0.001 mm³ for two rotated test poses. This tolerance describes the fixture only. The view represents tessellated geometry, has a one-million-triangle cap per state and offers no automatic correction. No competitor timing or physical print trial was performed.
