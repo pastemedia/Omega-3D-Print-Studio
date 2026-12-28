@@ -1,7 +1,7 @@
 // Synthetic jobs for software compatibility checks only. Never send to a printer.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { beds, part } from "./model.mjs";
+import { builtInBeds as beds, part } from "./model.mjs";
 import { prepare, layer, gcode } from "./slice.mjs";
 import { exposure, header, footer } from "./process.mjs";
 import { machines, profileFor } from "./driver.mjs";

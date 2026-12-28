@@ -1,13 +1,13 @@
 {
   "name": "omega-3d-print-studio-pro",
   "productName": "Omega 3D Print Studio Pro",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "private": true,
   "main": "main.cjs",
   "scripts": {
     "build": "esbuild studio.ts --loader:.wasm=binary --external:node:* --format=esm --bundle --outfile=bundle.js --minify && esbuild worker.js --bundle --outfile=slicer.js --minify && esbuild step-worker.js --bundle --loader:.wasm=binary --external:fs --external:path --external:crypto --outfile=step.js --minify && esbuild hollow-worker.js --bundle --loader:.wasm=binary --external:node:* --format=esm --outfile=hollow.js --minify && esbuild production.mjs --bundle --platform=node --outfile=engine.cjs --minify && esbuild cad-worker.js --bundle --loader:.wasm=binary --external:node:* --format=esm --outfile=cad-engine.js --minify && esbuild dense-worker.mjs --bundle --minify --outfile=dense-worker.js",
     "start": "npm run build && electron .",
-    "test": "node --test model.test.mjs cad.test.mjs dense.test.mjs resin.test.mjs network.test.mjs motion.test.mjs render.test.mjs",
+    "test": "node --test model.test.mjs cad.test.mjs dense.test.mjs resin.test.mjs network.test.mjs motion.test.mjs render.test.mjs catalog.test.mjs",
     "dist": "python bundle_slicer.py && npm run build && electron-builder --win nsis --x64",
     "test:native": "node native-test.mjs",
     "test:printers": "node compatibility.mjs",

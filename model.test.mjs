@@ -3,7 +3,14 @@ import assert from "node:assert/strict";
 import { Vector3 } from "three";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
-import { beds, mesh, part, shapes, valid, check } from "./model.mjs";
+import {
+  builtInBeds as beds,
+  mesh,
+  part,
+  shapes,
+  valid,
+  check,
+} from "./model.mjs";
 for (const kind of shapes)
   test(kind + " STL dimensions and closed surface", () => {
     const o = { ...part(kind), w: 42, d: 53, h: 60, x: 10 };

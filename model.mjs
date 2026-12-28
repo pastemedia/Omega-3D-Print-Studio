@@ -1,10 +1,11 @@
+import { catalog } from "./catalog.mjs";
 import { finishOK } from "./finish.mjs";
 import { slaMachines } from "./sla.mjs";
 import { unpack } from "./dense.mjs";
 import { orientation } from "./pose.mjs";
 import { assembliesOK, featureOK } from "./design.mjs";
 import * as T from "three";
-export const beds = {
+export const builtInBeds = {
   "Prusa MK4S": [250, 210, 220, "FDM"],
   "Prusa MK4S MMU3": [250, 210, 220, "FDM"],
   "Prusa XL 2T": [360, 360, 360, "FDM"],
@@ -16,6 +17,10 @@ export const beds = {
   ...Object.fromEntries(
     Object.entries(slaMachines).map(([name, s]) => [name, s.bed]),
   ),
+};
+export const beds = {
+  ...builtInBeds,
+  ...Object.fromEntries(Array.from(catalog, ([id, p]) => [id, p.bed])),
 };
 export const shapes = [
   "Vase",

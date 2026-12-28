@@ -1,3 +1,5 @@
+import { catalog } from "./catalog.mjs";
+import { printerLibrary } from "./library";
 import { viewportCache } from "./viewport.mjs";
 import { materialPanel } from "./materials";
 const viewCache = viewportCache();
@@ -34,7 +36,15 @@ init({ wasmBinary })
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
-import { beds, shapes, part, valid, mesh, check } from "./model.mjs";
+import {
+  builtInBeds,
+  beds,
+  shapes,
+  part,
+  valid,
+  mesh,
+  check,
+} from "./model.mjs";
 const $ = (id: string) => document.getElementById(id) as any;
 const main = document.querySelector("main")!;
 const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
@@ -224,7 +234,12 @@ shapes.forEach((kind, i) => {
   b.onclick = () => add(part(kind));
   $("palette").append(b);
 });
-for (const name of Object.keys(beds)) $("printer").add(new Option(name, name));
+for (const name of Object.keys(builtInBeds))
+  $("printer").add(new Option(name, name));
+printerLibrary(objects, (id) => {
+  edit(() => (project.bed = id));
+  view();
+});
 $("printer").onchange = (e) => {
   edit(() => (project.bed = e.target.value));
   view();
@@ -295,8 +310,20 @@ function refresh() {
   $("assembly").disabled =
     project.parts.length < 2 && !project.parts[selected]?.group;
   $("count").textContent = project.parts.length;
+  $("printer").querySelector("[data-preset]")?.remove();
+  const preset = catalog.get(project.bed);
+  if (preset) {
+    const option = new Option(preset.name, project.bed);
+    option.dataset.preset = "true";
+    $("printer").add(option);
+  }
   $("printer").value = project.bed;
-  $("size").textContent = type + "   •   " + [w, d, h].join(" × ") + " mm";
+  $("size").textContent =
+    type +
+    "   •   " +
+    [w, d, h].join(" × ") +
+    " mm" +
+    (preset ? " · Planning only" : "");
   const status = check(objects.children, bed);
   $("status").textContent = "●　" + status;
   $("status").style.color =
@@ -865,7 +892,8 @@ dialog.onclose = () => worker?.terminate();
 $("slice").onclick = () => {
   const bed = beds[project.bed],
     resin = bed[3] === "Resin";
-  $("generate").hidden = (machines[project.bed]?.tools || 1) > 1;
+  $("generate").hidden =
+    catalog.has(project.bed) || (machines[project.bed]?.tools || 1) > 1;
   $("mode").textContent = bed[3] + " layer preview";
   $("machine").textContent = project.bed;
   $("fdm").hidden = resin;
@@ -887,6 +915,9 @@ $("slice").onclick = () => {
   if ($("generate").hidden)
     $("warning").textContent =
       "Geometry preview only. Use Production & cost for tool assignment and wipe tower slicing.";
+  if (catalog.has(project.bed))
+    $("warning").textContent =
+      "Geometry preview only. Confirm placement, nozzle and process settings in your manufacturer slicer.";
   const canvas = $("preview"),
     ctx = canvas.getContext("2d");
   const slider = $("layer");

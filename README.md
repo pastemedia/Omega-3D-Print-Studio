@@ -1,6 +1,14 @@
-# Omega 3D Print Studio Pro 1.8.0
+# Omega 3D Print Studio Pro 1.9.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.8.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.9.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Find a printer that fits
+
+Select **Browse FDM presets** to search 1,012 planning presets from 30 bundled PrusaSlicer 2.9.8 files. Search by model or nozzle size and narrow the results by vendor. **Fits current placement** checks the current orientation and position of every body against the rectangular build volume. It does not rotate or rearrange parts. **Use build volume** changes the project bed. Undo restores the previous selection.
+
+![Creality build volume search](docs/library.png)
+
+These are 235 vendor model IDs with multiple nozzle and machine variants. Planning presets support geometry previews, cost estimates, project saving and model export. The local origin stays at bed centre. 3MF placement includes the vendor XY offset. Confirm origin and placement when reopening in another slicer. Keep clearance for clips, excluded regions, supports, brims and purge structures. Omega does not import start scripts, temperatures or machine commands from this library. Choose a matching profile in your manufacturer slicer for printing.
 
 ## Material studio
 
@@ -210,7 +218,7 @@ Choose **Prusa SL1** or **Prusa SL1S SPEED**, then open **Native resin export** 
 
 ## Compatibility and signing
 
-Run `npm run test:printers -- /path/to/prusa-slicer-console.exe` to exercise all ten presets with synthetic geometry. Without an executable this command checks profiles and previews only. The four Prusa FDM configurations run native single-tool tests. The MMU3 and both XL configurations additionally exercise all tools with a 90 mm tower. A 45 mm tower exceeded the reserved depth in the five-material MMU3 fixture. Review actual purge and material settings independently. Ender and Kobra checks cover simulation G-code. Mars and Saturn checks cover contours and timing. Both SL1 series models exercise archive export with and without supports. These tests do not qualify hardware.
+Run `npm run test:printers -- /path/to/prusa-slicer-console.exe` to exercise all ten built-in presets with synthetic geometry. Without an executable this command checks profiles and previews only. The four Prusa FDM configurations run native single-tool tests. The MMU3 and both XL configurations additionally exercise all tools with a 90 mm tower. A 45 mm tower exceeded the reserved depth in the five-material MMU3 fixture. Review actual purge and material settings independently. Ender and Kobra checks cover simulation G-code. Mars and Saturn checks cover contours and timing. Both SL1 series models exercise archive export with and without supports. These tests do not qualify hardware.
 
 The test-signed build uses a short-lived self-signed Authenticode certificate for the app and installer. Windows does not trust it by default. The public PEM is for independent inspection. Do not add it to a trusted root store. The preview has no trusted timestamp. For local reproduction, stage the unpacked build as below, then run `bash sign-preview.sh` with OpenSSL and osslsigncode installed. The script generates a temporary key, verifies signatures against the test certificate, writes separate SHA-256 sums for the signed output and removes the key.
 

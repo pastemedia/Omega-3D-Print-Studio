@@ -77,3 +77,11 @@ Using Blender's material preview and Fusion's appearance workflow as references,
 Run `npm run benchmark:viewport` to compare fresh geometry plus measurements against reusing the same body on rotation. One Linux run on the default vase measured 10.03 ms fresh and 0.0054 ms cached per update (median of 50 after five warmups). This isolates CPU work and excludes drawing, bounds checks, UI and GPU upload. Changing shape dimensions still invalidates geometry. No hardware frame-rate claim follows from this test.
 
 Run `node --test render.test.mjs` to check pose equivalence on all primitives, disposal, linked appearances, invalid settings and unchanged 3MF data. After building, `python render_test.py` checks Chromium rendering, PNG transparency and dimensions, binary STL equivalence, Undo, Redo, project reopening and Cancel. Software WebGL testing does not cover Windows graphics drivers.
+
+## 1.9 printer library review
+
+PrusaSlicer and OrcaSlicer provide model and nozzle selection alongside process and material profiles. Omega previously offered ten fixed selections. This version adds vendor search, nozzle lookup and a fit filter for the current assembly. The 1,012 additional presets cover 235 vendor model IDs and are limited to rectangular build-volume planning. They do not increase the number of machine-output integrations. My overall assessment moves from 8.2 to 8.3 out of 10. Firmware validation, exclusion zones and physical qualification remain substantial gaps.
+
+Run `python build_catalog.py --check` after staging PrusaSlicer 2.9.8 to reproduce the metadata from the pinned vendor files. Run `python -m unittest test_build_catalog` for inheritance, invalid rectangles and negative origins. The generator skips unsupported shapes and incomplete profiles. It only retains the metadata needed for identification and geometry. Verify the data again when upgrading PrusaSlicer.
+
+Run `node --test catalog.test.mjs` to check every preset with a centered 10 × 10 × 1 mm box, five calculated layers, first-layer paths, separate X/Y/Z violations, 3MF centering and rejection by both G-code entry points. These are internal consistency checks. They cannot establish whether the upstream dimensions match a particular printer. Run `python catalog_test.py` after building to test search, selection, Undo, reopening, preview and unavailable output controls.

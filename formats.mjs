@@ -1,3 +1,4 @@
+import { catalog } from "./catalog.mjs";
 import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
 import { Matrix4, Vector3, Box3 } from "three";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
@@ -11,6 +12,9 @@ export function plateFiles(project) {
   if (!valid(project) || !project.parts.length)
     throw Error("Select a nonempty plate.");
   const [w, d] = beds[project.bed];
+  const { x = 0, y = 0 } = catalog.get(project.bed) ?? {};
+  const cx = w / 2 + x,
+    cy = d / 2 + y;
   const palette = [...new Set(project.parts.map((o) => o.color))];
   const colors = palette
     .map(
@@ -49,7 +53,7 @@ export function plateFiles(project) {
         }
         for (let j = 0; j < pos.count; j++)
           append(
-            `<vertex x="${pos.getX(j) + w / 2}" y="${pos.getY(j) + d / 2}" z="${pos.getZ(j)}"/>`,
+            `<vertex x="${pos.getX(j) + cx}" y="${pos.getY(j) + cy}" z="${pos.getZ(j)}"/>`,
           );
         append("</vertices><triangles>");
         const f = g.index.array;
@@ -66,7 +70,7 @@ export function plateFiles(project) {
           pos,
           g.index ? g.index.getX(j) : j,
         );
-        const xyz = [v.x + w / 2, v.y + d / 2, v.z].map((t) => t.toFixed(6));
+        const xyz = [v.x + cx, v.y + cy, v.z].map((t) => t.toFixed(6));
         const k = xyz.join(",");
         if (!ids.has(k)) {
           ids.set(k, ids.size);

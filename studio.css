@@ -840,3 +840,41 @@ button {
 #finishAll {
   width: 100%;
 }
+#library section {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#library section span,
+#findPreset {
+  flex: 1;
+}
+#vendorFilter {
+  width: 30%;
+}
+#presetList {
+  width: 100%;
+  height: min(38vh, 340px);
+  padding: 6px;
+}
+#presetList option {
+  padding: 7px 12px;
+  border-radius: 4px;
+}
+#presetInfo {
+  min-height: 36px;
+  color: #8ee6da;
+}
+#browsePrinters {
+  margin-bottom: 6px;
+}
+#library label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  white-space: nowrap;
+}
+#library input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
