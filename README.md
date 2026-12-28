@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.32.1
+# Omega 3D Print Studio Pro 1.33.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.32.1-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.33.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 ## Preview a fillet in 1.24
 
@@ -164,7 +164,11 @@ Tilt a component about X or Y, or use Assemble to edit a specific joint’s rela
 
 **Surface mating**. Select the moving component, open Assemble, choose an external reference and select Pick two surface points. Enter a clearance, click Join components, then click the moving surface and the reference surface in that order. Orbit between clicks if needed. Escape cancels picking. The solver opposes the two triangle normals and applies the gap along the reference normal. Twist rotates about that normal. Anchors scale with local dimensions. Recreate them after topology changes because a saved point may no longer lie on the new surface.
 
-**Distance loops**. Reopen Assemble and expand Close a distance loop. Choose another member of the assembly, then a mate on the connecting path whose clearance can change. Set the centre distance in mm. Omega solves for the nearest gap and updates the connected branch when dimensions change. Edit the loop or remove it to regain manual control of that clearance. Conflicting or unreachable closures roll back the edit. The solver supports up to 16 scalar closures per group, with a 20-pass convergence limit. It does not simulate general moving linkages.
+**Distance loops**. Reopen Assemble and expand Close a distance loop. Choose another member of the assembly, then a mate on the connecting path whose clearance can change. Set the centre distance in mm. Omega adjusts the clearance and updates the connected branch when dimensions change. Edit the loop or remove it to regain manual control of that clearance. Conflicting or unreachable closures roll back the edit. The solver supports up to 16 distance constraints per group. Version 1.33 solves interacting clearances together when they have distinct drivers. If the joint solve stalls, Omega tries individual clearance changes. Some feasible layouts can still fail to converge. Multiple solutions can exist, so inspect the resulting position and check for interference.
+
+**Try the [four-part example](examples/Coupled-clearances.omega3d)**. Open the project and select the orange fourth box. Change Width from 36 to 42 mm. The horizontal gap changes from 6 to 0.3 mm and the vertical gap from 6 to about 11.014 mm. The two distances from the first box to the third and fourth boxes stay fixed. Undo restores both clearances. This example demonstrates geometry only. The upper boxes are suspended above the bed.
+
+![Front view of the four-part assembly with the orange end block widened to 42 mm](docs/coupled.png)
 
 The CAD worker uses [Replicad](https://github.com/sgenoud/replicad) and its [Open Cascade build](https://www.npmjs.com/package/replicad-opencascadejs). Versions are locked in package-lock.json. See license.replicad.txt and license.replicad-oc.txt. Run npm run build to regenerate the worker after replacing either dependency.
 

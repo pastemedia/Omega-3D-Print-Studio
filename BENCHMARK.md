@@ -347,3 +347,18 @@ The XL transfer check now uses heater state at each reviewed deposition move as 
 Both versions were replayed on the same inputs with explicit final shutdown. Cases include switching to an unheated second tool and setting a zero target with M104 or M109. Separate tests cover a later reheat, per-nozzle reporting, shared MMU hardware and an interrupted profile in desktop IPC.
 
 Subjective heater review **7.5 → 8.3/10**. Overall readiness remains **8.7/10**. A positive command alone cannot establish that the nozzle reached a material-appropriate temperature. This benchmark measures software transfer decisions only.
+
+## 1.33 coupled assembly clearances
+
+The design goal is the dimension-driven rebuild familiar from Fusion and SOLIDWORKS. The comparison here measures Omega against an analytic solution. No competitor performance timings were used.
+
+The four-box example fixes the first-to-third and first-to-fourth centre distances at √3528 mm and √8820 mm. Changing the final width by Δ changes the last horizontal span to s = 42 + Δ/2. In the upper solution, the third centre relative to the first is x = (5292 − s²)/(2s), z = √(3528 − x²). This gives an independent check on both driving clearances.
+
+| Check | 1.32.1 | 1.33.0 |
+| --- | ---: | ---: |
+| Six end-block changes of ±2, ±6 and ±12 mm in original loop order | 0/6 | 6/6 |
+| Same cases with reversed loop order | Unmeasured | 6/6 |
+
+Run `node --test --test-name-pattern="coupled clearances" cad.test.mjs`. Both coordinates must agree within 0.000001 mm. The test reloads JSON and checks that a second rebuild leaves the result unchanged. The browser test opens the example, resizes to 42 mm, checks rollback at 300 mm and undoes the original resize.
+
+Subjective assembly constraint score **7.8 → 8.4/10**. Overall readiness **8.7 → 8.7/10**. The joint solver uses local linearization with up to 24 damped steps and verifies the actual rebuilt positions. Dependent equations can still require the older 20-pass solver. Negative clearances and alternate branches can produce interfering geometry. Check interference separately after solving.

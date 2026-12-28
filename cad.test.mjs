@@ -1054,3 +1054,48 @@ test("filleting a prism tip moves its side mate by half the width change", () =>
   rebuild(parts);
   assert.equal(parts[1].x, staged.parts[1].x);
 });
+
+function coupledAssembly() {
+  const p = Array.from({ length: 4 }, () => part("Box"));
+  mate(p, 1, 0, "Side", 6);
+  mate(p, 2, 1, "Stack", 6);
+  mate(p, 3, 2, "Side", 6);
+  addLoop(p, 0, 2, 0, Math.hypot(42, 42));
+  addLoop(p, 0, 3, 1, Math.hypot(84, 42));
+  return p;
+}
+test("coupled clearances follow the analytic two-circle solution after resize in either order", () => {
+  for (const reverse of [false, true])
+    for (const delta of [-12, -6, -2, 2, 6, 12]) {
+      const p = JSON.parse(JSON.stringify(coupledAssembly()));
+      if (reverse) p[0].links.push(...p[0].links.splice(3).reverse());
+      p[3].w += delta;
+      rebuild(p);
+      const span = 42 + delta / 2;
+      const x = (84 ** 2 - 42 ** 2 - span ** 2) / (2 * span);
+      const z = Math.sqrt(2 * 42 ** 2 - x ** 2);
+      assert.ok(Math.abs(p[2].x - x) < 1e-6);
+      assert.ok(Math.abs(p[2].z - z) < 1e-6);
+      assert.ok(Math.abs(p[3].x - x - span) < 1e-6);
+      assert.ok(valid(project(p)));
+      const stable = JSON.stringify(p);
+      rebuild(p);
+      assert.equal(JSON.stringify(p), stable);
+    }
+});
+test("failed closure insertion leaves the assembly and drivers intact", () => {
+  const p = coupledAssembly();
+  const stable = structuredClone(p);
+  assert.throws(() => addLoop(p, 0, 2, 0, 1), /unreachable/);
+  assert.deepEqual(p, stable);
+  assert.throws(() => addLoop(p, 0, 2, 0, 65), /Conflicting/);
+  assert.deepEqual(p, stable);
+});
+test("saved loop may not drive an unrelated branch", () => {
+  const p = coupledAssembly();
+  const links = p[0].links;
+  links[3].driverA = links[2].a;
+  links[3].driverB = links[2].b;
+  assert.equal(valid(project(p)), false);
+  assert.throws(() => rebuild(p), /path/);
+});

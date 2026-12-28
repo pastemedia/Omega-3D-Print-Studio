@@ -155,4 +155,20 @@ with sync_playwright() as p:
     assert abs(((a['x']-b['x'])**2+(a['y']-b['y'])**2+(a['z']-b['z'])**2)**.5-47)<.001
     page.click('#assembly')
     page.screenshot(path='dist/SurfaceLoop.png')
+    page.keyboard.press('Escape')
+    page.set_input_files('#file','examples/Coupled-clearances.omega3d')
+    page.click('#parts button:nth-child(4)')
+    width=page.get_by_label('Width',exact=True)
+    width.fill('42')
+    width.blur()
+    updated=parts()
+    assert abs(updated[2]['x']-updated[0]['x']-36.3)<1e-6
+    assert abs(updated[2]['z']-47.0139341047)<1e-6
+    page.click('#front')
+    page.screenshot(path='dist/Coupled.png')
+    width.fill('300')
+    width.blur()
+    assert parts()==updated
+    page.click('#undo')
+    assert parts()[3]['w']==36
     browser.close()

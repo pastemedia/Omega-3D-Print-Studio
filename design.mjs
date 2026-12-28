@@ -453,6 +453,12 @@ export function rebuild(parts, check = false) {
           links.some((l) => isDriver(l, loop)),
         "Invalid loop closure",
       );
+      checkLoopPath(
+        links,
+        loop.a,
+        loop.b,
+        links.find((l) => isDriver(l, loop)),
+      );
     }
 
     assert(
@@ -660,6 +666,19 @@ export const adjustable = (l) =>
 function isDriver(l, loop) {
   return adjustable(l) && l.a === loop.driverA && l.b === loop.driverB;
 }
+function checkLoopPath(links, a, b, driver) {
+  const graph = new Set([a]);
+  for (const id of graph)
+    for (const l of links) {
+      if (l === driver || l.mode === "Loop") continue;
+      if (l.a === id) graph.add(l.b);
+      if (l.b === id) graph.add(l.a);
+    }
+  assert(
+    !graph.has(b),
+    "Choose a clearance on the path between the selected parts.",
+  );
+}
 export function addLoop(parts, i, j, index, distance) {
   const a = parts[i],
     b = parts[j],
@@ -669,17 +688,7 @@ export function addLoop(parts, i, j, index, distance) {
     a !== b && root && a.group === b.group && driver && adjustable(driver),
     "Select two members and an adjustable mate.",
   );
-  const graph = new Set([a.uid]);
-  for (const id of graph)
-    for (const l of root.links) {
-      if (l === driver || l.mode === "Loop") continue;
-      if (l.a === id) graph.add(l.b);
-      if (l.b === id) graph.add(l.a);
-    }
-  assert(
-    !graph.has(b.uid),
-    "Choose a clearance on the path between the selected parts.",
-  );
+  checkLoopPath(root.links, a.uid, b.uid, driver);
   root.links.push({
     mode: "Loop",
     a: a.uid,
@@ -688,38 +697,127 @@ export function addLoop(parts, i, j, index, distance) {
     driverB: driver.b,
     distance,
   });
-  rebuild(parts);
+  try {
+    rebuild(parts);
+  } catch (error) {
+    root.links.pop();
+    throw error;
+  }
 }
+// Each gap translates a branch with fixed orientation. Measure its effect on
+// every centre vector once. Newton iterations then run on at most 16 vectors
+// per constraint without repeatedly rebuilding the assembly.
+function coupledGaps(loops, drivers, vector, propagate) {
+  const n = loops.length;
+  const origin = loops.map(vector);
+  const gaps = drivers.map((d) => d.gap);
+  const axes = drivers.map((driver, j) => {
+    driver.gap = gaps[j] + 1;
+    try {
+      propagate();
+      return loops.map((l, i) => vector(l).sub(origin[i]));
+    } finally {
+      driver.gap = gaps[j];
+    }
+  });
+  const evaluate = (offsets) =>
+    origin.map((v, i) => {
+      const r = v.clone();
+      offsets.forEach((x, j) => r.addScaledVector(axes[j][i], x));
+      return r;
+    });
+  const error = (vectors) =>
+    Math.max(
+      ...vectors.map((r, i) => Math.abs(r.length() - loops[i].distance)),
+    );
+  let offsets = gaps.map(() => 0);
+  for (let pass = 0; pass < 24; pass++) {
+    const vectors = evaluate(offsets),
+      residual = error(vectors);
+    if (residual < 1e-7) return offsets.map((x, j) => gaps[j] + x);
+    // Linearize squared centre distances. Pivot before eliminating a row.
+    const rows = vectors.map((r, i) => [
+      ...axes.map((column) => column[i].dot(r)),
+      (loops[i].distance ** 2 - r.lengthSq()) / 2,
+    ]);
+    for (let j = 0; j < n; j++) {
+      let pivot = j;
+      for (let i = j + 1; i < n; i++)
+        if (Math.abs(rows[i][j]) > Math.abs(rows[pivot][j])) pivot = i;
+      if (Math.abs(rows[pivot][j]) < 1e-10) return null;
+      [rows[j], rows[pivot]] = [rows[pivot], rows[j]];
+      const divisor = rows[j][j];
+      for (let k = j; k <= n; k++) rows[j][k] /= divisor;
+      for (let i = 0; i < n; i++)
+        if (i !== j) {
+          const factor = rows[i][j];
+          for (let k = j; k <= n; k++) rows[i][k] -= factor * rows[j][k];
+        }
+    }
+    let step = 1;
+    for (; step >= 1 / 1024; step /= 2) {
+      const candidate = offsets.map((x, i) => x + step * rows[i][n]);
+      if (
+        candidate.every((x, i) => Math.abs(gaps[i] + x) <= 1000) &&
+        error(evaluate(candidate)) < residual
+      ) {
+        offsets = candidate;
+        break;
+      }
+    }
+    if (step < 1 / 1024) return null;
+  }
+  return null;
+}
+
 // An adjustable gap translates one branch along a line. Intersect that
 // line with the required distance sphere, choosing the nearest solution.
 function closeLoops(ids, links, loops, propagate) {
   const vector = (l) => center(ids.get(l.a)).sub(center(ids.get(l.b)));
   const satisfied = (l) => Math.abs(vector(l).length() - l.distance) < 1e-5;
-  for (let pass = 0; pass < 20; pass++) {
-    for (const l of loops) {
-      if (satisfied(l)) continue;
-      const driver = links.find((d) => isDriver(d, l)),
-        initial = driver.gap,
-        r = vector(l);
-      driver.gap = initial + 1;
-      propagate();
-      const axis = vector(l).sub(r);
-      const aa = axis.lengthSq(),
-        b = axis.dot(r),
-        disc = b * b - aa * (r.lengthSq() - l.distance * l.distance);
-      assert(
-        aa > 1e-8 && disc >= -1e-7,
-        "Loop distance unreachable with this clearance.",
-      );
-      const shift =
-        (-b + (b >= 0 ? 1 : -1) * Math.sqrt(Math.max(0, disc))) / aa;
-      driver.gap = initial + shift;
-      assert(Math.abs(driver.gap) <= 1000, "Loop exceeds clearance limits.");
-      propagate();
+  if (loops.every(satisfied)) return;
+  const drivers = loops.map((l) => links.find((d) => isDriver(d, l)));
+  const initialGaps = drivers.map((d) => d.gap);
+  const apply = (gaps) => {
+    drivers.forEach((d, i) => (d.gap = gaps[i]));
+    propagate();
+  };
+  try {
+    if (loops.length > 1 && new Set(drivers).size === loops.length) {
+      const next = coupledGaps(loops, drivers, vector, propagate);
+      apply(next ?? initialGaps);
+      if (loops.every(satisfied)) return;
+      if (next) apply(initialGaps);
     }
-    if (loops.every(satisfied)) return;
+    for (let pass = 0; pass < 20; pass++) {
+      for (const l of loops) {
+        if (satisfied(l)) continue;
+        const driver = links.find((d) => isDriver(d, l)),
+          initial = driver.gap,
+          r = vector(l);
+        driver.gap = initial + 1;
+        propagate();
+        const axis = vector(l).sub(r);
+        const aa = axis.lengthSq(),
+          b = axis.dot(r),
+          disc = b * b - aa * (r.lengthSq() - l.distance * l.distance);
+        assert(
+          aa > 1e-8 && disc >= -1e-7,
+          "Loop distance unreachable with this clearance.",
+        );
+        const shift =
+          (-b + (b >= 0 ? 1 : -1) * Math.sqrt(Math.max(0, disc))) / aa;
+        driver.gap = initial + shift;
+        assert(Math.abs(driver.gap) <= 1000, "Loop exceeds clearance limits.");
+        propagate();
+      }
+      if (loops.every(satisfied)) return;
+    }
+    throw Error(
+      "Conflicting loop dimensions. Change a distance or its driving mate.",
+    );
+  } catch (error) {
+    apply(initialGaps);
+    throw error;
   }
-  throw Error(
-    "Conflicting loop dimensions. Change a distance or its driving mate.",
-  );
 }
