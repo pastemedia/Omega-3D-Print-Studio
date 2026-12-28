@@ -105,10 +105,22 @@ export async function printerStatus(target) {
   };
 }
 
+export function requireHeaterReview(output) {
+  const blocks = output?.path?.uploadBlocks;
+  if (!Array.isArray(blocks))
+    throw Error("Heater review missing. Slice again.");
+  if (blocks.length)
+    throw Error(
+      "Upload held · " +
+        blocks.join(" · ") +
+        ". Check the profile’s heater commands and slice again.",
+    );
+}
 export async function uploadJob(target, output) {
   if (!output || output.ext !== "gcode" || !output.bytes?.length)
     throw Error("Slice a native FDM job first.");
   const octo = target.service === "OctoPrint";
+  requireHeaterReview(output);
   const name = "Omega-" + randomUUID() + ".gcode";
   const body = new FormData();
   body.append("print", "false");

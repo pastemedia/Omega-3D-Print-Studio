@@ -89,4 +89,9 @@ export async function sliceNative(
   }
 }
 export { sliceResin } from "./resin.mjs";
-export { destination, printerStatus, uploadJob } from "./network.mjs";
+export {
+  destination,
+  printerStatus,
+  uploadJob,
+  requireHeaterReview,
+} from "./network.mjs";

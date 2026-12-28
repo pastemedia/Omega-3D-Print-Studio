@@ -10,12 +10,13 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 layers={}
+complete_shutdown=False
 def slice_job(job):
     code = """
 const {sliceNative,sliceResin}=require('./engine.cjs')
 const fs=require('node:fs')
 const job=JSON.parse(fs.readFileSync(0,'utf8'))
-const task=job.format==='resin'?sliceResin(process.argv[1],job):sliceNative(process.argv[1],fs.readFileSync('fixture.ini','utf8'),job)
+const task=job.format==='resin'?sliceResin(process.argv[1],job):sliceNative(process.argv[1],fs.readFileSync('fixture.ini','utf8').replace('end_gcode = M104 S0',job.testShutdown?'end_gcode = M104 T0 S0\\\\nM104 T1 S0\\\\nM140 S0':'end_gcode = M104 T0 S200'),job)
 task.then(({report,layer})=>{
  const previews={}
  if(layer)for(const i of [1,report.path.layers,report.path.peakLayer,...report.path.flowLayers.flatMap((r,i)=>r.over?[i+1]:[])]){
@@ -25,6 +26,7 @@ task.then(({report,layer})=>{
  console.log(JSON.stringify({report,previews}))
 })
 """
+    job['testShutdown']=complete_shutdown
     result=json.loads(subprocess.check_output(
         ['node','-e',code,sys.argv[1]],input=json.dumps(job),text=True))
 
@@ -72,6 +74,15 @@ with sync_playwright() as p:
     page.fill('[name=max_volumetric_speed]','5.5')
     page.click('#native')
     page.wait_for_selector('#saveJob:enabled')
+    assert page.is_hidden('#transfer')
+    assert 'Upload held' in page.inner_text('#jobStatus')
+    assert 'M104 line' in page.inner_text('#jobStatus')
+    Path('dist').mkdir(exist_ok=True)
+    page.screenshot(path='dist/HeaterHold.png')
+    complete_shutdown=True
+    page.click('#native')
+    page.wait_for_selector('#transfer:visible')
+    assert 'Upload held' not in page.inner_text('#jobStatus')
     assert '3 walls · 23% · gyroid' in page.inner_text('#cost')
     assert 'Tower included' in page.inner_text('#cost')
     Path('dist').mkdir(exist_ok=True)

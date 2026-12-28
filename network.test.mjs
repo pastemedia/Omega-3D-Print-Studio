@@ -5,10 +5,19 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import { createRequire } from "node:module";
-import { destination, printerStatus, uploadJob } from "./network.mjs";
+import {
+  destination,
+  printerStatus,
+  uploadJob,
+  requireHeaterReview,
+} from "./network.mjs";
 
 const key = "example-api-key";
-const file = { bytes: Buffer.from("; TEST ONLY\n"), ext: "gcode" };
+const file = {
+  path: { uploadBlocks: [] },
+  bytes: Buffer.from("; TEST ONLY\n"),
+  ext: "gcode",
+};
 async function fixture(t, service, handler) {
   const requests = [];
   const server = createServer(async (req, res) => {
@@ -174,6 +183,7 @@ test("desktop ties each transfer to a recent check, consent, destination and nat
     },
     "./engine.cjs": {
       destination,
+      requireHeaterReview,
       printerStatus: async () => ({ state: "Ready" }),
       uploadJob: async (_, out) => {
         sends++;
@@ -182,7 +192,7 @@ test("desktop ties each transfer to a recent check, consent, destination and nat
       },
       sliceNative: async () => ({
         ...file,
-        report: { warnings: ["verify shutdown"] },
+        report: { path: file.path, warnings: ["verify shutdown"] },
       }),
       sliceResin: async () => ({ bytes: "resin", report: { ext: "sl1" } }),
     },
@@ -212,4 +222,21 @@ test("desktop ties each transfer to a recent check, consent, destination and nat
   await handlers["job:slice"](event, { format: "resin" });
   assert.ok((await send()).error);
   assert.equal(sends, 1);
+});
+test("missing or unresolved heater checks stop both services before HTTP", async (t) => {
+  for (const service of ["OctoPrint", "Moonraker"]) {
+    const { target, requests } = await fixture(t, service, (_, res) =>
+      res.end(),
+    );
+    for (const path of [
+      undefined,
+      { uploadBlocks: ["T0 · 200 °C at line 50"] },
+    ]) {
+      await assert.rejects(
+        uploadJob(target, { ...file, path }),
+        /Heater review missing|Upload held.*T0.*50/,
+      );
+    }
+    assert.equal(requests.length, 0);
+  }
 });

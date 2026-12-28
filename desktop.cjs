@@ -8,6 +8,7 @@ const {
   destination,
   printerStatus,
   uploadJob,
+  requireHeaterReview,
 } = require("./engine.cjs");
 module.exports = function install(win) {
   let executable,
@@ -56,6 +57,7 @@ module.exports = function install(win) {
         bytes,
         layer,
         warnings: report.warnings,
+        path: report.path,
         ext: "gcode",
         printer: job.project.bed,
       };
@@ -63,7 +65,7 @@ module.exports = function install(win) {
     } catch (err) {
       return { error: String(err.stderr || err.message).slice(0, 650) };
     } finally {
-      (checked, (busy = false));
+      busy = false;
     }
   });
   ipcMain.handle("job:layer", (e, number) => {
@@ -82,6 +84,7 @@ module.exports = function install(win) {
     const prior = checked;
     checked = null;
     try {
+      requireHeaterReview(output);
       const origin = destination(target);
       if (token === undefined) {
         const status = await printerStatus(target);
@@ -129,9 +132,12 @@ module.exports = function install(win) {
   ipcMain.handle("job:save", async (e) => {
     if (e.sender !== win.webContents || busy || !output) return false;
     const { bytes, ext } = output;
+    const held = ext === "gcode" && output.path?.uploadBlocks?.length;
     const { filePath } = await dialog.showSaveDialog(win, {
-      title: "Save for independent review",
-      defaultPath: "plate." + ext,
+      title: held
+        ? "Heater review required · Do not print"
+        : "Save for independent review",
+      defaultPath: held ? "review-only.gcode" : "plate." + ext,
       filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
     });
     if (!filePath || !filePath.toLowerCase().endsWith("." + ext)) return false;

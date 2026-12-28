@@ -308,6 +308,7 @@ details label:has(#mirror) {
   color: #61dec2;
 }
 #jobStatus {
+  white-space: pre-line;
   color: #ffc878;
   overflow-wrap: anywhere;
 }

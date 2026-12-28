@@ -242,3 +242,22 @@ Overall readiness remains **8.7/10**. Highlighting entire parts leaves the exact
 The reference task from SOLIDWORKS Interference Detection is to locate the common volume inside an assembly. With 1.23 the operator saw two red parts and a numeric difference. With 1.24 the operator can isolate the pair and inspect the shared material in each pose. The first implementation retained the assembly colour legend during isolation. Review caught that mismatch and the revised readout identifies the pose, pair and corresponding volume.
 
 Subjective fillet inspection score **8.8 → 9.0/10**. Overall readiness **8.7 → 8.7/10**. The box fixture verifies world placement and removal at contact. An independent triangle-volume calculation agrees with the kernel within 0.001 mm³ for two rotated test poses. This tolerance describes the fixture only. The view represents tessellated geometry, has a one-million-triangle cap per state and offers no automatic correction. No competitor timing or physical print trial was performed.
+
+## 1.25.0 · Printer transfer and workflow comparison
+
+The test case uses a synthetic XL job with two independent nozzles. The previous build allowed upload after a warning. The revised flow identifies the final positive targets, holds transfer before contacting the server and retains the local preview. Explicit shutdown of just the active tool cannot clear an earlier hot tool. Self-review also caught a regression in detecting extrusion after a zero target. The test suite now checks this separately.
+
+Subjective heater review **7.0 → 8.5/10**. Overall engineering readiness **8.7 → 8.7/10**. A firmware macro can change heater state outside the model. No physical printer was connected.
+
+### Choosing a tool for a print job
+
+| Task | Reference tool | What Omega covers | Remaining decision |
+| --- | --- | --- | --- |
+| Design a dimensioned enclosure | [Fusion](https://www.autodesk.com/products/fusion/overview) | Constrained sketches, editable features, STEP import, fillet preview | Keep complex surface history in Fusion until equivalent rebuild tests pass. |
+| Check a moving mechanism | [SOLIDWORKS](https://www.solidworks.com/product/solidworks-3d-cad) | Mates, loop checks, shared-volume display and sampled motion | Use a dedicated motion study for critical paths between samples. |
+| Sculpt an organic model | [Blender](https://www.blender.org/features/sculpting/) | Pressure, mirrored brushes, topology changes and voxel remeshing | Blender has a deeper brush and multiresolution workflow. |
+| Prepare filament production | [PrusaSlicer](https://www.prusa3d.com/page/prusaslicer_424/) | Bundled PrusaSlicer 2.9.8 engine, tool routing, costs and G-code checks | Omega depends on the same engine. No print quality advantage has been measured. |
+| Tune a printer and filament | [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) | Calibration shapes and flow review | Prefer OrcaSlicer for dedicated calibration sequences and broader profile workflows. |
+| Prepare resin parts | [Lychee Slicer](https://lychee.mango3d.io/) | Supports, exposure settings, island checks and native SL1/SL1S output | Verify the specific printer format. Mars and Saturn checks are simulations. |
+
+These are qualitative workflow comparisons. No matched timing, dimensional accuracy or print-failure trial was run against competitors. The planning catalogue contains 1,012 presets across 235 model IDs. Multiple configurations for one machine do not establish hardware coverage.

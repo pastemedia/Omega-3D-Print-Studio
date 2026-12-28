@@ -298,3 +298,39 @@ test("turning off the active nozzle leaves an earlier hot tool flagged", () => {
   ]);
   assert.deepEqual(check("M104 T0 S0"), []);
 });
+test("explicit heater status includes final command lines, reheating and MMU shared nozzle", () => {
+  const review = job("G1 X14 E1\nM104 S0\nM140 S0\nM109 R190\n");
+  assert.deepEqual(review.summary.heaters[0], {
+    heater: "T0",
+    peak: 215,
+    target: 190,
+    line: 13,
+    command: "M109",
+  });
+  assert.match(review.summary.uploadBlocks[0], /T0.*190.*13/);
+  const shared = job("G1 X14 E1\nT1\nM104 S0\nM140 S0", "Prusa MK4S MMU3");
+  assert.deepEqual(shared.summary.uploadBlocks, []);
+  assert.equal(shared.summary.heaters.length, 2);
+});
+test("a second target cannot disguise an active heater", () => {
+  for (const cmd of ["M104 S200 R0", "M190 R0 S90", "M140 R0", "M104 R0"])
+    assert.throws(() => job("G1 X14 E1\n" + cmd), /heater target/);
+});
+test("extrusion after a previous heater shutdown stays visible", () => {
+  const review = job("M104 S0\nG1 X12 E1\nM140 S0");
+  assert.ok(review.warnings.some((s) => s.includes("T0 extrusion without")));
+});
+test("a hot bed or missing nozzle heat holds transfer independently", () => {
+  const program = "G1 X14 E1\nM104 S0\n";
+  const hotBed = job(program);
+  assert.deepEqual(hotBed.summary.uploadBlocks, [
+    "Bed · 60 °C at line 3 (M190)",
+  ]);
+  const cold = reviewPaths(
+    start.replace("M104 S215", "; M104 S215") + program + "M140 S0",
+    "Prusa MK4S",
+  );
+  assert.deepEqual(cold.summary.uploadBlocks, [
+    "No explicit nozzle heating detected",
+  ]);
+});

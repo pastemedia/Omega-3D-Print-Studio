@@ -1437,7 +1437,32 @@ $("make").onclick = () => {
             r.warnings.join("\n") ||
             "Slice complete. Check tool motion, purge and temperatures.";
           $("saveJob").disabled = false;
-          $("transfer").hidden = !bridge.network;
+          const blocks = r.path?.uploadBlocks;
+          $("transfer").hidden =
+            !bridge.network || !Array.isArray(blocks) || blocks.length > 0;
+          if (blocks?.length)
+            $("jobStatus").textContent =
+              "Upload held · " +
+              blocks.join(" · ") +
+              "\nCheck the profile’s heater commands and slice again. Save only for offline review.\n" +
+              r.warnings.join("\n");
+          if (r.path?.heaters?.length)
+            $("jobStatus").textContent +=
+              "\nHeaters · peak → final target\n" +
+              r.path.heaters
+                .map(
+                  (h) =>
+                    h.heater +
+                    " · " +
+                    h.peak +
+                    " → " +
+                    h.target +
+                    " °C · " +
+                    h.command +
+                    " line " +
+                    h.line,
+                )
+                .join("\n");
           if (bridge.layer && r.path) {
             $("pathOpen").hidden = false;
             $("pathOpen").onclick = () =>

@@ -50,7 +50,8 @@ try {
     allowHttp: true,
     key: "test-only",
   };
-  let badProfile = false;
+  let badProfile = false,
+    hold = false;
   const mocks = {
     electron: {
       app: { isPackaged: false },
@@ -67,6 +68,11 @@ try {
     "./engine.cjs": {
       ...engine,
       sliceNative: async (...args) => {
+        if (hold)
+          args[1] = args[1].replace(
+            "end_gcode = M104 S0",
+            "end_gcode = M104 T0 S201",
+          );
         if (badProfile)
           args[1] = args[1].replace(
             "end_gcode = M104 S0",
@@ -113,6 +119,23 @@ try {
   assert.equal(received.print, "false");
   assert.equal(received.select, "false");
   assert.deepEqual(received.bytes, Buffer.from(source));
+  hold = true;
+  received = confirmation = undefined;
+  const held = await handlers["job:slice"](event, job);
+  assert.match(held.report.path.uploadBlocks.join(" "), /T0.*201.*line/);
+  assert.match(
+    (await handlers["job:network"](event, { target })).error,
+    /Upload held/,
+  );
+  assert.match(
+    (await handlers["job:network"](event, { target, token: status.token }))
+      .error,
+    /Upload held/,
+  );
+  assert.equal(confirmation, undefined);
+  assert.equal(received, undefined);
+  assert.ok((await handlers["job:layer"](event, 1)).segments.length);
+  hold = false;
   badProfile = true;
   const failed = await handlers["job:slice"](event, job);
   assert.match(failed.error, /Nozzle target outside/);
@@ -121,8 +144,8 @@ try {
   assert.ok((await handlers["job:network"](event, { target })).error);
   console.log(
     "Loopback G-code verified",
-    source.length,
-    "bytes",
+    result.report.path.heaters.length + " heaters checked",
+    "·",
     result.report.layers,
     "layers",
   );

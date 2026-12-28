@@ -153,7 +153,14 @@ function replay(text, s, events) {
         if (value === undefined) continue;
         if (value < 0 || value > (bed ? 120 : 290))
           fail((bed ? "Bed" : "Nozzle") + " target outside review limits.");
-        events.heat(bed, t, value);
+      }
+      if (p.S !== undefined && p.R !== undefined)
+        fail("Conflicting S and R heater targets.");
+      if (p.R !== undefined && (op === "M104" || op === "M140"))
+        fail("Unsupported R heater target.");
+      const value = p.S ?? p.R;
+      if (value !== undefined) {
+        events.heat(bed, t, value, s.line, op);
       }
       continue;
     }
@@ -355,10 +362,17 @@ export function reviewPaths(text, printer, tower = null, profile = {}) {
         state: { ...s, layer: s.layer - 1, line: s.line - 1 },
       });
     },
-    heat(bed, t, target) {
+    heat(bed, t, target, line, command) {
       const key = bed ? "bed" : "nozzle";
       summary[key] = Math.max(summary[key], target);
-      heaters.set(bed ? "Bed" : "T" + (machine.mmu ? 0 : t), target);
+      const heater = bed ? "Bed" : "T" + (machine.mmu ? 0 : t);
+      heaters.set(heater, {
+        heater,
+        target,
+        line,
+        command,
+        peak: Math.max(heaters.get(heater)?.peak ?? 0, target),
+      });
     },
     warn(m) {
       if (warnings.size < 10) warnings.add(m);
@@ -387,7 +401,7 @@ export function reviewPaths(text, printer, tower = null, profile = {}) {
           }
         }
         const heater = "T" + (machine.mmu ? 0 : s.tool);
-        if (!heaters.get(heater))
+        if (!heaters.get(heater)?.target)
           warnings.add(
             heater + " extrusion without a positive explicit heater target",
           );
@@ -403,7 +417,23 @@ export function reviewPaths(text, printer, tower = null, profile = {}) {
     throw Error("No annotated tower extrusion found.");
   if (!summary.extrusions) throw Error("No annotated layer extrusion found.");
   summary.layers = layers.length;
-  for (const [heater, t] of heaters)
+  summary.heaters = [...heaters.values()];
+  summary.uploadBlocks = summary.heaters
+    .filter((h) => h.target > 0)
+    .map(
+      (h) =>
+        h.heater +
+        " · " +
+        h.target +
+        " °C at line " +
+        h.line +
+        " (" +
+        h.command +
+        ")",
+    );
+  if (!summary.nozzle)
+    summary.uploadBlocks.push("No explicit nozzle heating detected");
+  for (const { heater, target: t } of summary.heaters)
     if (t > 0)
       warnings.add(
         heater + " last explicit target " + t + " °C · verify shutdown",

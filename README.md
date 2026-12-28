@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.24.0
+# Omega 3D Print Studio Pro 1.25.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.24.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.25.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 ## Preview a fillet in 1.24
 
@@ -230,7 +230,13 @@ These are estimates from nominal feed and extrusion commands. Acceleration, firm
 
 ### Upload a reviewed FDM file
 
-After a native FDM slice, open **Upload to printer server** in the Production panel. Model editing, slicing and saving continue to work offline.
+After a native FDM slice, review **Heaters** in the Production panel. Omega lists peak and final commanded targets with the last command and line for each observed heater. For an MMU, material slots share one nozzle. The XL tracks tools separately.
+
+**Upload held** appears if a final explicit target exceeds zero or the file has no explicit positive nozzle heating. Check the trusted printer profile’s start and end sequences for every tool and the bed, then slice again. The local preview and offline save remain available. Do not print a held job. Omega never appends shutdown commands automatically.
+
+The review reads M104, M109, M140 and M190. It cannot measure temperatures, verify firmware execution or interpret custom shutdown macros. A macro-based profile can therefore be held even when its macro would turn heaters off. A zero target does not certify cooling or overall print safety.
+
+When available, open **Upload to printer server** in the Production panel. Model editing, slicing and saving continue to work offline.
 
 1. Choose [OctoPrint](https://docs.octoprint.org/en/master/api/files.html) or [Moonraker](https://moonraker.readthedocs.io/en/latest/external_api/file_manager/). Enter the server origin including scheme and optional port. Use a trusted HTTPS server with a valid certificate. Path prefixes, redirects and embedded credentials are rejected. Plain HTTP is limited to private or loopback IPv4 addresses with explicit consent. Anyone able to observe unencrypted traffic can read the key and file.
 2. Enter a server API key with job-status and file-upload permissions. **Check connection** requests a single status snapshot. A check is valid for two minutes. Omega clears the key when the address or service changes, after successful upload and on panel close. The key is not saved to the project or preferences.
