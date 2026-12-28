@@ -878,3 +878,14 @@ button {
   width: auto;
   margin: 0;
 }
+#sculpt label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 8px 0;
+}
+#sculpt input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  accent-color: #60dfc4;
+}

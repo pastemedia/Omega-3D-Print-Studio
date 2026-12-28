@@ -1,3 +1,4 @@
+import { footprint } from "./brush";
 import { catalog } from "./catalog.mjs";
 import { printerLibrary } from "./library";
 import { viewportCache } from "./viewport.mjs";
@@ -560,12 +561,20 @@ function previewStroke(s) {
   s.worker.onmessage = ({ data }) => {
     if (stroke !== s || !objects.children.includes(s.object)) return;
     s.busy = false;
+    s.result = data.solid;
+    s.error = data.error;
+    s.count = count;
+    if (s.released && count !== s.samples.length) return previewStroke(s);
+    if (s.released) {
+      finishStroke({ pointerId: s.id, type: "commit" });
+      return;
+    }
     if (data.solid) {
-      s.result = data.solid;
-      s.count = count;
       clear(s.overlay);
       s.object.material.visible = false;
-      s.overlay.add(mesh(data.solid));
+      const body = mesh(data.solid);
+      s.overlay.add(body);
+      s.tint.follow(body);
       draw();
       $("hint").textContent =
         s.action +
@@ -573,7 +582,13 @@ function previewStroke(s) {
         count +
         " samples · " +
         (s.samples.length === count ? "Release to commit" : "Refining…");
-    } else $("hint").textContent = data.error;
+    } else {
+      clear(s.overlay);
+      s.object.material.visible = true;
+      s.tint.follow(s.object);
+      draw();
+      $("hint").textContent = data.error;
+    }
     if (s.samples.length !== count) previewStroke(s);
   };
   s.worker.postMessage({
@@ -584,13 +599,17 @@ function previewStroke(s) {
   s.sent = true;
 }
 
-function sample(e) {
-  const hit = surface(e);
+function sample(e, hit = surface(e)) {
   if (!hit || hit.object !== stroke.object || stroke.samples.length >= 128)
     return;
   const normal = hit.face.normal
     .clone()
     .transformDirection(hit.object.matrixWorld);
+  const pressure =
+    stroke.options.pressure && e.pointerType === "pen"
+      ? Math.min(1, Math.max(0, e.pressure))
+      : 1;
+  stroke.tint.move(hit.point, normal, pressure);
   stroke.ring.position.copy(hit.point);
   stroke.ring.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), normal);
   draw();
@@ -601,6 +620,7 @@ function sample(e) {
   )
     return;
   stroke.samples.push({
+    pressure,
     point: hit.point.toArray(),
     normal: normal.toArray(),
   });
@@ -624,6 +644,7 @@ viewport.addEventListener(
       worker: new Worker("hollow.js", { type: "module" }),
       overlay: new T.Group(),
       options: {
+        pressure: $("penPressure").checked,
         strength: $("strength").valueAsNumber,
         mirror: $("mirror").checked,
         frontOnly: $("frontOnly").checked,
@@ -649,27 +670,45 @@ viewport.addEventListener(
       }),
     );
     stroke.ring.renderOrder = 10;
-    scene.add(stroke.overlay, stroke.ring);
-    sample(e);
+    const active = stroke;
+    active.tint = footprint(hit.object, active.options, radius);
+    active.worker.onerror = () =>
+      abortStroke(active, "Sculpt worker failed. Plate unchanged.");
+    scene.add(active.overlay, active.ring, active.tint.overlay);
+    sample(e, hit);
   },
   true,
 );
 viewport.onpointermove = (e) => {
-  if (stroke?.id === e.pointerId) sample(e);
+  if (stroke?.id === e.pointerId && !stroke.released) sample(e);
 };
+const pendingStroke = $("pendingStroke");
+function abortStroke(s, message) {
+  if (!s || s !== stroke) return;
+  finishStroke({ pointerId: s.id, type: "cancel" });
+  $("feedback").textContent = message;
+}
+$("cancelStroke").onclick = () => abortStroke(stroke, "Stroke cancelled.");
+pendingStroke.oncancel = () => abortStroke(stroke, "Stroke cancelled.");
 function finishStroke(e) {
-  if (stroke?.id !== e.pointerId) return;
-  const {
-    object,
-    action,
-    samples,
-    radius,
-    worker,
-    overlay,
-    result,
-    count,
-    options,
-  } = stroke;
+  if (!stroke || stroke.id !== e.pointerId) return;
+  if (stroke.released && !["commit", "cancel"].includes(e.type)) return;
+  if (e.type === "pointerup" && stroke.busy) {
+    const active = stroke;
+    active.released = true;
+    active.timer = setTimeout(
+      () => abortStroke(active, "Stroke timed out. Try coarser detail."),
+      60000,
+    );
+    pendingStroke.showModal();
+    return;
+  }
+  clearTimeout(stroke.timer);
+  if (pendingStroke.open) pendingStroke.close();
+  scene.remove(stroke.tint.overlay);
+  stroke.tint.overlay.material.dispose();
+  const error = stroke.error;
+  const { object, action, samples, worker, overlay, result, count } = stroke;
   scene.remove(stroke.ring);
   stroke.ring.geometry.dispose();
   stroke.ring.material.dispose();
@@ -682,12 +721,12 @@ function finishStroke(e) {
   control.enabled = true;
   $("brush").onchange();
   const i = objects.children.indexOf(object);
-  if (e.type !== "pointerup" || i < 0) return;
+  if (!["pointerup", "commit"].includes(e.type) || i < 0) return;
   selected = i;
   if (result && count === samples.length) {
     if (!edit(() => replaceBody(i, result))) return;
     $("feedback").textContent = action + " applied · Undo to revert";
-  } else applyShape(action, { ...options, radius, samples });
+  } else $("feedback").textContent = error || "Stroke could not be completed.";
 }
 viewport.onpointerup =
   viewport.onpointercancel =
@@ -870,6 +909,11 @@ $("exportBtn").onclick = () => {
   download("stl", new STLExporter().parse(objects, { binary: true }));
 };
 window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && stroke) {
+    e.preventDefault();
+    abortStroke(stroke, "Stroke cancelled.");
+    return;
+  }
   if (e.key === "Escape") endPicking();
   if (document.querySelector("dialog[open]")) return;
   if (e.target instanceof HTMLInputElement) return;

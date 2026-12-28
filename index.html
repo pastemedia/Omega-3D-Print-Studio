@@ -76,6 +76,10 @@
             <option>Sharp</option>
           </select></label
         >
+        <label
+          ><input id="penPressure" type="checkbox" checked /> Pen
+          pressure</label
+        >
         <label><input id="frontOnly" type="checkbox" /> Front faces only</label>
         <label><input id="mirror" type="checkbox" /> Mirror X</label
         ><label><input type="checkbox" id="dynamic" /> Dynamic topology</label>
@@ -182,6 +186,12 @@
       <button id="cal">Calibrate printer</button>
       <div id="editor"></div>
     </aside>
+    <dialog id="pendingStroke" style="width: 320px">
+      <section>
+        <h2>Finishing stroke…</h2>
+        <span></span><button id="cancelStroke">Cancel</button>
+      </section>
+    </dialog>
     <dialog id="library">
       <section>
         <h2>FDM printer library</h2>
@@ -736,7 +746,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.9.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.10.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

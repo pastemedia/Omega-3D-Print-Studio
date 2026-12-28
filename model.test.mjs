@@ -468,3 +468,40 @@ test("remeshing preserves the void of a hollow box in middle layers", async () =
   assert.equal(layer(job, 180).length, 2);
   assert.equal(layer(job, 340).length, 1);
 });
+test("pressure scales mirrored strokes like equivalent brush strength", async () => {
+  const k = await Module();
+  k.setup();
+  const o = part("Sphere");
+  const opts = {
+    point: [8, 0, 34],
+    normal: [0, 0, 1],
+    radius: 8,
+    strength: 1,
+    mirror: true,
+  };
+  for (const action of [
+    "Raise",
+    "Carve",
+    "Inflate",
+    "Deflate",
+    "Flatten",
+    "Crease",
+    "Pinch",
+    "Smooth",
+  ]) {
+    const a = changeShape(k, o, action, { ...opts, pressure: 0.25 });
+    const b = changeShape(k, o, action, { ...opts, strength: 0.25 });
+    assert.deepEqual(a.vertices, b.vertices, action);
+    assert.deepEqual(a.faces, b.faces, action);
+    assert.equal(a.h, b.h);
+  }
+  for (const pressure of [-1, 1.1, NaN, Infinity])
+    assert.throws(
+      () => changeShape(k, o, "Raise", { ...opts, pressure }),
+      /pressure/,
+    );
+  assert.throws(
+    () => changeShape(k, o, "Raise", { ...opts, pressure: 0 }),
+    /No vertices/,
+  );
+});

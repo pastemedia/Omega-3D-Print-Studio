@@ -54,6 +54,7 @@ with sync_playwright() as p:
     page.check("#mirror")
     page.select_option('#brush','Raise')
     page.locator('main canvas').click()
+    page.wait_for_selector("#feedback:has-text('Raise applied')")
     assert 'Raise applied' in page.inner_text('#feedback'),page.inner_text('#feedback')
     page.screenshot(path='dist/Sculpt.png')
     # Check the worker, project persistence and a second preview on the same plate.

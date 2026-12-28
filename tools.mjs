@@ -15,13 +15,15 @@ export function changeShape(kernel, o, action, options = {}) {
       g = m.geometry.applyMatrix4(m.matrixWorld);
     const samples = (options.samples || (options.point ? [options] : [])).map(
       (s) => ({
+        pressure: s.pressure ?? 1,
         p: new Vector3(...s.point),
         n: new Vector3(...s.normal).normalize(),
       }),
     );
     if (options.mirror)
-      for (const { p, n } of samples.slice())
+      for (const { p, n, pressure } of samples.slice())
         samples.push({
+          pressure,
           p: p.clone().setX(2 * o.x - p.x),
           n: n.clone().setX(-n.x),
         });
@@ -99,6 +101,13 @@ export function changeShape(kernel, o, action, options = {}) {
       )
         throw Error("Radius must be 0.5–100 mm and strength 0.01–10.");
       if (!samples.length) throw Error("Start a stroke on the surface.");
+      if (
+        samples.some(
+          ({ pressure }) =>
+            !Number.isFinite(pressure) || pressure < 0 || pressure > 1,
+        )
+      )
+        throw Error("Invalid pen pressure.");
       const neighbours = new Map(),
         normals = new Map();
       const byNormal = action === "Inflate" || action === "Deflate";
@@ -154,11 +163,15 @@ export function changeShape(kernel, o, action, options = {}) {
           const nearby =
             samples.length > 8 ? cells.get(cell(p).join(",")) : samples;
           if (!nearby) return;
-          const { p: focus, n: direction } = nearby.reduce((a, b) =>
+          const {
+            p: focus,
+            n: direction,
+            pressure,
+          } = nearby.reduce((a, b) =>
             p.distanceToSquared(a.p) <= p.distanceToSquared(b.p) ? a : b,
           );
           const t = Math.max(0, 1 - p.distanceTo(focus) / radius);
-          if (!t) return;
+          if (!t || !pressure) return;
           const normal = normals.size ? normals.get(key(v)) : null;
           if (options.frontOnly && (!normal || normal.dot(direction) <= 0))
             return;
@@ -167,7 +180,9 @@ export function changeShape(kernel, o, action, options = {}) {
               ? t
               : options.falloff === "Sharp"
                 ? t * t
-                : t * t * (3 - 2 * t)) * strength;
+                : t * t * (3 - 2 * t)) *
+            strength *
+            pressure;
           const dest = p.clone();
           if (byNormal) {
             if (!normal) return;
@@ -187,7 +202,7 @@ export function changeShape(kernel, o, action, options = {}) {
           else if (action === "Crease")
             dest
               .lerp(focus, Math.min(0.6, f * 0.25))
-              .addScaledVector(direction, (-f * f) / strength);
+              .addScaledVector(direction, (-f * f) / (strength * pressure));
           else if (action === "Pinch")
             dest.lerp(focus, Math.min(0.7, f * 0.25));
           else dest.addScaledVector(direction, action === "Carve" ? -f : f);

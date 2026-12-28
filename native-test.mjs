@@ -102,3 +102,20 @@ const sculptJob = await sliceNative(exe, ini, {
 assert.ok(sculptJob.report.grams[0] > 0);
 assert.ok(sculptJob.report.layers > 180);
 console.log("Remeshed and inflated part", sculptJob.report.layers, "layers");
+const lighter = changeShape(kernel, remeshed, "Inflate", {
+  point: [0, 0, 36],
+  normal: [0, 0, 1],
+  radius: 8,
+  strength: 0.8,
+  pressure: 0.5,
+  frontOnly: true,
+});
+const lighterJob = await sliceNative(exe, ini, {
+  ...job,
+  project: { ...job.project, parts: [lighter] },
+  slots: { [lighter.color]: 1 },
+});
+assert.ok(lighterJob.report.grams[0] > 0);
+assert.ok(lighterJob.report.layers > 180);
+assert.ok(lighterJob.report.layers < sculptJob.report.layers);
+console.log("Half-pressure inflation", lighterJob.report.layers, "layers");

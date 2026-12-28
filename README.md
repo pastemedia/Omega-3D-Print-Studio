@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.9.0
+# Omega 3D Print Studio Pro 1.10.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.9.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.10.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 ## Find a printer that fits
 
@@ -152,7 +152,13 @@ The properties panel reports triangle count, enclosed mesh volume and surface ar
 
 ![Voxel remeshed box with the Inflate brush and front face protection](docs/remesh.png)
 
-Open **Sculpt & hollow**. Raise and Carve move the surface along the sampled normal. Flatten projects towards the local tangent plane. Crease pinches and cuts, Pinch draws vertices together and Smooth averages neighbouring vertices. Drag across one body. The amber ring shows the radius on the tangent plane. A worker previews the evolving surface during the stroke and coalesces samples when the mesh is expensive. The preview uses the original surface for picking. Release to apply up to 128 samples as one undoable stroke. If the preview is still computing, the last update runs on the main thread. Switch Off to orbit. Mirror X reflects samples across the world X plane through the part centre.
+Open **Sculpt & hollow**. Raise and Carve move the surface along the sampled normal. Flatten projects towards the local tangent plane. Crease pinches and cuts, Pinch draws vertices together and Smooth averages neighbouring vertices. Drag across one body. The amber ring shows the radius on the tangent plane. A worker previews the evolving surface during the stroke and coalesces samples when the mesh is expensive. The preview uses the original surface for picking. Release to apply up to 128 samples as one undoable stroke. If the preview is still computing, a worker finishes the latest sample set. Press Escape while dragging or choose Cancel while waiting to discard the stroke. A pending commit times out after 60 seconds. Switch Off to orbit. Mirror X reflects samples across the world X plane through the part centre.
+
+The orange shading shows the current brush footprint and its mirrored position. Its intensity follows falloff and pressure. The shader uses the visible surface, so its shading is approximate where the original mesh and evolving preview diverge. The underlying edit uses the nearest sampled point on the original surface. The visual overlay never enters exported geometry.
+
+**Pen pressure** multiplies strength by the pressure reported by a pen. Turn it off for constant strength. Mouse input always uses the full selected strength. The brush samples after movement of one fifth of its radius, so changing pressure while stationary does not add a new sample.
+
+![Mirrored sculpt footprint and live preview](docs/brush.png)
 
 **Inflate and Deflate** move each vertex along its own area-weighted normal. Front faces only skips vertices whose normal points away from the nearest brush sample. It helps protect thin backs but cannot distinguish hidden surfaces facing the same way. Smooth falloff softens the centre and edge. Linear gives an even ramp and Sharp concentrates the effect near the centre.
 
