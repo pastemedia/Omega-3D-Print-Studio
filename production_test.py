@@ -288,6 +288,7 @@ with sync_playwright() as p:
     page.wait_for_selector('#slaSave:enabled',timeout=90000)
     assert '160 layers' in page.inner_text('#slaStatus')
     assert page.is_visible('#islandPanel')
+    assert 'Mask X × Y above 7 mm' in page.inner_text('#islandSummary')
     print(page.inner_text('#islandSummary'))
     page.screenshot(path='dist/NativeResin.png')
     page.fill('#slaFade','6')

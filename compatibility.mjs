@@ -207,14 +207,14 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
           trees,
         };
         const { report, bytes } = await sliceResin(engine, {
-          project,
+          project: { ...project, parts: [{ ...o, d: 8 }] },
           settings,
         });
         assert.equal(
           (
             await inspectResin(
               bytes,
-              { printer: bed, nominalMm: [12, 12, 1] },
+              { printer: bed, nominalMm: [12, 8, 1] },
               settings,
             )
           ).layers,
@@ -225,6 +225,7 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
           kind: trees ? "supports" : "plain",
           format: report.ext,
           layers: report.layers,
+          maskSizeMm: report.islands.maskSizeMm,
           islandCandidates: report.islands.count,
           blankLayers: report.islands.blank,
         });

@@ -48,7 +48,7 @@ export function decodeMask(png, width, height) {
 
 // Compress foreground pixels into horizontal runs. Adjacent rows sharing an
 // edge belong to the same component. A diagonal touch alone is insufficient.
-export function components(mask, below, width, height) {
+export function components(mask, below, width, height, bounds) {
   if (mask.length !== width * height || (below && below.length !== mask.length))
     throw Error("Mask dimensions disagree.");
   const runs = [];
@@ -79,6 +79,12 @@ export function components(mask, below, width, height) {
         id = runs.length;
       if (id >= 250000)
         throw Error("Layer too fragmented for island analysis.");
+      if (bounds) {
+        bounds.left = Math.min(bounds.left, left);
+        bounds.right = Math.max(bounds.right, right);
+        bounds.first = Math.min(bounds.first, y);
+        bounds.last = y;
+      }
       runs.push({ left, right, y, contact, parent: id });
       while (cursor < first && runs[cursor].right < left) cursor++;
       for (let j = cursor; j < first && runs[j].left <= right; j++)
@@ -99,7 +105,7 @@ export function components(mask, below, width, height) {
   return [...groups.values()];
 }
 
-export function islandScan(spec, step) {
+export function islandScan(spec, step, elevationMm = 0) {
   const w = spec.pixels,
     h = 2560,
     pitch = spec.width / h;
@@ -107,16 +113,41 @@ export function islandScan(spec, step) {
     lastPNG,
     layer = 0,
     empty = false;
-  const result = { count: 0, blank: 0, rows: [], affected: 0 };
+  const result = {
+    count: 0,
+    blank: 0,
+    rows: [],
+    affected: 0,
+    maskSizeMm: null,
+    elevationMm,
+  };
+  // Portrait PNG rows span printer X. Columns span Y. Include full pixel cells.
+  const span = { first: h, last: -1, left: w, right: -1 };
+  let current;
+  function include() {
+    if (empty || layer * step <= elevationMm + 1e-9) return;
+    span.left = Math.min(span.left, current.left);
+    span.right = Math.max(span.right, current.right);
+    span.first = Math.min(span.first, current.first);
+    span.last = Math.max(span.last, current.last);
+    result.maskSizeMm = [
+      (span.last - span.first + 1) * pitch,
+      (span.right - span.left + 1) * pitch,
+    ];
+  }
   function add(png) {
     layer++;
     if (lastPNG?.equals(png)) {
       if (empty) result.blank++;
+      // A repeated mask can cross the first model layer above a pad.
+      if (layer === Math.floor(elevationMm / step + 1e-9) + 1) include();
       return;
     }
     const mask = decodeMask(png, w, h);
-    const regions = components(mask, previous, w, h);
+    current = { first: h, last: -1, left: w, right: -1 };
+    const regions = components(mask, previous, w, h, current);
     empty = !regions.length;
+    include();
     if (empty) result.blank++;
     let affected = false;
     for (const r of regions) {

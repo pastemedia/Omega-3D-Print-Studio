@@ -181,7 +181,7 @@ export async function trial(action, candidate, folder) {
     "Settings changed during inspection",
   );
   const evidence = {
-    schema: 3,
+    schema: 4,
     inspection,
     version,
     printer: plan.printer,

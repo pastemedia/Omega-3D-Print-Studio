@@ -36,9 +36,15 @@ The recorder checks the archive against the expected model, screen, exposure, su
 
 By default the recorder compares the estimated model path spans in X and Y and the highest deposited model Z with nominalMm. Use one part in its measurement orientation for a direct comparison. If a planned rotation, multi-part layout, raft or scale compensation changes the expected envelope, enter its independently calculated dimensions as three positive millimetre values in expectedPathMm before preparation. Keep nominalMm for the actual precision measurements. Do not copy the detected size into the plan to clear a mismatch.
 
-The coarse check allows one maximum model bead width in X and Y, one nominal layer in Z and 0.001 mm for rounding. It ignores travel, skirt, supports and purge paths by feature annotation. Missing model annotations prevent preparation. This check cannot distinguish parts with the same bounds or verify the detailed shape. Resin trials continue to check the model height and masks separately.
+The coarse check allows one maximum model bead width in X and Y, one nominal layer in Z and 0.001 mm for rounding. It ignores travel, skirt, supports and purge paths by feature annotation. Missing model annotations prevent preparation. This check cannot distinguish parts with the same bounds or verify the detailed shape.
 
-Both stages use schema 3 trial records. Older baselines lack the filament size check. Preserve prior records with the matching checkout and start any new trial in a fresh folder.
+### Resin mask dimensions
+
+The recorder compares the combined X and Y mask span against nominalMm. For a rotated, compensated or multi-part layout, specify the independently planned envelope in expectedPathMm. Its third value is the model height before supports unless settings.json specifies modelHeightMm. This override affects the archive height check only. The recorder still compares physical measurements against nominalMm.
+
+Omega counts pixels at least 50% bright, includes both edge pixels and allows two pixels of rounding per axis. For a branching support job, the first 7 mm are excluded from this size estimate. Support branches above that point are still visible in the mask. Inspect any discrepancy before proceeding. Do not use this estimate as a physical tolerance or proof of geometry identity.
+
+Both stages use schema 4 trial records. Earlier baselines lack resin size results. Preserve prior records with the matching checkout and start any new trial in a fresh folder.
 
 From the repository root run the following in PowerShell.
 

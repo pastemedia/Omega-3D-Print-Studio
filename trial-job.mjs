@@ -104,7 +104,14 @@ export function inspectFilament(bytes, printer, conf, expectedMm) {
 export async function inspectResin(bytes, plan, settings) {
   // The reference box supplies only the expected Z extent and screen settings.
   // The real archive masks are read from bytes, never generated from this box.
-  const height = settings.modelHeightMm ?? plan.nominalMm[2];
+  const size = plan.expectedPathMm ?? plan.nominalMm;
+  assert(
+    Array.isArray(size) &&
+      size.length === 3 &&
+      size.every((n) => Number.isFinite(n) && n > 0),
+    "Invalid expected mask dimensions",
+  );
+  const height = settings.modelHeightMm ?? size[2];
   assert(Number.isFinite(height) && height > 0, "Invalid model height");
   const expected = resinPlan({
     project: {
@@ -117,5 +124,25 @@ export async function inspectResin(bytes, plan, settings) {
   const result = await reviewResin(bytes, expected);
   assert(!result.islands.blank, "Blank resin layers");
   assert(!result.islands.count, "Unresolved resin island candidates");
-  return { layers: result.layers, pixels: result.pixels, format: result.ext };
+  const { maskSizeMm } = result.islands;
+  assert(maskSizeMm, "Missing exposed model masks");
+  const pitch = expected.spec.width / 2560;
+  for (const [axis, observed] of maskSizeMm.entries()) {
+    assert(
+      Math.abs(observed - size[axis]) <= 2 * pitch + 1e-9,
+      "Resin mask " +
+        "XY"[axis] +
+        " mismatch. Expected " +
+        size[axis] +
+        " mm, found " +
+        observed.toFixed(3) +
+        " mm.",
+    );
+  }
+  return {
+    layers: result.layers,
+    pixels: result.pixels,
+    format: result.ext,
+    maskSizeMm,
+  };
 }

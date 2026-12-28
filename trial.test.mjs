@@ -130,8 +130,8 @@ function sampleArchive() {
   header.writeUInt32BE(2560, 4);
   header[8] = 8;
   const pixels = Buffer.alloc(1441 * 2560);
-  for (let i = 1000; i < 1010; i++)
-    pixels.fill(255, i * 1441 + 450, i * 1441 + 460);
+  for (let i = 1000; i < 1423; i++)
+    pixels.fill(255, i * 1441 + 450, i * 1441 + 873);
   const png = Buffer.concat([
     Buffer.from("89504e470d0a1a0a", "hex"),
     chunk("IHDR", header),
@@ -173,7 +173,7 @@ async function setup(t) {
   const save = (n, v) => writeFile(path(n), JSON.stringify(v));
   const version = JSON.parse(await readFile("package.json")).version;
   const report = {
-    ...JSON.parse(await readFile("docs/printer-checks-1.53.0.json")),
+    ...JSON.parse(await readFile("docs/printer-checks-1.56.0.json")),
     host: "win32",
     version,
   };
@@ -383,4 +383,30 @@ test("a trial cannot silently accept a different size with the same profile", as
   await writeFile(path("job.gcode"), program);
   await assert.rejects(perform("prepare"), /Model path X mismatch/);
   await assert.rejects(readFile(path("baseline.json")), { code: "ENOENT" });
+});
+for (const [axis, nominalMm] of [
+  ["X", [15, 20, 20]],
+  ["Y", [20, 15, 20]],
+])
+  test("wrong resin " + axis + " fails before baseline creation", async (t) => {
+    const { perform, path, save } = await setup(t);
+    await save("plan.json", { ...plan, nominalMm });
+    await assert.rejects(
+      perform("prepare"),
+      new RegExp("Resin mask " + axis + " mismatch"),
+    );
+    await assert.rejects(readFile(path("baseline.json")), { code: "ENOENT" });
+  });
+test("resin trial stores actual mask span separately from measurement dimensions", async (t) => {
+  const { perform, path, save } = await setup(t);
+  await save("plan.json", {
+    ...plan,
+    nominalMm: [10, 12, 20],
+    expectedPathMm: [20, 20, 1],
+  });
+  await perform("prepare");
+  const baseline = JSON.parse(await readFile(path("baseline.json")));
+  assert.equal(baseline.inspection.maskSizeMm.length, 2);
+  for (const span of baseline.inspection.maskSizeMm)
+    assert.ok(Math.abs(span - 19.98675) < 1e-9);
 });

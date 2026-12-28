@@ -91,3 +91,44 @@ test("blank layers, repeated masks, first-layer exemption and bed coordinates", 
   assert.equal(rows[0].y, 0.025);
   assert.equal(rows[0].z, 0.25);
 });
+
+function stripe(first, last, left, right, brightness = 255) {
+  const raw = Buffer.alloc(9 * 2560);
+  for (let y = first; y <= last; y++)
+    raw.fill(brightness, 9 * y + 1 + left, 9 * y + 2 + right);
+  return fixture(raw);
+}
+const testScreen = { pixels: 8, width: 128 };
+test("portrait mask measures X along rows and Y along columns with inclusive pixel edges", () => {
+  const scan = islandScan(testScreen, 0.05);
+  scan.add(stripe(100, 109, 1, 4, 128));
+  assert.deepEqual(scan.result.maskSizeMm, [0.5, 0.2]);
+  scan.add(stripe(0, 2559, 0, 7, 127));
+  assert.deepEqual(scan.result.maskSizeMm, [0.5, 0.2]);
+  assert.equal(scan.result.blank, 1);
+});
+test("support base contributes to contact but not measured model span", () => {
+  const scan = islandScan(testScreen, 0.1, 7);
+  const pad = stripe(0, 2559, 0, 7);
+  for (let i = 0; i < 70; i++) scan.add(pad);
+  assert.equal(scan.result.maskSizeMm, null);
+  scan.add(stripe(100, 101, 1, 2));
+  scan.add(stripe(101, 104, 2, 4));
+  assert.deepEqual(scan.result.maskSizeMm, [0.25, 0.2]);
+  assert.equal(scan.result.count, 0);
+});
+test("cached repeated mask crossing support elevation is still measured", () => {
+  const scan = islandScan(testScreen, 0.025, 7);
+  const same = stripe(0, 2559, 0, 7);
+  for (let i = 0; i < 280; i++) scan.add(same);
+  assert.equal(scan.result.maskSizeMm, null);
+  scan.add(same);
+  assert.deepEqual(scan.result.maskSizeMm, [128, 0.4]);
+});
+test("blank masks never manufacture an exposed size", () => {
+  const scan = islandScan(testScreen, 0.05);
+  const blank = stripe(0, 1, 0, 1, 0);
+  scan.add(blank);
+  scan.add(blank);
+  assert.equal(scan.result.maskSizeMm, null);
+});

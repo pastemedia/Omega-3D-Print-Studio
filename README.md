@@ -1,6 +1,12 @@
-# Omega 3D Print Studio Pro 1.55.0
+# Omega 3D Print Studio Pro 1.56.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.55.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.56.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Resin mask dimensions in 1.56
+
+After slicing an SL1 or SL1S job, the island review shows the combined X and Y span of exposed pixels. For branching supports and a pad, the measurement starts above 7 mm. The island and blank-layer checks still cover the entire job. Upper support branches and separate objects can enlarge the measured area.
+
+This is an estimate from the sliced masks. It cannot predict shrinkage, optical spread or the dimensions after curing. The [physical trial recorder](docs/trials/README.md) checks the estimated spans against the plan before accepting a baseline.
 
 ## Filament model dimensions in 1.55
 
@@ -671,7 +677,7 @@ Run `npm run test:printers -- /path/to/prusa-slicer-console.exe` to exercise all
 
 Append `--report new-file.json` to the native command to save the results. Run `npm run test:printers -- --report preview.json` for preview checks alone. Both commands refuse to overwrite an existing report.
 
-[Recorded 1.55.0 results under Wine](docs/printer-checks-1.55.0.json) cover ten presets. Never print the synthetic fixtures.
+[Recorded 1.56.0 results under Wine](docs/printer-checks-1.56.0.json) cover ten presets. Never print the synthetic fixtures.
 
 | Configurations | Software evidence |
 | --- | --- |
@@ -699,7 +705,7 @@ $env:OMEGA_PUBLISHER_SHA256 = Read-Host 'Approved certificate SHA-256 fingerprin
 
 The release script runs policy fixtures, builds into a unique directory with publishing disabled and requires a valid embedded Authenticode signature with a timestamp on the app and installer. Both must match the approved certificate. It checks their hashes and those of the application archive and slicer executable before and after package and slicing tests. After successful checks, the directory contains `SHA256.txt`, `printer-checks.json` and `acceptance.json`. The schema 2 acceptance record includes the version, check time, expected publisher fingerprint, four package hashes and the printer report hash. Verification requires a Windows report from this version with six native profiles and ten software checks. Keep the acceptance record in trusted storage. Its hash checks alone cannot detect replacement of both JSON files.
 
-Before acceptance, recheck the intact build directory with the same approved fingerprint using Node 24 and the trusted matching checkout. The verifier compares each machine, build volume, tool sequence counts, shutdown targets and mask results against the checked-in 1.53.0 reference. Review any intentional fixture or slicer changes before updating the reference. The verifier does not run the installer.
+Before acceptance, recheck the intact build directory with the same approved fingerprint using Node 24 and the trusted matching checkout. The verifier compares each machine, build volume, tool sequence counts, shutdown targets and mask results against the checked-in 1.56.0 reference. Review any intentional fixture or slicer changes before updating the reference. The verifier does not run the installer.
 
 ```powershell
 $candidate = Read-Host 'Full path to the release directory'

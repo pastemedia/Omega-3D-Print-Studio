@@ -730,3 +730,14 @@ Subjective trial traceability rose from 7.0 to 8.0 out of 10. Matching settings 
 The earlier recorder accepted an annotated filament job even if the model size differed from the trial plan. The new tests reject independent X, Y and top Z mismatches, missing model annotations and a wrong-size job with an otherwise matching profile. Further cases verify exclusion of non-model paths and analytical arc extrema. Seven packaged slicer fixtures passed the coarse check under Wine. They covered four 12 × 12 × 1 mm single-tool jobs and three multi-tool layouts spanning 34 or 100 mm along X.
 
 The check estimates the combined envelope, including toolpath width. It does not compare geometry or establish physical tolerances. Subjective trial traceability improved from 8.0 to 8.3 out of 10. Overall readiness stays at 8.7 pending independent printer and trusted Windows tests.
+
+## 1.56 resin mask dimensions
+
+The previous physical trial check compared height and exposure while missing X and Y mismatches. The updated scan reuses foreground pixel runs for both island detection and dimension estimates. A cached mask crossing the 7 mm support elevation still contributes to the result. Rectangular test geometry replaces the square resin fixture to expose axis errors.
+
+| Packaged slicer under Wine | Planned X × Y | Plain mask | With supports, above 7 mm |
+| --- | --- | --- | --- |
+| SL1 | 12 × 8 mm | 12.0015 × 8.0325 mm | 12.0015 × 8.0325 mm |
+| SL1S SPEED | 12 × 8 mm | 12 × 8 mm | 12 × 8 mm |
+
+All four digital masks met the two-pixel limit on each axis. The release check rejects missing spans or transposed axes. This cannot measure cured parts, separate support tips from model pixels or distinguish shapes sharing the same envelope. Subjective trial traceability rose from 8.3 to 8.5 out of 10. Overall readiness remains 8.7 pending physical and trusted Windows validation.

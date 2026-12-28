@@ -114,7 +114,8 @@ export function resinPlan({ project, settings }) {
 }
 
 function* verifyLayers(bytes, { spec, config, top, ext }) {
-  const scan = islandScan(spec, config.layer_height);
+  const elevation = config.supports_enable ? 7 : 0;
+  const scan = islandScan(spec, config.layer_height, elevation);
   const names = new Set();
   const batches = [],
     sizes = new Map();
@@ -181,9 +182,7 @@ function* verifyLayers(bytes, { spec, config, top, ext }) {
   if (
     !count ||
     count !== info.numFast + info.numSlow ||
-    Math.abs(
-      count * config.layer_height - top - (config.supports_enable ? 7 : 0),
-    ) >
+    Math.abs(count * config.layer_height - top - elevation) >
       config.layer_height + 0.001 ||
     count * config.layer_height > spec.bed[2] + 0.001 ||
     !(info.usedMaterial > 0) ||

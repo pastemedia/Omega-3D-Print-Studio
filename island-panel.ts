@@ -15,7 +15,14 @@ export function showIslands(scan?, download?) {
     " across " +
     quantity(scan.affected, "layer") +
     " · " +
-    quantity(scan.blank, "blank layer");
+    quantity(scan.blank, "blank layer") +
+    (scan.maskSizeMm
+      ? " · Mask X × Y" +
+        (scan.elevationMm ? " above " + scan.elevationMm + " mm" : "") +
+        " ≈ " +
+        scan.maskSizeMm.map((v) => v.toFixed(2)).join(" × ") +
+        " mm"
+      : "");
   $("islandAdvice").textContent =
     (warning ? "Review supports and orientation before printing. " : "") +
     "Pixels at least 50% bright are connected along edges. A single pixel of overlap with the layer below counts as contact. This check cannot confirm attachment strength.";

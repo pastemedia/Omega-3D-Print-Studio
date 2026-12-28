@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const reference = JSON.parse(
   readFileSync(
-    new URL("./docs/printer-checks-1.53.0.json", import.meta.url),
+    new URL("./docs/printer-checks-1.56.0.json", import.meta.url),
     "utf8",
   ),
 );
@@ -65,6 +65,16 @@ export function verifyFixtures(rows) {
         assert.equal(job[key], expected[key], "Unexpected fixture " + key);
       if (sample.technology === "Resin") {
         assert.equal(job.blankLayers, 0);
+        assert.ok(Array.isArray(job.maskSizeMm) && job.maskSizeMm.length === 2);
+        const pitch = job.format === "sl1" ? 120.96 / 2560 : 128 / 2560;
+        for (const [axis, target] of [12, 8].entries()) {
+          const span = job.maskSizeMm[axis];
+          assert.ok(
+            Number.isFinite(span) &&
+              Math.abs(span - target) <= 2 * pitch + 1e-9,
+            "Unexpected resin mask size",
+          );
+        }
         assert.equal(job.islandCandidates, 0);
       } else {
         checkHeat(job, expected);

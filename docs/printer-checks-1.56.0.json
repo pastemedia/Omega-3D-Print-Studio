@@ -1,0 +1,623 @@
+{
+  "schema": 1,
+  "version": "1.56.0",
+  "completedUtc": "2026-12-28T19:16:04.235Z",
+  "host": "linux",
+  "scope": "Synthetic software fixtures only. Never print fixture output.",
+  "nativeProfiles": 6,
+  "printers": [
+    {
+      "printer": "Prusa MK4S",
+      "technology": "FDM",
+      "buildVolumeMm": [
+        250,
+        210,
+        220
+      ],
+      "previewLayers": 5,
+      "boundsChecked": [
+        "X",
+        "Y",
+        "Z"
+      ],
+      "native": [
+        {
+          "kind": "single",
+          "layers": 5,
+          "grams": [
+            0.19
+          ],
+          "changes": 0,
+          "purgeGrams": 0,
+          "heaters": [
+            {
+              "heater": "T0",
+              "target": 0,
+              "line": 656,
+              "command": "M104",
+              "peak": 200
+            }
+          ],
+          "warnings": [],
+          "uploadHolds": []
+        },
+        {
+          "kind": "pressure",
+          "layers": 110,
+          "grams": [
+            4.02
+          ],
+          "changes": 0,
+          "purgeGrams": 0,
+          "heaters": [
+            {
+              "heater": "T0",
+              "target": 0,
+              "line": 2925,
+              "command": "M104",
+              "peak": 200
+            }
+          ],
+          "warnings": [],
+          "uploadHolds": [],
+          "pressureRestored": true
+        }
+      ],
+      "profileChecks": [
+        "bed_shape",
+        "max_print_height",
+        "nozzle_diameter",
+        "single_extruder_multi_material",
+        "filament_diameter",
+        "layer_height"
+      ],
+      "profile": {
+        "model": "MK4S",
+        "tools": 1,
+        "wrongModelRejected": true
+      },
+      "level": "native-slice",
+      "physicalTesting": "not-performed"
+    },
+    {
+      "printer": "Prusa MK4S MMU3",
+      "technology": "FDM",
+      "buildVolumeMm": [
+        250,
+        210,
+        220
+      ],
+      "previewLayers": 5,
+      "boundsChecked": [
+        "X",
+        "Y",
+        "Z"
+      ],
+      "native": [
+        {
+          "kind": "single",
+          "layers": 5,
+          "grams": [
+            0.19,
+            0,
+            0,
+            0,
+            0
+          ],
+          "changes": 0,
+          "purgeGrams": 0,
+          "heaters": [
+            {
+              "heater": "T0",
+              "target": 0,
+              "line": 656,
+              "command": "M104",
+              "peak": 200
+            }
+          ],
+          "warnings": [],
+          "uploadHolds": []
+        },
+        {
+          "kind": "multi",
+          "layers": 5,
+          "grams": [
+            0.8,
+            1.34,
+            1.21,
+            0.8,
+            0.8
+          ],
+          "changes": 20,
+          "purgeGrams": 4.25,
+          "heaters": [
+            {
+              "heater": "T0",
+              "target": 0,
+              "line": 5595,
+              "command": "M104",
+              "peak": 200
+            }
+          ],
+          "warnings": [],
+          "uploadHolds": [],
+          "toolsChecked": 5
+        }
+      ],
+      "profileChecks": [
+        "bed_shape",
+        "max_print_height",
+        "nozzle_diameter",
+        "single_extruder_multi_material",
+        "filament_diameter",
+        "layer_height"
+      ],
+      "profile": {
+        "model": "MK4SMMU3",
+        "tools": 5,
+        "wrongModelRejected": true
+      },
+      "level": "native-slice",
+      "physicalTesting": "not-performed"
+    },
+    {
+      "printer": "Prusa XL 2T",
+      "technology": "FDM",
+      "buildVolumeMm": [
+        360,
+        360,
+        360
+      ],
+      "previewLayers": 5,
+      "boundsChecked": [
+        "X",
+        "Y",
+        "Z"
+      ],
+      "native": [
+        {
+          "kind": "single",
+          "layers": 5,
+          "grams": [
+            0.19,
+            0
+          ],
+          "changes": 0,
+          "purgeGrams": 0,
+          "heaters": [
+            {
+              "heater": "T0",
+              "target": 0,
+              "line": 656,
+              "command": "M104",
+              "peak": 200
+            }
+          ],
+          "warnings": [],
+          "uploadHolds": []
+        },
+        {
+          "kind": "multi",
+          "layers": 5,
+          "grams": [
+            0.31,
+            0.39
+          ],
+          "changes": 5,
+          "purgeGrams": 0.29,
+          "heaters": [
+            {
+              "heater": "T0",
+              "target": 0,
+              "line": 1555,
+              "command": "M104",
+              "peak": 200
+            },
+            {
+              "heater": "T1",
+              "target": 0,
+              "line": 1556,
+              "command": "M104",
+              "peak": 200
+            },
+            {
+              "heater": "Bed",
+              "target": 0,
+              "line": 1557,
+              "command": "M140",
+              "peak": 0
+            }
+          ],
+          "warnings": [],
+          "uploadHolds": [],
+          "toolsChecked": 2
+        }
+      ],
+      "profileChecks": [
+        "bed_shape",
+        "max_print_height",
+        "nozzle_diameter",
+        "single_extruder_multi_material",
+        "filament_diameter",
+        "layer_height"
+      ],
+      "profile": {
+        "model": "XL2",
+        "tools": 2,
+        "wrongModelRejected": true
+      },
+      "negativeControl": {
+        "expected": "upload-held",
+        "kind": "incomplete-shutdown",
+        "layers": 5,
+        "grams": [
+          0.31,
+          0.39
+        ],
+        "changes": 5,
+        "purgeGrams": 0.29,
+        "heaters": [
+          {
+            "heater": "T0",
+            "target": 200,
+            "line": 23,
+            "command": "M109",
+            "peak": 200
+          },
+          {
+            "heater": "T1",
+            "target": 0,
+            "line": 1555,
+            "command": "M104",
+            "peak": 200
+          }
+        ],
+        "warnings": [
+          "T0 last explicit target 200 °C · verify shutdown"
+        ],
+        "uploadHolds": [
+          "T0 · 200 °C at line 23 (M109)"
+        ]
+      },
+      "level": "native-slice",
+      "physicalTesting": "not-performed"
+    },
+    {
+      "printer": "Prusa XL 5T",
+      "technology": "FDM",
+      "buildVolumeMm": [
+        360,
+        360,
+        360
+      ],
+      "previewLayers": 5,
+      "boundsChecked": [
+        "X",
+        "Y",
+        "Z"
+      ],
+      "native": [
+        {
+          "kind": "single",
+          "layers": 5,
+          "grams": [
+            0.19,
+            0,
+            0,
+            0,
+            0
+          ],
+          "changes": 0,
+          "purgeGrams": 0,
+          "heaters": [
+            {
+              "heater": "T0",
+              "target": 0,
+              "line": 656,
+              "command": "M104",
+              "peak": 200
+            }
+          ],
+          "warnings": [],
+          "uploadHolds": []
+        },
+        {
+          "kind": "multi",
+          "layers": 5,
+          "grams": [
+            0.4,
+            0.4,
+            0.28,
+            0.24,
+            0.24
+          ],
+          "changes": 20,
+          "purgeGrams": 0.61,
+          "heaters": [
+            {
+              "heater": "T0",
+              "target": 0,
+              "line": 3948,
+              "command": "M104",
+              "peak": 200
+            },
+            {
+              "heater": "T1",
+              "target": 0,
+              "line": 3949,
+              "command": "M104",
+              "peak": 200
+            },
+            {
+              "heater": "T2",
+              "target": 0,
+              "line": 3950,
+              "command": "M104",
+              "peak": 200
+            },
+            {
+              "heater": "T3",
+              "target": 0,
+              "line": 3951,
+              "command": "M104",
+              "peak": 200
+            },
+            {
+              "heater": "T4",
+              "target": 0,
+              "line": 3952,
+              "command": "M104",
+              "peak": 200
+            },
+            {
+              "heater": "Bed",
+              "target": 0,
+              "line": 3953,
+              "command": "M140",
+              "peak": 0
+            }
+          ],
+          "warnings": [],
+          "uploadHolds": [],
+          "toolsChecked": 5
+        }
+      ],
+      "profileChecks": [
+        "bed_shape",
+        "max_print_height",
+        "nozzle_diameter",
+        "single_extruder_multi_material",
+        "filament_diameter",
+        "layer_height"
+      ],
+      "profile": {
+        "model": "XL5",
+        "tools": 5,
+        "wrongModelRejected": true
+      },
+      "negativeControl": {
+        "expected": "upload-held",
+        "kind": "incomplete-shutdown",
+        "layers": 5,
+        "grams": [
+          0.4,
+          0.4,
+          0.28,
+          0.24,
+          0.24
+        ],
+        "changes": 20,
+        "purgeGrams": 0.61,
+        "heaters": [
+          {
+            "heater": "T0",
+            "target": 200,
+            "line": 47,
+            "command": "M109",
+            "peak": 200
+          },
+          {
+            "heater": "T1",
+            "target": 200,
+            "line": 48,
+            "command": "M109",
+            "peak": 200
+          },
+          {
+            "heater": "T2",
+            "target": 200,
+            "line": 49,
+            "command": "M109",
+            "peak": 200
+          },
+          {
+            "heater": "T3",
+            "target": 200,
+            "line": 50,
+            "command": "M109",
+            "peak": 200
+          },
+          {
+            "heater": "T4",
+            "target": 0,
+            "line": 3948,
+            "command": "M104",
+            "peak": 200
+          }
+        ],
+        "warnings": [
+          "T0 last explicit target 200 °C · verify shutdown",
+          "T1 last explicit target 200 °C · verify shutdown",
+          "T2 last explicit target 200 °C · verify shutdown",
+          "T3 last explicit target 200 °C · verify shutdown"
+        ],
+        "uploadHolds": [
+          "T0 · 200 °C at line 47 (M109)",
+          "T1 · 200 °C at line 48 (M109)",
+          "T2 · 200 °C at line 49 (M109)",
+          "T3 · 200 °C at line 50 (M109)"
+        ]
+      },
+      "level": "native-slice",
+      "physicalTesting": "not-performed"
+    },
+    {
+      "printer": "Ender-3 V3 SE",
+      "technology": "FDM",
+      "buildVolumeMm": [
+        220,
+        220,
+        250
+      ],
+      "previewLayers": 5,
+      "boundsChecked": [
+        "X",
+        "Y",
+        "Z"
+      ],
+      "native": [],
+      "level": "simulation-only",
+      "physicalTesting": "not-performed"
+    },
+    {
+      "printer": "Kobra S1",
+      "technology": "FDM",
+      "buildVolumeMm": [
+        250,
+        250,
+        250
+      ],
+      "previewLayers": 5,
+      "boundsChecked": [
+        "X",
+        "Y",
+        "Z"
+      ],
+      "native": [],
+      "level": "simulation-only",
+      "physicalTesting": "not-performed"
+    },
+    {
+      "printer": "Mars 5 Ultra",
+      "technology": "Resin",
+      "buildVolumeMm": [
+        153,
+        77,
+        165
+      ],
+      "previewLayers": 20,
+      "boundsChecked": [
+        "X",
+        "Y",
+        "Z"
+      ],
+      "native": [],
+      "exposureSeconds": 112,
+      "level": "contours-only",
+      "physicalTesting": "not-performed"
+    },
+    {
+      "printer": "Saturn 4 Ultra 16K",
+      "technology": "Resin",
+      "buildVolumeMm": [
+        211,
+        118,
+        220
+      ],
+      "previewLayers": 20,
+      "boundsChecked": [
+        "X",
+        "Y",
+        "Z"
+      ],
+      "native": [],
+      "exposureSeconds": 112,
+      "level": "contours-only",
+      "physicalTesting": "not-performed"
+    },
+    {
+      "printer": "Prusa SL1",
+      "technology": "Resin",
+      "buildVolumeMm": [
+        118,
+        66,
+        150
+      ],
+      "previewLayers": 20,
+      "boundsChecked": [
+        "X",
+        "Y",
+        "Z"
+      ],
+      "native": [
+        {
+          "kind": "plain",
+          "format": "sl1",
+          "layers": 20,
+          "maskSizeMm": [
+            12.0015,
+            8.0325
+          ],
+          "islandCandidates": 0,
+          "blankLayers": 0
+        },
+        {
+          "kind": "supports",
+          "format": "sl1",
+          "layers": 160,
+          "maskSizeMm": [
+            12.0015,
+            8.0325
+          ],
+          "islandCandidates": 0,
+          "blankLayers": 0
+        }
+      ],
+      "exposureSeconds": 112,
+      "level": "native-slice",
+      "physicalTesting": "not-performed"
+    },
+    {
+      "printer": "Prusa SL1S SPEED",
+      "technology": "Resin",
+      "buildVolumeMm": [
+        127,
+        80,
+        150
+      ],
+      "previewLayers": 20,
+      "boundsChecked": [
+        "X",
+        "Y",
+        "Z"
+      ],
+      "native": [
+        {
+          "kind": "plain",
+          "format": "sl1s",
+          "layers": 20,
+          "maskSizeMm": [
+            12,
+            8
+          ],
+          "islandCandidates": 0,
+          "blankLayers": 0
+        },
+        {
+          "kind": "supports",
+          "format": "sl1s",
+          "layers": 160,
+          "maskSizeMm": [
+            12,
+            8
+          ],
+          "islandCandidates": 0,
+          "blankLayers": 0
+        }
+      ],
+      "exposureSeconds": 112,
+      "level": "native-slice",
+      "physicalTesting": "not-performed"
+    }
+  ]
+}
