@@ -279,3 +279,14 @@ The slide demo has face contact at 10 mm. The browser showed 9.999847 to 10.0006
 Subjective motion inspection **8.5 → 8.8/10**. Overall readiness **8.7 → 8.7/10**. The reported interval brackets one assembly-wide change in overlap state. It cannot establish the earliest time of impact, identify every crossing or certify a manufactured mechanism. Check the returned span because large studies can exhaust the budget before refinement finishes.
 
 A direct regression comparison ran the 1.26 motion module from commit `daede75` and the revised module against identical 10 mm cubes with a 0.5 mm minimum gap. One interval, both directions, initial centre separations of 10, 10.2, 30 and 30.2 mm, and travel of 40, 60 and 80 mm give 24 known crossings. Version 1.26 reported penetration in 8/24. Version 1.27 reported it in 24/24. This deliberately targets cases where a gap warning or face contact can mask an overlap. It is not a general detection rate.
+
+## 1.28.0 · Dimensional compensation per FDM job
+
+PrusaSlicer’s filament shrinkage settings and OrcaSlicer’s calibration workflows are the reference points. Omega previously offered a one-time resize of a selected unrotated part. Production now applies a measured XYZ scale after placement on temporary meshes. The same transformed bounds drive the bed preview and tower reservation. Export collects triangle counts during geometry creation, avoiding a second mesh build solely for tool metadata.
+
+- A rotated 10 × 20 × 15 mm box with readings 19.8, 20.2 and 19.5 mm yielded 3MF vertices matching planned bounds to 0.00001 mm. Its source project was unchanged.
+- A shared colour seam stayed coincident. An expanded plate exceeding the bed was rejected. Another expansion displaced the original purge tower reserve.
+- For eight rotated shapes paired with a second colour, decompressed 3MF entries matched version 1.27.0 with correction off and with 20 mm on all three axes.
+- Windows PrusaSlicer under Wine produced 105 layers at 0.2 mm for a 20 mm body corrected using a 19.05 mm Z reading. The browser test caught a disabled option sent as a null value. Omitting it when off restored the uncorrected slicing path.
+
+Subjective dimensional calibration **6.5 → 8.0/10**. Overall readiness **8.7 → 8.7/10**. The feature supports native FDM jobs. It assumes a common proportional error across the plate and cannot infer material-specific offsets, mechanical backlash or cooling behaviour from a single test cube. These checks establish geometry and slicing behaviour. Printed dimensions require independent physical measurement.

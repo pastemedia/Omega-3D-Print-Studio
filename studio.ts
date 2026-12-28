@@ -1177,6 +1177,15 @@ $("hollow").onclick = () =>
   });
 $("remesh").onclick = () =>
   runMeshTask("Remesh", { spacing: $("spacing").valueAsNumber });
+function storedCube(key: string) {
+  try {
+    const values = JSON.parse(localStorage.getItem(key) || "null");
+    calibration(values);
+    return values;
+  } catch {
+    return [20, 20, 20];
+  }
+}
 const cal = $("calibration");
 $("closeCal").onclick = () => cal.close();
 $("cube").onclick = () => {
@@ -1189,7 +1198,7 @@ $("cal").onclick = () => {
     key = "cube-" + project.bed;
   const inputs = ["mx", "my", "mz"].map($);
   $("calTitle").textContent = project.bed + " · measured dimensions";
-  const readings = JSON.parse(localStorage.getItem(key) || "[20,20,20]");
+  const readings = storedCube(key);
   function update() {
     $("applyCal").disabled = true;
     try {
@@ -1283,7 +1292,13 @@ $("make").onclick = () => {
   });
   const map = $("planMap"),
     ctx = map.getContext("2d");
-  function drawFootprints(tower) {
+  const scaleJob = $("scaleJob"),
+    measurements = ["jobX", "jobY", "jobZ"].map($);
+  $("jobCalibration").hidden = !machine;
+  scaleJob.checked = false;
+  const savedCube = storedCube("cube-" + project.bed);
+  measurements.forEach((input, i) => (input.value = savedCube[i]));
+  function drawFootprints(tower, boxes) {
     const [w, d] = beds[project.bed],
       s = Math.min(560 / w, 250 / d);
     map.hidden = false;
@@ -1295,8 +1310,7 @@ $("make").onclick = () => {
     for (let i = 0; i < w; i += 25)
       for (let j = 0; j < d; j += 25)
         ctx.strokeRect(i, j, Math.min(25, w - i), Math.min(25, d - j));
-    objects.children.forEach((item, i) => {
-      const { min, max } = new T.Box3().setFromObject(item, true);
+    boxes.forEach(({ min, max }, i) => {
       ctx.fillStyle = project.parts[i].color;
       ctx.fillRect(min.x + w / 2, min.y + d / 2, max.x - min.x, max.y - min.y);
     });
@@ -1318,6 +1332,8 @@ $("make").onclick = () => {
   processFields.forEach((el) => (el.value = ""));
   const controls = [
     ...processFields,
+    scaleJob,
+    ...measurements,
     ...assignments,
     ...inputs,
     $("towerWidth"),
@@ -1336,6 +1352,19 @@ $("make").onclick = () => {
       $("planning").textContent =
         "";
     try {
+      const enabled = machine && scaleJob.checked;
+      $("jobMeasurements").hidden = !enabled;
+      $("jobFactors").textContent = "";
+      const cubeReadings = enabled
+        ? measurements.map((input) => input.valueAsNumber)
+        : undefined;
+      const factors = enabled ? calibration(cubeReadings) : [1, 1, 1];
+      const volumeScale = factors.reduce((v, n) => v * n, 1);
+      if (enabled)
+        $("jobFactors").textContent =
+          "20 mm cube · XYZ " +
+          factors.map((n) => (100 * n).toFixed(3) + "%").join(" / ") +
+          "\nScales sizes and positions about the bed centre. Use one material and profile. Skip if already compensated.";
       const rates = inputs.map((n) => n.valueAsNumber),
         density = resin ? 1 : $("density").valueAsNumber;
       if (
@@ -1358,11 +1387,11 @@ $("make").onclick = () => {
       );
       $("cost").textContent =
         "Solid estimate ₹" +
-        estimate.toFixed(2) +
+        (estimate * volumeScale).toFixed(2) +
         "\nExcludes infill adjustments, supports and purge.";
       if (!machine) return;
-      const { tower } = planPlate(project, slots, width);
-      drawFootprints(tower);
+      const { tower, boxes } = planPlate(project, slots, width, cubeReadings);
+      drawFootprints(tower, boxes);
       $("planning").textContent = tower
         ? "Amber reserve · Auto wipe tower · X " +
           tower.x +
@@ -1395,6 +1424,7 @@ $("make").onclick = () => {
           const { report: r, error } = await bridge.slice({
             project,
             slots,
+            ...(cubeReadings ? { cubeReadings } : {}),
             width,
             rates,
             settings: Object.fromEntries(
@@ -1436,6 +1466,12 @@ $("make").onclick = () => {
           $("jobStatus").textContent =
             r.warnings.join("\n") ||
             "Slice complete. Check tool motion, purge and temperatures.";
+          if (r.compensation)
+            $("cost").textContent +=
+              "\nCube correction XYZ " +
+              r.compensation.factors
+                .map((n) => (n * 100).toFixed(3) + "%")
+                .join(" / ");
           $("saveJob").disabled = false;
           const blocks = r.path?.uploadBlocks;
           $("transfer").hidden =

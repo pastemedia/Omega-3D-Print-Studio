@@ -1,15 +1,35 @@
 import { plateFiles } from "./formats.mjs";
 import { zipSync, strToU8 } from "fflate";
 import { beds, mesh, check, valid } from "./model.mjs";
-import { Box3 } from "three";
+import { Box3, Matrix4 } from "three";
 export const machines = {
   "Prusa MK4S": { models: ["MK4S"], tools: 1 },
   "Prusa MK4S MMU3": { models: ["MK4SMMU3"], tools: 5, mmu: true },
   "Prusa XL 2T": { models: ["XL2", "XL2IS"], tools: 2 },
   "Prusa XL 5T": { models: ["XL5", "XL5IS"], tools: 5 },
 };
-export function assignedPlate(project, slots, tower) {
-  const files = plateFiles(project);
+// Scale in printer coordinates after placement. A shared bed-centre
+// origin preserves seams between touching parts and the Z=0 plane.
+function plateMesh(readings) {
+  if (readings === undefined) return mesh;
+  const matrix = new Matrix4().makeScale(...calibration(readings));
+  return (part) => {
+    const object = mesh(part);
+    object.matrixAutoUpdate = false;
+    object.matrix.premultiply(matrix);
+    object.updateMatrixWorld(true);
+    return object;
+  };
+}
+export function assignedPlate(project, slots, tower, readings) {
+  const counts = [];
+  const build = plateMesh(readings);
+  const files = plateFiles(project, (part) => {
+    const object = build(part);
+    const g = object.geometry;
+    counts.push((g.index?.count ?? g.attributes.position.count) / 3);
+    return object;
+  });
   const xml = project.parts
     .map((p, i) => {
       const tool = slots[p.color];
@@ -19,8 +39,7 @@ export function assignedPlate(project, slots, tower) {
         tool > machines[project.bed].tools
       )
         throw Error("Invalid tool assignment.");
-      const g = mesh(p).geometry;
-      const last = (g.index?.count ?? g.attributes.position.count) / 3 - 1;
+      const last = counts[i] - 1;
       return (
         '<object id="' +
         (i + 2) +
@@ -87,11 +106,11 @@ export function profileFor(name, ini) {
     throw Error("Missing FFF start, end or layer settings.");
   return conf;
 }
-export function planPlate(project, slots, width = 45) {
+export function planPlate(project, slots, width = 45, readings) {
   if (!valid(project) || !Object.hasOwn(machines, project.bed))
     throw Error("Select a supported production printer.");
   const bed = beds[project.bed],
-    objects = project.parts.map(mesh);
+    objects = project.parts.map(plateMesh(readings));
   const status = check(objects, bed);
   const boxes = objects.map((obj) => new Box3().setFromObject(obj, true));
   if (status === "Check possible overlap") {
@@ -115,7 +134,7 @@ export function planPlate(project, slots, width = 45) {
     )
   )
     throw Error("Tool outside printer range.");
-  if (tools.length === 1) return { tools, tower: null };
+  if (tools.length === 1) return { tools, boxes, tower: null };
   if (!Number.isInteger(width) || width < 30 || width > 90)
     throw Error("Tower width must be 30–90 mm.");
   const [w, d] = bed;
@@ -132,7 +151,7 @@ export function planPlate(project, slots, width = 45) {
             min.y + d / 2 > y + 80,
         )
       )
-        return { tools, tower: { x, y, width } };
+        return { tools, boxes, tower: { x, y, width } };
     }
   throw Error("No clear tower region. Move parts or reduce tower width.");
 }
@@ -176,8 +195,9 @@ export function parseStats(text, plan, rates) {
 }
 export function calibration(readings) {
   if (
+    !Array.isArray(readings) ||
     readings.length !== 3 ||
-    readings.some((n) => !Number.isFinite(n) || n < 19 || n > 21)
+    Array.from(readings).some((n) => !Number.isFinite(n) || n < 19 || n > 21)
   )
     throw Error(
       "Enter three readings from 19 to 21 mm. Investigate larger errors before compensation.",

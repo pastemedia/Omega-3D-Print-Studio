@@ -767,6 +767,39 @@
                 step=".01"
             /></label>
           </section>
+          <div id="jobCalibration">
+            <label
+              ><input type="checkbox" id="scaleJob" /> Apply cube correction to
+              this slice</label
+            >
+            <section id="jobMeasurements" hidden>
+              <label
+                >X · mm<input
+                  id="jobX"
+                  type="number"
+                  min="19"
+                  max="21"
+                  step=".01"
+              /></label>
+              <label
+                >Y · mm<input
+                  id="jobY"
+                  type="number"
+                  min="19"
+                  max="21"
+                  step=".01"
+              /></label>
+              <label
+                >Z · mm<input
+                  id="jobZ"
+                  type="number"
+                  min="19"
+                  max="21"
+                  step=".01"
+              /></label>
+            </section>
+            <p id="jobFactors"></p>
+          </div>
           <p id="planning"></p>
           <canvas
             id="planMap"
@@ -866,8 +899,9 @@
       </section>
       <p id="factors"></p>
       <p>
-        Apply once to the selected, unrotated part. Check the new dimensions
-        before slicing. Printer firmware stays unchanged.
+        Apply once to resize the selected unrotated part. For native FDM, you
+        can instead close this window and use these readings in Production
+        without editing the design. Avoid applying both corrections.
       </p>
       <button id="applyCal">Apply to selected part</button>
     </dialog>
@@ -947,7 +981,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.27.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.28.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

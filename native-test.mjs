@@ -35,6 +35,26 @@ const single = await sliceNative(exe, ini, {
 });
 assert.equal(single.report.purge, 0);
 assert.equal(single.report.changes, 0);
+const compensatedJob = {
+  ...job,
+  project: { ...job.project, parts: [{ ...parts[0], h: 20 }] },
+  slots: { "#44bbcc": 1 },
+  cubeReadings: [19.8, 20, 19.05],
+};
+const original = structuredClone(compensatedJob);
+const calibrated = await sliceNative(
+  exe,
+  ini + "\nfilament_shrinkage_compensation_xy = 0%,0%\n",
+  compensatedJob,
+);
+assert.deepEqual(compensatedJob, original);
+assert.equal(calibrated.report.layers, 105);
+assert.deepEqual(calibrated.report.compensation.factors, [
+  20 / 19.8,
+  1,
+  20 / 19.05,
+]);
+console.log("Compensated 20 mm body", calibrated.report.layers, "layers");
 const second = await sliceNative(exe, ini, {
   ...job,
   slots: { "#ff0000": 2, "#44bbcc": 2 },

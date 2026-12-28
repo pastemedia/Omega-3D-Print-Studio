@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.27.0
+# Omega 3D Print Studio Pro 1.28.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.27.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.28.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 ## Preview a fillet in 1.24
 
@@ -275,7 +275,18 @@ Simulation files and resin archives are excluded. No automatic device discovery,
 
 ### Dimensional calibration
 
-Use **Calibrate printer** to add a 20 mm cube. After printing with the intended profile, measure the cooled cube on all three axes. Enter readings between 19 and 21 mm. The app stores readings per printer and offers a one-time 20/measured correction to the selected unrotated part’s outer dimensions. Hole dimensions and independent design features retain their settings. Verify with a second print. This does not change firmware, probe offsets or extrusion flow.
+Use **Calibrate printer** to add a 20 mm cube. Print with the intended material and profile. Measure the cooled cube along each printer axis. The app stores readings between 19 and 21 mm per printer. Recheck larger errors, belt tension and extrusion before trying to compensate.
+
+Choose one correction method.
+
+- **Production & cost → Apply cube correction to this slice** uses the saved readings for native FDM. Check all three measurements and edit them for this job if needed. The option starts off each time you open Production. It leaves the design, mates, history and ordinary model exports unchanged.
+- **Apply to selected part** changes the outer dimensions of an unrotated part directly. Hole dimensions and independent design features retain their settings. Do not follow this with a second correction in Production.
+
+![Production panel with a 19.8 mm X reading and a 101.010 percent X correction](docs/job-calibration.png)
+
+The job correction multiplies each printer axis by 20 divided by the reading. A 19.8 mm X measurement yields 101.010% X scale. Omega scales the entire plate about the bed centre in XY and the bed surface in Z. This includes holes, gaps, positions and rotated geometry. Shared colour boundaries stay aligned. The preview, solid cost estimate, build volume checks and purge tower placement use the adjusted geometry. Editing a measurement invalidates the previous slice.
+
+Use the same material and profile across the plate. Omega rejects nonzero PrusaSlicer filament shrinkage settings when this option is on. Check other slicer or firmware corrections separately. Verify the result with a second print. One cube cannot distinguish proportional shrinkage from a fixed dimensional offset. This tool never writes firmware settings.
 
 ### Integration verification
 

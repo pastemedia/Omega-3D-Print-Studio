@@ -1221,3 +1221,26 @@ button {
 #motionTrack button.Unresolved {
   background: #b998ff;
 }
+#jobCalibration {
+  margin: 12px 0;
+  padding: 10px;
+  background: #15212a;
+  border-radius: 6px;
+}
+#jobCalibration input[type="checkbox"] {
+  width: auto;
+  accent-color: #60dfc4;
+}
+#jobMeasurements {
+  margin-top: 8px;
+}
+#jobMeasurements[hidden] {
+  display: none;
+}
+#jobMeasurements label {
+  flex: 1;
+  min-width: 0;
+}
+#jobFactors:empty {
+  display: none;
+}

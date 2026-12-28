@@ -8,7 +8,7 @@ import { fromTriangles, importSTL, maxBytes } from "./stl.mjs";
 export function to3MF(project) {
   return zipSync(plateFiles(project));
 }
-export function plateFiles(project) {
+export function plateFiles(project, makeMesh = mesh) {
   if (!valid(project) || !project.parts.length)
     throw Error("Select a nonempty plate.");
   const [w, d] = beds[project.bed];
@@ -29,7 +29,7 @@ export function plateFiles(project) {
   let total = 0;
   const objects = project.parts
     .map((o, i) => {
-      const m = mesh(o),
+      const m = makeMesh(o),
         g = m.geometry.applyMatrix4(m.matrixWorld);
       const pos = g.attributes.position,
         n = g.index?.count ?? pos.count;

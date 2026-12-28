@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   planPlate,
+  calibration,
   assignedPlate,
   profileFor,
   processProfile,
@@ -14,11 +15,24 @@ import {
 export async function sliceNative(
   exe,
   ini,
-  { project, slots, width, rates, settings },
+  { project, slots, width, rates, settings, cubeReadings },
 ) {
-  const plan = planPlate(project, slots, width);
+  const plan = planPlate(project, slots, width, cubeReadings);
   ini = processProfile(ini, profileFor(project.bed, ini), settings);
   const conf = profileFor(project.bed, ini);
+  const factors =
+    cubeReadings === undefined ? undefined : calibration(cubeReadings);
+  if (
+    factors &&
+    Object.entries(conf).some(
+      ([key, value]) =>
+        /^filament_shrinkage_compensation(_xy|_z)?$/i.test(key) &&
+        value.split(",").some((x) => Number(x.trim().replace(/%$/, "")) !== 0),
+    )
+  )
+    throw Error(
+      "The profile already adjusts filament shrinkage. Use only one compensation method.",
+    );
   const dir = await mkdtemp(join(tmpdir(), "omega3d-"));
   try {
     const tower = plan.tower;
@@ -33,7 +47,7 @@ export async function sliceNative(
     await writeFile(join(dir, "profile.ini"), ini);
     await writeFile(
       join(dir, "plate.3mf"),
-      assignedPlate(project, slots, tower),
+      assignedPlate(project, slots, tower, cubeReadings),
     );
     const args = [
       "--load",
@@ -68,6 +82,7 @@ export async function sliceNative(
       layer: paths.layer,
       report: {
         ...stats,
+        compensation: factors ? { readings: cubeReadings, factors } : undefined,
         path: paths.summary,
         tower,
         printer: conf.printer_model,

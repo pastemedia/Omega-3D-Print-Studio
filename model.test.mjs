@@ -506,3 +506,67 @@ test("pressure scales mirrored strokes like equivalent brush strength", async ()
     /No vertices/,
   );
 });
+test("slice-only correction uses printer axes for rotated models and preserves the project", () => {
+  const p = {
+    ...dual,
+    parts: [{ ...dual.parts[0], w: 10, d: 20, h: 15, x: 40, angle: 90 }],
+  };
+  const saved = structuredClone(p);
+  const readings = [19.8, 20.2, 19.5];
+  const [x, y, z] = calibration(readings);
+  const plan = planPlate(p, slots, 45, readings);
+  const box = plan.boxes[0];
+  assert.ok(Math.abs(box.min.x - 30 * x) < 1e-5);
+  assert.ok(Math.abs(box.max.y - 5 * y) < 1e-5);
+  assert.equal(box.min.z, 0);
+  assert.ok(Math.abs(box.max.z - 15 * z) < 1e-5);
+  const xml = strFromU8(
+    unzipSync(assignedPlate(p, slots, null, readings))["3D/3dmodel.model"],
+  );
+  const vertices = [
+    ...xml.matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"/g),
+  ];
+  for (const [i, axis, offset] of [
+    [1, "x", 180],
+    [2, "y", 180],
+    [3, "z", 0],
+  ]) {
+    const values = vertices.map((v) => Number(v[i]) - offset);
+    assert.ok(Math.abs(Math.min(...values) - box.min[axis]) < 1e-5);
+    assert.ok(Math.abs(Math.max(...values) - box.max[axis]) < 1e-5);
+  }
+  assert.deepEqual(p, saved);
+  assert.ok(Math.abs(planPlate(p, slots).boxes[0].min.x - 30) < 1e-6);
+});
+test("corrected seams remain shared and a newly out-of-bed plate is refused", () => {
+  const p = { ...dual, parts: dual.parts.map((o, i) => ({ ...o, x: i * 36 })) };
+  const [a, b] = planPlate(p, slots, 45, [19, 20, 21]).boxes;
+  assert.ok(Math.abs(a.max.x - b.min.x) < 1e-6);
+  p.parts[1].x = 161;
+  assert.ok(planPlate(p, slots));
+  assert.throws(() => planPlate(p, slots, 45, [19, 20, 20]), /Outside/);
+  for (const invalid of [null, Array(3), [19, 20, 22], ["20", 20, 20]])
+    assert.throws(() => assignedPlate(p, slots, null, invalid), /readings/);
+});
+test("native slicing rejects stacked profile shrinkage before launching the slicer", async () => {
+  const { sliceNative } = await import("./production.mjs");
+  for (const axis of ["xy", "z"])
+    await assert.rejects(
+      sliceNative(
+        "unused",
+        fixture + "\nfilament_shrinkage_compensation_" + axis + " = 0%,0.35%\n",
+        { project: dual, slots, cubeReadings: [20, 19.9, 20] },
+      ),
+      /already adjusts/,
+    );
+});
+test("slice compensation moves the purge tower when the original reserve becomes obstructed", () => {
+  const p = {
+    ...dual,
+    parts: [{ ...dual.parts[0], x: -90, y: 110 }, dual.parts[1]],
+  };
+  assert.equal(planPlate(p, slots).tower.x, 15);
+  const { tower, boxes } = planPlate(p, slots, 45, [19, 20, 20]);
+  assert.ok(boxes[0].min.x + 180 < 70);
+  assert.ok(tower.x > boxes[0].max.x + 180 + 10);
+});
