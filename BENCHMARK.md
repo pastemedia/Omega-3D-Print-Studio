@@ -53,3 +53,11 @@ The compatibility matrix now covers ten configurations. Four Prusa FDM configura
 - Run `npm run test:printers -- /path/to/prusa-slicer` for both 20-layer resin plates and 160-layer branching support fixtures. The Windows 2.9.8 engine ran under Wine. The tests caught the engine's default material override resetting the fade count. Omega now supplies both settings and compares the archive against the requested count.
 - Run `python resin_test.py /path/to/prusa-slicer` with Pillow installed. The test decodes every mask for an off-centre rectangle on each machine. It checks that the centre is within 0.1 mm of the intended placement and the last layer's width and depth are within 0.15 mm. It also damages an intermediate PNG and checks that Omega rejects the archive.
 - In production the app checks model, display, exposure, supports, layer numbering, physical height and the PNG headers and chunk checksums. These checks do not detect every printability problem. The test files are synthetic and must not be printed.
+
+## 1.6 printer server review
+
+The comparison uses the file-transfer workflows of OctoPrint and Moonraker. Omega can request a status snapshot and transfer the current native FDM slice over a user-selected connection. It lacks device discovery, continuous telemetry, USB transport and hardware validation. The overall subjective rating moves from 7.9 to 8.0 out of 10.
+
+The 96-test suite includes local HTTP simulators for both APIs, checks for disabled printing, rejection of redirects, invalid receipts, cancellation, stale slices and destination changes. No real printer server or printer was contacted. A separate browser workflow checks that editing a target or slice invalidates transfer controls and that closing the panel clears the key.
+
+After building, run `node transfer-test.mjs /path/to/prusa-slicer` from the repository root for a local integration check. It runs a real slice, mocks Electron dialogs and routes the desktop handlers to an OctoPrint-compatible loopback fixture. The five-layer test file matched byte for byte on Linux and with the bundled Windows engine under Wine. Output sizes were 33,535 and 33,280 bytes respectively. The test does not establish compatibility with a specific live installation or its plugins.

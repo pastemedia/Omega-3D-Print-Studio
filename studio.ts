@@ -1253,6 +1253,7 @@ $("make").onclick = () => {
     map.hidden = true;
     ctx.resetTransform();
     ctx.clearRect(0, 0, map.width, map.height);
+    $("transfer").hidden = true;
     $("saveJob").disabled = $("native").disabled = true;
     $("jobStatus").textContent =
       $("cost").textContent =
@@ -1302,6 +1303,7 @@ $("make").onclick = () => {
       }
       $("native").disabled = false;
       $("native").onclick = async () => {
+        $("transfer").hidden = true;
         running = true;
         for (const el of [
           ...controls,
@@ -1357,6 +1359,7 @@ $("make").onclick = () => {
             r.warnings.join("\n") ||
             "Slice complete. Check tool motion, purge and temperatures.";
           $("saveJob").disabled = false;
+          $("transfer").hidden = !bridge.network;
         } catch (e) {
           $("jobStatus").textContent = e.message;
         } finally {
@@ -1971,3 +1974,80 @@ slaSave.onclick = async () => {
     slaStatus.textContent = e.message;
   }
 };
+
+const net = $("network");
+const netUpload = $("netUpload"),
+  netStatus = $("netStatus");
+let checkedTarget: string | undefined,
+  transferring = false;
+function invalidateTarget() {
+  checkedTarget = undefined;
+  netUpload.disabled = true;
+  netStatus.textContent = "";
+  $("netWarning").hidden = !/^http:\/\//i.test($("netHost").value);
+}
+net.oninput = (e) => {
+  if (e.target === $("netHost") || e.target === $("netService")) {
+    $("netKey").value = "";
+    $("netHttp").checked = false;
+  }
+  invalidateTarget();
+};
+net.oncancel = (e) => {
+  if (transferring) e.preventDefault();
+};
+net.onclose = () => {
+  $("netKey").value = "";
+  $("netHttp").checked = false;
+  invalidateTarget();
+};
+$("transfer").onclick = () => {
+  if ($("saveJob").disabled) return;
+  $("netJob").textContent = project.bed + " · Current native G-code";
+  invalidateTarget();
+  net.showModal();
+};
+$("netClose").onclick = () => net.close();
+async function transfer(upload: boolean) {
+  if (transferring || $("saveJob").disabled || (upload && !checkedTarget))
+    return;
+  const target = {
+    host: $("netHost").value,
+    service: $("netService").value,
+    key: $("netKey").value,
+    allowHttp: $("netHttp").checked,
+  };
+  const token = upload ? checkedTarget : undefined;
+  invalidateTarget();
+  const controls = net.querySelectorAll("input,select,button");
+  transferring = true;
+  controls.forEach((el) => (el.disabled = true));
+  netStatus.textContent = upload
+    ? "Waiting for transfer confirmation…"
+    : "Checking server…";
+  try {
+    const result = await bridge.network({ target, token });
+    if (result.error) throw Error(result.error);
+    if (upload) {
+      $("netKey").value = "";
+      netStatus.textContent =
+        "Uploaded " + result.file + " · Review on the server.";
+    } else {
+      checkedTarget = result.token;
+      netStatus.textContent =
+        target.service +
+        " · " +
+        result.state +
+        (result.percent === null ? "" : " · " + result.percent + "%") +
+        " · Checked for two minutes";
+    }
+  } catch (e) {
+    netStatus.textContent = e.message;
+  } finally {
+    transferring = false;
+    controls.forEach((el) => (el.disabled = false));
+    netUpload.disabled = !checkedTarget;
+  }
+}
+$("netCheck").onclick = () => transfer(false);
+netUpload.onclick = () => transfer(true);

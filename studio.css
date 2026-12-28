@@ -663,3 +663,39 @@ button {
   margin-top: 6px;
   width: 100%;
 }
+#network {
+  width: min(480px, 94vw);
+}
+#network label {
+  display: block;
+  margin: 14px 0;
+}
+#network input,
+#network select {
+  margin-top: 6px;
+  width: 100%;
+}
+#network #netHttp {
+  width: auto;
+}
+#network p,
+#netWarning {
+  line-height: 1.6;
+  color: #b5c5d6;
+  overflow-wrap: anywhere;
+}
+#network #netWarning {
+  color: #ffc878;
+}
+#network #netWarning[hidden] {
+  display: none;
+}
+#network #netJob,
+#network #netStatus {
+  color: #79ead2;
+}
+#transfer {
+  width: 100%;
+  margin-top: 8px;
+  color: #60dfc4;
+}

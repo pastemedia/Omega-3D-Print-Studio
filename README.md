@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.5.0
+# Omega 3D Print Studio Pro 1.6.0
 
-Standalone offline preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.5.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.6.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 Start with the twisted vase or choose New for a blank plate. Pick a printer to set nominal build dimensions. X and Y use the bed centre, Base Z is measured from the plate before tilt. Rotation is about the centre. Use Drop to bed after tilting to set the lowest point to Z zero. Dimensions apply before rotation. Click a part or its list entry to edit it. Save a separate .omega3d project to keep parameters. The last draft is stored automatically. Ctrl+S/O, Ctrl+Z/Y, Ctrl+D and Delete are supported.
 
@@ -54,7 +54,7 @@ The CAD worker uses [Replicad](https://github.com/sgenoud/replicad) and its [Ope
 
 ## Production & cost
 
-The Windows installer includes the standalone [PrusaSlicer 2.9.8](https://github.com/prusa3d/PrusaSlicer/releases/tag/version_2.9.8) console engine, profiles, licence and source links. The engine runs locally as a separate process. No additional slicer installation is required. Offline modelling and simulation work without it. Production is an experimental FDM integration. The application does not connect to or send jobs to printers.
+The Windows installer includes the standalone [PrusaSlicer 2.9.8](https://github.com/prusa3d/PrusaSlicer/releases/tag/version_2.9.8) console engine, profiles, licence and source links. The engine runs locally as a separate process. No additional slicer installation is required. Offline modelling and simulation work without it. Production is an experimental FDM integration. Optional file transfer is available after a native FDM slice.
 
 1. In PrusaSlicer, configure the correct machine, nozzles, filaments, temperature limits, start/end routines, supports, purge volumes and print settings. Export a single configuration INI. Only use trusted files. Configuration files can embed arbitrary printer commands. Scripts and substitutions are rejected. Do not use the repository test fixture on hardware.
 2. Select Prusa MK4S, MK4S MMU3, XL 2T or XL 5T in Omega. Place parts on the bed. A bounding-box test allows touching faces but rejects intersecting bounds, including some interlocking assemblies. Select **Production & cost**. Colours default to consecutive tools. Explicitly assign any additional colours to shared tools. Change assignments as needed. The native engine uses these assignments and the INI, independently of simulation settings.
@@ -64,6 +64,19 @@ The Windows installer includes the standalone [PrusaSlicer 2.9.8](https://github
 6. **Save G-code for review** and inspect it in an independent viewer. Confirm all configured tools, temperature settings, extrusion, priming, bed and tower clearance, support and purge behavior before any supervised trial. Tower checking covers annotated linear extrusion endpoints only. It is not full collision detection or hardware certification.
 
 The solid estimate uses mesh volume and density with rates in INR/kg for filament or INR/litre for resin. It omits process adjustments. After native slicing the report uses PrusaSlicer’s per-tool gram figures and time estimate. Tower mass is included once. No electricity, depreciation or labour is included. Rates persist locally per printer. Tool assignments and width are session controls, separate from saved project geometry.
+
+### Upload a reviewed FDM file
+
+After a native FDM slice, open **Upload to printer server** in the Production panel. Model editing, slicing and saving continue to work offline.
+
+1. Choose [OctoPrint](https://docs.octoprint.org/en/master/api/files.html) or [Moonraker](https://moonraker.readthedocs.io/en/latest/external_api/file_manager/). Enter the server origin including scheme and optional port. Use a trusted HTTPS server with a valid certificate. Path prefixes, redirects and embedded credentials are rejected. Plain HTTP is limited to private or loopback IPv4 addresses with explicit consent. Anyone able to observe unencrypted traffic can read the key and file.
+2. Enter a server API key with job-status and file-upload permissions. **Check connection** requests a single status snapshot. A check is valid for two minutes. Omega clears the key when the address or service changes, after successful upload and on panel close. The key is not saved to the project or preferences.
+3. Confirm the actual printer, tools, temperatures and file contents independently. **Upload file** displays a native confirmation with the selected printer, destination and byte count. The server receives the current slice with a unique filename. No print, selection or queue action is requested. Check server automation rules independently. A status check alone cannot verify the physical machine.
+4. Review the uploaded file and start printing separately on the server. If the receipt is missing or unexpected, check server storage before retrying. Each attempt consumes the destination check.
+
+Simulation files and resin archives are excluded. No automatic device discovery, USB transport, remote start or continuous monitoring is provided.
+
+![Printer server transfer panel](docs/network.png)
 
 ### Dimensional calibration
 

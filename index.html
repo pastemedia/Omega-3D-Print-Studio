@@ -312,6 +312,49 @@
         ><button id="slaSave" disabled>Save archive</button>
       </section>
     </dialog>
+    <dialog id="network">
+      <section>
+        <h2>Printer server</h2>
+        <span></span><button id="netClose">Close</button>
+      </section>
+      <p id="netJob"></p>
+      <label
+        >Service<select id="netService">
+          <option>OctoPrint</option>
+          <option>Moonraker</option>
+        </select></label
+      >
+      <label
+        >Server address<input
+          id="netHost"
+          type="url"
+          autocomplete="off"
+          placeholder="https://printer.local"
+      /></label>
+      <label
+        >API key<input
+          id="netKey"
+          type="password"
+          autocomplete="off"
+          maxlength="256"
+          placeholder="Cleared when you close this panel"
+      /></label>
+      <label id="netWarning" hidden
+        ><input id="netHttp" type="checkbox" /> Allow unencrypted HTTP on this
+        trusted private network. The key and file will travel in plain
+        text.</label
+      >
+      <p>
+        Check the destination and review G-code before transferring. Upload
+        saves a uniquely named file. Start printing separately from the printer
+        server.
+      </p>
+      <p id="netStatus" role="status"></p>
+      <section>
+        <button id="netCheck">Check connection</button
+        ><button id="netUpload" class="primary" disabled>Upload file</button>
+      </section>
+    </dialog>
     <dialog id="production">
       <section>
         <h2 id="prodTitle"></h2>
@@ -394,6 +437,7 @@
           <p id="jobStatus" role="status"></p>
           <button id="native" class="primary">Slice with PrusaSlicer</button
           ><button id="saveJob" disabled>Save G-code for review</button>
+          <button id="transfer" hidden>Upload to printer server…</button>
           <p id="prodHelp"></p>
         </div>
       </div>
@@ -495,7 +539,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Offline　 /　 v1.5.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.6.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

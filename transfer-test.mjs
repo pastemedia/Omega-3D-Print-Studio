@@ -1,0 +1,114 @@
+// Exercise the desktop IPC handlers and built engine on loopback only.
+// Dialogs are simulated, the slicer and HTTP multipart exchange are real.
+import { createRequire } from "node:module";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { readFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
+import assert from "node:assert/strict";
+import { part } from "./model.mjs";
+const require = createRequire(import.meta.url);
+const engine = require("./engine.cjs");
+const executable = process.argv[2];
+assert.ok(executable, "Pass an absolute path to the slicer executable.");
+const handlers = {},
+  window = { webContents: {} },
+  event = { sender: window.webContents },
+  module = {};
+let source, received, confirmation;
+const server = createServer(async (req, res) => {
+  if (req.method === "GET" && req.url === "/api/job")
+    return res.end(
+      JSON.stringify({ state: "Operational", progress: { completion: null } }),
+    );
+  if (req.method !== "POST" || req.url !== "/api/files/local") {
+    res.writeHead(404);
+    return res.end();
+  }
+  const chunks = [];
+  for await (const bytes of req) chunks.push(bytes);
+  const form = await new Response(Buffer.concat(chunks), {
+    headers: { "Content-Type": req.headers["content-type"] },
+  }).formData();
+  const file = form.get("file");
+  received = {
+    print: form.get("print"),
+    select: form.get("select"),
+    bytes: Buffer.from(await file.arrayBuffer()),
+  };
+  res.writeHead(201);
+  res.end(
+    JSON.stringify({ done: true, files: { local: { name: file.name } } }),
+  );
+});
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+try {
+  const target = {
+    service: "OctoPrint",
+    host: "http://127.0.0.1:" + server.address().port,
+    allowHttp: true,
+    key: "test-only",
+  };
+  const mocks = {
+    electron: {
+      app: { isPackaged: false },
+      ipcMain: { handle: (name, fn) => (handlers[name] = fn) },
+      dialog: {
+        showOpenDialog: async () => ({ filePaths: ["fixture.ini"] }),
+        showMessageBox: async (_, opts) => {
+          confirmation = opts;
+          return { response: 1 };
+        },
+      },
+    },
+    "node:path": { join: () => executable },
+    "./engine.cjs": {
+      ...engine,
+      sliceNative: async (...args) => {
+        const result = await engine.sliceNative(...args);
+        source = result.bytes;
+        return result;
+      },
+    },
+  };
+  runInNewContext(await readFile("./desktop.cjs", "utf8"), {
+    module,
+    __dirname: ".",
+    require: (n) => mocks[n] || require(n),
+  });
+  module.exports(window);
+  const p = { ...part("Box"), w: 12, d: 12, h: 1 };
+  const job = {
+    project: { bed: "Prusa XL 2T", version: 1, parts: [p] },
+    slots: { [p.color]: 1 },
+    width: 45,
+    rates: [1200, 1200],
+  };
+  const result = await handlers["job:slice"](event, job);
+  assert.ok(!result.error, result.error);
+  const status = await handlers["job:network"](event, { target });
+  assert.ok(status.token, status.error);
+  const receipt = await handlers["job:network"](event, {
+    target,
+    token: status.token,
+  });
+  assert.ok(receipt.file, receipt.error);
+  assert.ok(
+    confirmation.message.includes(target.host) &&
+      confirmation.message.includes(job.project.bed),
+  );
+  assert.equal(confirmation.defaultId, 0);
+  assert.equal(received.print, "false");
+  assert.equal(received.select, "false");
+  assert.deepEqual(received.bytes, Buffer.from(source));
+  console.log(
+    "Loopback G-code verified",
+    source.length,
+    "bytes",
+    result.report.layers,
+    "layers",
+  );
+} finally {
+  server.close();
+}

@@ -1,10 +1,18 @@
 const { dialog, ipcMain } = require("electron");
 const { join } = require("node:path");
 const fs = require("node:fs/promises");
-const { sliceNative, sliceResin } = require("./engine.cjs");
+const { randomUUID } = require("node:crypto");
+const {
+  sliceNative,
+  sliceResin,
+  destination,
+  printerStatus,
+  uploadJob,
+} = require("./engine.cjs");
 module.exports = function install(win) {
   let executable,
     output,
+    checked,
     busy = false;
   async function pick(title, ext) {
     const { filePaths } = await dialog.showOpenDialog(win, {
@@ -19,6 +27,7 @@ module.exports = function install(win) {
     if (e.sender !== win.webContents || busy) return { error: "Slicer busy." };
     busy = true;
     output = null;
+    checked = null;
     try {
       executable = join(
         require("electron").app.isPackaged
@@ -43,10 +52,58 @@ module.exports = function install(win) {
         await fs.readFile(config, "utf8"),
         job,
       );
-      output = { bytes, ext: "gcode" };
+      output = { bytes, ext: "gcode", printer: job.project.bed };
       return { report };
     } catch (err) {
       return { error: String(err.stderr || err.message).slice(0, 650) };
+    } finally {
+      (checked, (busy = false));
+    }
+  });
+  ipcMain.handle("job:network", async (e, { target, token }) => {
+    if (e.sender !== win.webContents || busy || output?.ext !== "gcode")
+      return { error: "Slice a native FDM job first." };
+    busy = true;
+    const prior = checked;
+    checked = null;
+    try {
+      const origin = destination(target);
+      if (token === undefined) {
+        const status = await printerStatus(target);
+        checked = {
+          origin,
+          service: target.service,
+          token: randomUUID(),
+          expires: Date.now() + 120000,
+        };
+        return { ...status, token: checked.token };
+      }
+      if (
+        !prior ||
+        prior.token !== token ||
+        prior.origin !== origin ||
+        prior.service !== target.service ||
+        Date.now() > prior.expires
+      )
+        throw Error("Check the destination again before uploading.");
+      const { response } = await dialog.showMessageBox(win, {
+        type: "question",
+        title: "Upload G-code for review",
+        message:
+          "Upload the current " + output.printer + " slice to " + origin + "?",
+        detail:
+          target.service +
+          " · " +
+          output.bytes.length +
+          " bytes. Confirm the server and printer match. This saves a file without requesting a print.",
+        buttons: ["Cancel", "Upload file"],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      if (response !== 1) return { error: "Upload cancelled." };
+      return await uploadJob(target, output);
+    } catch (error) {
+      return { error: error.message };
     } finally {
       busy = false;
     }
