@@ -13,7 +13,7 @@ function Assert-Rejected {
     }
     throw "Expected rejection matching $Reason"
 }
-foreach ($scriptName in 'release-windows.ps1','verify-windows.ps1','release-policy.ps1') {
+foreach ($scriptName in 'release-windows.ps1','verify-windows.ps1','printer-trial.ps1','release-policy.ps1') {
     $parseErrors = $null
     $null = [System.Management.Automation.Language.Parser]::ParseFile(
         (Join-Path $PSScriptRoot $scriptName), [ref]$null, [ref]$parseErrors)

@@ -712,3 +712,9 @@ Subjective profile validation increased from 7.0 to 8.5 out of 10. Matching an e
 Nine invalid profile cases reached executable lookup under 1.53. All nine are rejected before launching the slicer under 1.54. Cases include oversized nominal and first layers, invalid percentages, nonpositive heights and incompatible per-tool limits. The same review passed all 31 nonempty tool selections on a synthetic five-nozzle configuration. Tests also cover parked nozzles, support and interface assignments, rafts and recalculation of percentage first layers after an override.
 
 Subjective profile validation improved from 8.5 to 8.8 out of 10. This preflight compares requested settings against declared limits. It cannot determine installed hardware, actual layer participation or every automatic slicer decision. Overall readiness stays at 8.7 pending hardware and Windows qualification.
+
+## 1.54 physical trial tooling
+
+Previously, the automated report ended at synthetic checks. The optional Windows trial workflow adds a separate pre-trial baseline, hashes of the build and print inputs, per-attempt shutdown observations, and per-axis accuracy and repeatability calculations. Twenty-one synthetic tests cover evidence handling and arithmetic. No physical printer was used. The Windows wrapper requires the trusted publisher check at preparation and review.
+
+Subjective traceability for physical trials rose from 3 to 7 out of 10. Records are unsigned and rely on operator observations. Overall readiness stays at 8.7 out of 10 pending independent Windows and hardware results.

@@ -1,0 +1,42 @@
+# Record a physical printer trial
+
+Use this optional Windows workflow to compare repeat prints of one reviewed job against criteria chosen before the trial. It records operator observations and checks file identity. It never sends commands to a printer. A result within criteria applies only to the recorded setup. It does not certify a machine, prove which files were used or confirm that observations are true.
+
+## Prepare
+
+1. Use a trusted matching checkout with Node 24 and dependencies installed with `npm ci`. Follow [Windows publisher verification](../../README.md#windows-publisher-verification) first. Keep the approved publisher fingerprint in `OMEGA_PUBLISHER_SHA256`. Test-signed preview installers cannot pass this step.
+2. Make a new private trial folder outside the repository. Copy [plan.json](plan.json) and [runs.json](runs.json) there. Use UTF-8. Keep file names unchanged.
+3. Fill in the plan. Use the exact native printer name from the candidate’s printer-checks.json. Record a local machine identifier, firmware version, material including batch, and measuring instrument. Set repeats to an integer from 2 to 1000. Enter the three nominal dimensions of the test part in X, Y, Z order. Set positive limits for absolute error and repeat spread in millimetres from your application requirements. Each must be smaller than the smallest nominal dimension.
+4. Save the exact final configuration and print file in the trial folder. Use independently reviewed production settings. **Never use repository fixtures or synthetic test output on hardware.** The recorder checks names and hashes. It cannot validate the contents or provenance of a print file.
+
+| Technology | Configuration | Job |
+| --- | --- | --- |
+| Native filament | profile.ini, single exported PrusaSlicer configuration including job overrides | job.gcode |
+| Prusa SL1 | settings.json | job.sl1 |
+| Prusa SL1S SPEED | settings.json | job.sl1s |
+
+For resin, include `printer`, normal exposure seconds as `normal`, initial exposure seconds as `bottom`, layer height in mm as `step` and the remaining effective settings in the JSON. The recorder checks the printer name and positive values for those three fields. It does not parse the resin archive.
+
+From the repository root run the following in PowerShell.
+
+```powershell
+$candidate = Read-Host 'Verified Windows candidate directory'
+$trial = Read-Host 'New private trial directory'
+./printer-trial.ps1 prepare $candidate $trial
+```
+
+Keep the resulting baseline.json in trusted storage alongside the original files. The baseline records SHA-256 hashes for the acceptance record, installer, plan, configuration and job. It is unsigned. Anyone able to replace the entire evidence set could alter it. Never run trial.mjs directly for acceptance because the Windows wrapper supplies the publisher and package verification.
+
+## Record and review
+
+Follow your approved print and inspection procedure. Enter one object in runs.json per attempt. Use a unique ID, operator identifier, notes and true or false for completed. Set heatersOff for filament or exposureStopped for resin from actual observation. Leave the irrelevant field null. For a completed print record three positive dimensions in X, Y, Z order. Use the same instrument and measurement locations on each part. For an incomplete print leave measuredMm null.
+
+If a trial must stop, retain the failed attempt. Do not restart a printer to fill the planned count. A partial series with at least one attempt can be reviewed. Missing observations must be resolved before evaluation.
+
+```powershell
+./printer-trial.ps1 review $candidate $trial
+```
+
+The review verifies the candidate again and compares all baseline hashes. Any mismatch stops review. A completed assessment writes review.json with the original inputs, observations, maximum absolute error and largest minus smallest dimension on each axis. A stopped series, failed print, failed shutdown observation or exceeded limit produces outside-criteria and a PowerShell error after saving the review. Equality to a limit is allowed. Less than two measurements leave spread undefined. These are simple repeatability checks with no statistical confidence claim.
+
+Keep all records private. Existing baseline and review files are never overwritten. Use a new directory after any change to the plan, settings, job or candidate.

@@ -1,0 +1,205 @@
+// Offline bookkeeping only. No printer connection or execution of job files.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { readFile, writeFile, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
+import { verifyFixtures } from "./fixture-policy.mjs";
+import { profileFor } from "./driver.mjs";
+
+async function hash(path) {
+  const meta = await stat(path);
+  assert(meta.isFile() && meta.size > 0, "Expected a nonempty file: " + path);
+  const h = createHash("sha256");
+  for await (const chunk of createReadStream(path)) h.update(chunk);
+  return h.digest("hex").toUpperCase();
+}
+const json = async (path) =>
+  JSON.parse((await readFile(path, "utf8")).replace(/^\uFEFF/, ""));
+const save = (path, obj) =>
+  writeFile(path, JSON.stringify(obj, null, 2) + "\n", { flag: "wx" });
+function labels(obj, keys) {
+  for (const key of keys)
+    assert(typeof obj[key] === "string" && obj[key].trim(), "Missing " + key);
+}
+function xyz(values, key) {
+  assert(
+    Array.isArray(values) &&
+      values.length === 3 &&
+      values.every((n) => Number.isFinite(n) && n > 0),
+    "Invalid " + key + " XYZ measurements",
+  );
+}
+export function evaluate(plan, runs) {
+  assert(
+    Array.isArray(runs) && runs.length > 0 && runs.length <= plan.repeats,
+    "Record each planned attempt",
+  );
+  const ids = new Set();
+  const measured = [];
+  const issues = runs.length < plan.repeats ? ["Trial stopped early"] : [];
+  const observed = plan.technology === "FDM" ? "heatersOff" : "exposureStopped";
+  for (const run of runs) {
+    labels(run, ["id", "operator", "notes"]);
+    const id = run.id.trim().toLowerCase();
+    assert(!ids.has(id), "Duplicate trial ID");
+    ids.add(id);
+    for (const field of ["completed", observed]) {
+      assert(typeof run[field] === "boolean", "Missing observation: " + field);
+      if (!run[field]) issues.push(run.id + " failed " + field);
+    }
+    if (!run.completed) continue;
+    xyz(run.measuredMm, "actual");
+    measured.push(run.measuredMm);
+  }
+  const axes = plan.nominalMm.map((nominal, i) => {
+    const values = measured.map((v) => v[i]);
+    const errors = values.map((v) => Math.abs(v - nominal));
+    const maxErrorMm = values.length ? Math.max(...errors) : null;
+    const spreadMm =
+      values.length > 1 ? Math.max(...values) - Math.min(...values) : null;
+    const axis = "XYZ"[i];
+    if (maxErrorMm !== null && maxErrorMm > plan.toleranceMm + 1e-9)
+      issues.push(axis + " exceeds tolerance");
+    if (spreadMm !== null && spreadMm > plan.maxSpreadMm + 1e-9)
+      issues.push(axis + " exceeds repeatability limit");
+    return { axis, maxErrorMm, spreadMm };
+  });
+  return {
+    outcome: issues.length ? "outside-criteria" : "within-criteria",
+    axes,
+    issues,
+  };
+}
+export async function trial(action, candidate, folder) {
+  assert(["prepare", "review"].includes(action), "Use prepare or review");
+  const file = (name) => join(folder, name);
+  const release = (name) => join(candidate, name);
+  const acceptance = await json(release("acceptance.json"));
+  const version = (await json(new URL("./package.json", import.meta.url)))
+    .version;
+  assert(
+    acceptance.schema === 2 && acceptance.version === version,
+    "Wrong candidate version",
+  );
+  const report = await json(release("printer-checks.json"));
+  assert(
+    report.host === "win32" &&
+      report.version === version &&
+      report.schema === 1 &&
+      report.nativeProfiles === 6,
+    "Expected Windows printer checks",
+  );
+  assert.equal(
+    await hash(release("printer-checks.json")),
+    acceptance.printerReportSha256,
+    "Printer checks changed",
+  );
+  verifyFixtures(report.printers);
+  const planSha256 = await hash(file("plan.json"));
+  const plan = await json(file("plan.json"));
+  labels(plan, ["printer", "machineId", "firmware", "material", "instrument"]);
+  const row = report.printers.find(
+    (p) => p.printer === plan.printer && p.level === "native-slice",
+  );
+  assert(row, "Choose a native printer configuration");
+  xyz(plan.nominalMm, "nominal");
+  assert(
+    plan.nominalMm.every((v, i) => v <= row.buildVolumeMm[i]),
+    "Nominal dimensions exceed build volume",
+  );
+  assert(
+    Number.isInteger(plan.repeats) && plan.repeats >= 2 && plan.repeats <= 1000,
+    "Plan 2 to 1000 repeats",
+  );
+  for (const key of ["toleranceMm", "maxSpreadMm"])
+    assert(
+      Number.isFinite(plan[key]) &&
+        plan[key] > 0 &&
+        plan[key] < Math.min(...plan.nominalMm),
+      "Invalid " + key,
+    );
+  const fdm = row.technology === "FDM";
+  const profile = file(fdm ? "profile.ini" : "settings.json");
+  const job = file("job." + (fdm ? "gcode" : row.native[0].format));
+  if (fdm) {
+    assert((await stat(profile)).size <= 2000000, "Profile too large");
+    const ini = await readFile(profile, "utf8");
+    assert(
+      !/Incomplete synthetic configuration/i.test(ini),
+      "Synthetic fixture",
+    );
+    profileFor(plan.printer, ini);
+    assert.notEqual(
+      await hash(profile),
+      await hash(new URL("./fixture.ini", import.meta.url)),
+      "Synthetic fixture",
+    );
+  } else {
+    const settings = await json(profile);
+    assert.equal(settings.printer, plan.printer, "Resin settings mismatch");
+    for (const key of ["normal", "bottom", "step"])
+      assert(
+        Number.isFinite(settings[key]) && settings[key] > 0,
+        "Missing resin " + key,
+      );
+  }
+  const evidence = {
+    schema: 1,
+    version,
+    printer: plan.printer,
+    technology: row.technology,
+    acceptanceSha256: await hash(release("acceptance.json")),
+    installerSha256: acceptance.files.installer.sha256,
+    planSha256,
+    profileSha256: await hash(profile),
+    jobSha256: await hash(job),
+  };
+  assert.match(evidence.installerSha256, /^[A-F0-9]{64}$/);
+  assert.equal(
+    await hash(file("plan.json")),
+    planSha256,
+    "Plan changed during review",
+  );
+  if (action === "prepare") {
+    await save(file("baseline.json"), evidence);
+    return "Trial baseline recorded. No job was sent or certified.";
+  }
+  assert(
+    isDeepStrictEqual(evidence, await json(file("baseline.json"))),
+    "Candidate, plan, settings or print file changed",
+  );
+  const runsSha256 = await hash(file("runs.json"));
+  const runs = await json(file("runs.json"));
+  const result = evaluate({ ...plan, technology: row.technology }, runs);
+  assert.equal(
+    await hash(file("runs.json")),
+    runsSha256,
+    "Observations changed during review",
+  );
+  await save(file("review.json"), {
+    ...evidence,
+    scope: "Operator observations only. No automatic hardware qualification.",
+    reviewedUtc: new Date().toISOString(),
+    runsSha256,
+    plan,
+    runs,
+    ...result,
+  });
+  return result.outcome;
+}
+if (
+  process.argv[1] &&
+  pathToFileURL(process.argv[1]).href === import.meta.url
+) {
+  try {
+    const status = await trial(...process.argv.slice(2));
+    console.log(status);
+    if (status === "outside-criteria") process.exitCode = 2;
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}

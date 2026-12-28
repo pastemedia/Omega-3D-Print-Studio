@@ -1,0 +1,11 @@
+{
+  "printer": "",
+  "machineId": "",
+  "firmware": "",
+  "material": "",
+  "instrument": "",
+  "repeats": null,
+  "nominalMm": [null, null, null],
+  "toleranceMm": null,
+  "maxSpreadMm": null
+}

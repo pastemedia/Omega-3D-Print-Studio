@@ -701,6 +701,7 @@ $candidate = Read-Host 'Full path to the release directory'
 ```
 
 A successful check means the files pass this host's trust and identity checks. The report is an unsigned local record. It cannot independently attest to the build process or the installed payload. Test clean installation, upgrade with a saved project, offline slicing, uninstall and preservation of user files on Windows before distribution. Confirm publisher trust on a clean Windows host. The scripts do not publish artifacts.
+For repeatable physical measurements, use the [printer trial procedure and blank records](docs/trials/README.md). It checks the Windows candidate, job and settings again during review. Physical observations stay separate from the automated compatibility report.
 
 Run `./test-release-policy.ps1` in PowerShell for isolated policy tests using synthetic signature records. Windows supplies the trust decision during real verification. Internal preview builds remain reproducible without signing credentials using the separate preview script.
 
