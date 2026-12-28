@@ -646,3 +646,16 @@ test("flow calibration handles inherited values and rejects ambiguous lists", ()
       trialProfile(fixture, { extrusion_multiplier: value }, trial, 2),
     );
 });
+test("retraction posts leave the design intact, route to one tool and use bounded increments", () => {
+  const saved = structuredClone(dual);
+  const rt = { kind: "retract", tile: true, tool: 2, delta: -0.15 };
+  const result = flowJob(dual, slots, rt, 2);
+  assert.deepEqual(dual, saved);
+  const { boxes, tools, tower } = planPlate(result.project, result.slots);
+  assert.equal(tower, null);
+  assert.deepEqual(tools, [2]);
+  assert.equal(boxes[1].min.x - boxes[0].max.x, 22);
+  assert.equal(boxes[0].max.z, 12);
+  for (const delta of [NaN, 0.01, 0.31, -0.35, null, "0.1"])
+    assert.throws(() => flowJob(dual, slots, { ...rt, delta }, 2), /0.05/);
+});

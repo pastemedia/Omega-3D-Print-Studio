@@ -334,3 +334,61 @@ test("a hot bed or missing nozzle heat holds transfer independently", () => {
     "No explicit nozzle heating detected",
   ]);
 });
+import { retractionTrace, retractProfile } from "./retraction.mjs";
+const posts = {
+  kind: "retract",
+  tool: 2,
+  tile: true,
+  delta: 0.1,
+  adjusted: 0.85,
+};
+function countRetracts(lines, length = "0.85") {
+  const text =
+    start + lines + "\n; filament_retract_length = nil," + length + "\n";
+  const trace = retractionTrace(posts);
+  reviewPaths(text, "Prusa XL 2T", null, {}, trace);
+  return trace.verify(text);
+}
+test("retraction verification combines wipe moves, isolates tools and honours absolute E resets", () => {
+  const program =
+    "G1 X11 E1\nG1 E-.85\nT1\nG1 E-.25\nG1 X12 E-.60\nG1 E.85\nM82\nG92 E10\nG1 E9.15\nG1 E10\nG1 E9.5\nG1 E10\n;TYPE:Custom\nG1 E9.15";
+  assert.deepEqual(countRetracts(program), { matched: 2, other: 1 });
+  assert.throws(() => countRetracts(program, "1.1"), /did not confirm/);
+  assert.throws(() => countRetracts("G1 X11 E1\nT1\nG1 E-.85"), /Too few/);
+  assert.throws(() => countRetracts("M200 D1.75\nG1 X11 E1"), /M200/);
+});
+test("filament retraction overrides take priority without changing the other tool", () => {
+  const base = {
+    retract_length: "1.3,1.1",
+    filament_retract_length: "nil,0.75",
+  };
+  const result = retractProfile(
+    "filament_retract_length = nil,0.75\n",
+    base,
+    posts,
+    2,
+  );
+  assert.equal(result.ini, "filament_retract_length = nil,0.85\n");
+  assert.equal(result.report.source, "filament");
+  assert.equal(result.report.base, 0.75);
+  const inherited = retractProfile(
+    "",
+    { ...base, filament_retract_length: "0.9,nil" },
+    posts,
+    2,
+  );
+  assert.match(inherited.ini, /0.9,1.2/);
+  assert.equal(inherited.report.source, "printer");
+  for (const config of [
+    {},
+    { ...base, use_firmware_retraction: "1" },
+    { ...base, use_volumetric_e: "1" },
+    { retract_length: "2.5" },
+    { retract_length: "bad" },
+  ])
+    assert.throws(() => retractProfile("", config, posts, 2));
+  assert.throws(
+    () => retractProfile("", base, { ...posts, expectedBase: 1.1 }, 2),
+    /changed/,
+  );
+});

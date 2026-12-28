@@ -111,7 +111,11 @@ module.exports = function install(win) {
         message:
           "Upload the current " +
           output.printer +
-          (output.trial?.tile ? " flow test tile" : " slice") +
+          (output.trial?.tile
+            ? output.trial.kind === "retract"
+              ? " retraction towers"
+              : " flow test tile"
+            : " slice") +
           " to " +
           origin +
           "?",
@@ -146,7 +150,9 @@ module.exports = function install(win) {
       defaultPath: held
         ? "review-only.gcode"
         : output.trial?.tile
-          ? "flow-tool-" +
+          ? (output.trial.kind === "retract"
+              ? "retraction-tool-"
+              : "flow-tool-") +
             output.trial.tool +
             "-" +
             output.trial.adjusted +

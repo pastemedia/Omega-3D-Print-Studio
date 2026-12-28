@@ -26,7 +26,7 @@ import {
   rebuild,
   ungroup,
 } from "./design.mjs";
-import { fromTriangles } from "./stl.mjs";
+import { measures, fromTriangles } from "./stl.mjs";
 import { machines, planPlate, calibration } from "./driver.mjs";
 import { importModels, to3MF } from "./formats.mjs";
 import { changeShape } from "./tools.mjs";
@@ -1332,10 +1332,15 @@ $("make").onclick = () => {
   ) as HTMLInputElement[];
   processFields.forEach((el) => (el.value = ""));
   let chosenBase: number | undefined;
-  const trialControls = ["flowEnable", "flowTool", "flowDelta", "flowTile"].map(
-    $,
-  );
-  const [flowEnable, flowTool, flowDelta, flowTile] = trialControls;
+  const trialControls = [
+    "flowEnable",
+    "flowTool",
+    "flowDelta",
+    "flowTile",
+    "trialKind",
+  ].map($);
+  const [flowEnable, flowTool, flowDelta, flowTile, trialKind] = trialControls;
+  trialKind.value = "flow";
   $("flowSetup").hidden = !machine;
   flowEnable.checked = false;
   flowTile.checked = true;
@@ -1372,10 +1377,20 @@ $("make").onclick = () => {
     try {
       const tuning = machine && flowEnable.checked;
       const tile = tuning && flowTile.checked;
+      const retract = trialKind.value === "retract";
+      flowDelta.step = retract ? "0.05" : "0.5";
+      flowDelta.min = retract ? "-0.3" : "-5";
+      flowDelta.max = retract ? "0.3" : "5";
+      $("deltaLabel").textContent = retract ? "Change · mm" : "Change · %";
+      $("testShape").textContent = retract
+        ? "Test only · Two 12 mm posts"
+        : "Test tile only · 30 × 30 × 2 mm";
       const flowTrial = tuning
         ? {
             tool: +flowTool.value,
-            percent: flowDelta.valueAsNumber,
+            ...(retract
+              ? { kind: "retract", delta: flowDelta.valueAsNumber }
+              : { percent: flowDelta.valueAsNumber }),
             tile: flowTile.checked,
             ...(chosenBase === undefined ? {} : { expectedBase: chosenBase }),
           }
@@ -1393,15 +1408,21 @@ $("make").onclick = () => {
         )
           field.parentElement.hidden = !!tile;
       $("routes").parentElement.querySelector("h3").textContent = tile
-        ? "Plate tools · inactive for tile"
+        ? "Plate tools · inactive during test"
         : "Body colour and tool";
       $("routes").hidden = !!tile;
       $("towerWidth").parentElement.hidden = !!tile || count === 1;
       $("flowAdvice").textContent = tile
         ? "Slice one tile per trial. Start at 0%, then compare ±2%. Four top layers, three bottom layers, 20% infill and no supports. Use the same profile."
         : "Applies to the current plate. The selected tool’s profile multiplier changes for this slice only.";
+      if (retract)
+        $("flowAdvice").textContent = tile
+          ? "Start at 0 mm change. Compare stringing across the 22 mm gap. Adjust by ±0.05 mm using the same profile."
+          : "Changes retraction for the selected tool on this plate. Speed and firmware stay unchanged.";
       $("native").textContent = tile
-        ? "Slice test tile"
+        ? retract
+          ? "Slice retraction posts"
+          : "Slice test tile"
         : "Slice with PrusaSlicer";
       $("jobCalibration").hidden = !machine || tile;
       const enabled = machine && !tile && scaleJob.checked;
@@ -1434,7 +1455,15 @@ $("make").onclick = () => {
         );
       const target = flowJob(project, slots, flowTrial, count);
       const estimate = tile
-        ? (1.8 * density * rates[flowTrial.tool - 1]) / 1000
+        ? ((retract
+            ? target.project.parts.reduce(
+                (sum, p) => sum + measures(mesh(p).geometry).volume / 1000,
+                0,
+              )
+            : 1.8) *
+            density *
+            rates[flowTrial.tool - 1]) /
+          1000
         : volumes.reduce(
             (n, v, i) =>
               n +
@@ -1462,7 +1491,9 @@ $("make").onclick = () => {
           tower.width +
           " mm wide. Confirm depth and clearance in slicer."
         : tile
-          ? "Test tile only · Tool " + flowTrial.tool + " · Design excluded"
+          ? (retract ? "Retraction posts · Tool " : "Test tile only · Tool ") +
+            flowTrial.tool +
+            " · Design excluded"
           : "Single tool · no tower";
       if (!bridge) {
         $("jobStatus").textContent =
@@ -1533,17 +1564,35 @@ $("make").onclick = () => {
           if (r.flowTrial) {
             const f = r.flowTrial;
             const note =
-              (f.tile ? "Tile" : "Plate") +
-              " · Tool " +
-              f.tool +
-              " · " +
-              (f.percent > 0 ? "+" : "") +
-              f.percent +
-              "% · " +
-              f.base +
-              " → " +
-              f.adjusted;
+              f.kind === "retract"
+                ? (f.tile ? "Posts" : "Plate") +
+                  " · Tool " +
+                  f.tool +
+                  " · " +
+                  f.source +
+                  " " +
+                  f.base +
+                  " → " +
+                  f.adjusted +
+                  " mm"
+                : (f.tile ? "Tile" : "Plate") +
+                  " · Tool " +
+                  f.tool +
+                  " · " +
+                  (f.percent > 0 ? "+" : "") +
+                  f.percent +
+                  "% · " +
+                  f.base +
+                  " → " +
+                  f.adjusted;
             $("cost").textContent += "\n" + note;
+            if (f.retractions)
+              $("cost").textContent +=
+                "\nRetractions · " +
+                f.retractions.matched +
+                " matched · " +
+                f.retractions.other +
+                " other distances";
             if (f.tile) {
               const row = document.createElement("div");
               row.textContent = note + " · " + r.grams[f.tool - 1] + " g";
@@ -1552,7 +1601,8 @@ $("make").onclick = () => {
               use.onclick = () => {
                 if (running) return;
                 flowTool.value = String(f.tool);
-                flowDelta.value = String(f.percent);
+                trialKind.value = f.kind ?? "flow";
+                flowDelta.value = String(f.delta ?? f.percent);
                 flowTile.checked = false;
                 chosenBase = f.base;
                 update();
@@ -1617,6 +1667,7 @@ $("make").onclick = () => {
   controls.forEach(
     (c) =>
       (c.oninput = () => {
+        if (c === trialKind) flowDelta.value = "0";
         if (trialControls.includes(c)) chosenBase = undefined;
         update();
       }),

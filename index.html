@@ -868,14 +868,21 @@
           </details>
           <div id="flowSetup">
             <label
-              ><input id="flowEnable" type="checkbox" /> Tune extrusion
-              multiplier</label
+              ><input id="flowEnable" type="checkbox" /> Calibrate flow or
+              retraction</label
             >
             <div id="flowFields" hidden>
+              <label
+                >Calibration<select id="trialKind">
+                  <option value="flow">Extrusion multiplier</option>
+                  <option value="retract">Retraction distance</option>
+                </select></label
+              >
               <section>
                 <label>Tool<select id="flowTool"></select></label>
                 <label
-                  >Change · %<input
+                  ><span id="deltaLabel">Change · %</span
+                  ><input
                     type="number"
                     id="flowDelta"
                     min="-5"
@@ -885,8 +892,10 @@
                 /></label>
               </section>
               <label
-                ><input type="checkbox" id="flowTile" /> Test tile only · 30 ×
-                30 × 2 mm</label
+                ><input type="checkbox" id="flowTile" />
+                <span id="testShape"
+                  >Test tile only · 30 × 30 × 2 mm</span
+                ></label
               >
               <p id="flowAdvice"></p>
               <div id="flowHistory"></div>
@@ -1007,7 +1016,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.29.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.30.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

@@ -300,3 +300,19 @@ The Windows PrusaSlicer 2.9.8 test under Wine used the synthetic two-tool fixtur
 The first browser review exposed a misleading zero-gram tower label and visible settings overridden by the tile. The revised panel hides those settings, reports no purge tower and restores the original pattern when returning to the plate. Tests cover invalid profiles, unexpected slicer metadata, trial selection, save names, upload confirmation and stale transfer tokens.
 
 Subjective flow calibration **5.5 → 7.8/10**. Overall readiness **8.7 → 8.7/10**. Verifying the numerical multiplier cannot establish that two trials used the same material, temperature, machine or firmware configuration. An operator still needs to compare the physical tiles.
+
+## 1.30.0 · Retraction distance trials
+
+OrcaSlicer’s retraction test provides the comparison task of checking stringing across an open gap. In 1.29 Omega could only use the supplied retraction settings. Version 1.30 generates two posts for one distance per file and reuses a selected distance on the production plate. It does not vary settings by height or evaluate strands automatically.
+
+The Windows PrusaSlicer 2.9.8 fixture under Wine used a printer value of 1.1 mm and a filament override of 0.75 mm on Tool 2. With +0.10 mm, the emitted override was 0.85 mm. A wipe divided some withdrawals across short moves, so the reviewer groups negative E changes until extrusion resumes. The test counted 190 matching groups across the post job. Reusing the setting on a two-tool plate produced seven matching groups and preserved Tool 1 at 0.95 mm. The separate browser trial inherited 0.8 mm from the printer and counted 248 matching groups at 0.9 mm.
+
+Subjective retraction calibration **3.0 → 7.5/10**. Overall engineering readiness **8.7 → 8.7/10**. The evidence covers command generation and replay. G-code cannot establish real filament displacement, stringing severity or print reliability. The adjustment requires explicit lengths, millimetre-based extrusion and slicer-controlled retraction.
+
+A sweep on the same relative-E profile illustrates why a single-line test is unreliable. The individual count checks each negative G1 extrusion delta in the print layers against the target within 0.001 mm. The grouped count uses the path reviewer. A grouped withdrawal can include several negative moves.
+
+| Requested distance | Negative moves | Individual matches | Matching groups | Other groups |
+| --- | ---: | ---: | ---: | ---: |
+| 0.65 mm | 408 | 123 | 190 | 0 |
+| 0.75 mm | 560 | 7 | 190 | 0 |
+| 0.85 mm | 637 | 7 | 190 | 0 |

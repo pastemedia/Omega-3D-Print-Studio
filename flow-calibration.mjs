@@ -3,23 +3,43 @@ import { part } from "./model.mjs";
 export function flowJob(project, slots, trial, tools) {
   if (!trial) return { project, slots };
   const { tool, percent, tile } = trial;
+  const retract = trial.kind === "retract";
   if (
     !Number.isInteger(tools) ||
     !Number.isInteger(tool) ||
     tool < 1 ||
     tool > tools ||
     typeof tile !== "boolean" ||
-    !Number.isFinite(percent) ||
-    Math.abs(percent) > 5 ||
-    !Number.isInteger(percent * 2)
+    (retract
+      ? !Number.isFinite(trial.delta) ||
+        Math.abs(trial.delta) > 0.3 ||
+        !Number.isInteger(trial.delta * 20)
+      : !Number.isFinite(percent) ||
+        Math.abs(percent) > 5 ||
+        !Number.isInteger(percent * 2))
   )
     throw Error(
-      "Choose an available tool and a change from −5 to +5% in 0.5% steps.",
+      retract
+        ? "Choose a tool and change from −0.30 to +0.30 mm in 0.05 mm steps."
+        : "Choose an available tool and a change from −5 to +5% in 0.5% steps.",
     );
   if (!tile) {
     if (!project.parts.some((p) => slots[p.color] === tool))
       throw Error("Choose a tool assigned to this plate.");
     return { project, slots };
+  }
+  if (retract) {
+    const parts = [-15, 15].map((x) => ({
+      ...part("Cylinder"),
+      x,
+      w: 8,
+      d: 8,
+      h: 12,
+    }));
+    return {
+      project: { version: 1, bed: project.bed, parts },
+      slots: { [parts[0].color]: tool },
+    };
   }
   const sample = { ...part("Box"), w: 30, d: 30, h: 2 };
   return {

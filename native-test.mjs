@@ -55,6 +55,47 @@ const flowRatio =
   higherTile.report.path.peakFlow / baselineTile.report.path.peakFlow;
 assert.ok(Math.abs(flowRatio - 1.02) < 0.001);
 console.log("Tool 2 tile peak flow ratio", flowRatio);
+const posts = await sliceNative(
+  exe,
+  ini +
+    "\nretract_length = 1.3,1.1\nfilament_retract_length = nil,0.75\nwipe = 1,1\n",
+  {
+    ...job,
+    flowTrial: { kind: "retract", tool: 2, tile: true, delta: 0.1 },
+  },
+);
+assert.equal(posts.report.flowTrial.adjusted, 0.85);
+assert.ok(posts.report.flowTrial.retractions.matched >= 50);
+assert.equal(posts.report.tower, null);
+assert.match(
+  posts.bytes.toString(),
+  /^; filament_retract_length = nil,0\.85$/m,
+);
+console.log("Tool 2 retraction posts", posts.report.flowTrial);
+const reuse = await sliceNative(
+  exe,
+  ini + "\nretract_length = 1.3,1.1\nfilament_retract_length = 0.95,0.75\n",
+  {
+    ...job,
+    flowTrial: {
+      kind: "retract",
+      tool: 2,
+      tile: false,
+      delta: 0.1,
+      expectedBase: posts.report.flowTrial.base,
+    },
+  },
+);
+assert.ok(reuse.report.tower);
+assert.match(
+  reuse.bytes.toString(),
+  /^; filament_retract_length = 0\.95,0\.85$/m,
+);
+assert.equal(reuse.report.flowTrial.adjusted, posts.report.flowTrial.adjusted);
+console.log(
+  "Two-tool plate after retraction trial",
+  reuse.report.flowTrial.retractions,
+);
 const compensatedJob = {
   ...job,
   project: { ...job.project, parts: [{ ...parts[0], h: 20 }] },

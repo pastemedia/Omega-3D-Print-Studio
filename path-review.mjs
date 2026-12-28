@@ -180,6 +180,7 @@ function replay(text, s, events) {
       z = s.Z;
     const delta = "E" in p ? (s.relativeE ? p.E : p.E - s.E) : 0;
     s.E += delta;
+    events.trace?.move(delta, s);
     for (const axis of ["X", "Y", "Z"])
       if (axis in p) {
         if (!s.relative) s[axis] = p[axis];
@@ -305,7 +306,7 @@ function flowSettings(text, profile, tools) {
     };
   });
 }
-export function reviewPaths(text, printer, tower = null, profile = {}) {
+export function reviewPaths(text, printer, tower = null, profile = {}, trace) {
   // A bare carriage return can hide a command inside the previous comment.
   if (/\r(?!\n)/.test(text)) text = text.replace(/\r(?!\n)/g, "\n");
   const machine = machines[printer];
@@ -348,6 +349,7 @@ export function reviewPaths(text, printer, tower = null, profile = {}) {
     layers: 0,
   };
   replay(text, state, {
+    trace,
     layer(index, s) {
       if (layers.length >= 20000) throw Error("Too many layers to review.");
       summary.flowLayers.push({

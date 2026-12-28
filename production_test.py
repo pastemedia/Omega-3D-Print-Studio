@@ -16,7 +16,7 @@ def slice_job(job):
 const {sliceNative,sliceResin}=require('./engine.cjs')
 const fs=require('node:fs')
 const job=JSON.parse(fs.readFileSync(0,'utf8'))
-const task=job.format==='resin'?sliceResin(process.argv[1],job):sliceNative(process.argv[1],fs.readFileSync('fixture.ini','utf8').replace('end_gcode = M104 S0',job.testShutdown?'end_gcode = M104 T0 S0\\\\nM104 T1 S0\\\\nM140 S0':'end_gcode = M104 T0 S200'),job)
+const task=job.format==='resin'?sliceResin(process.argv[1],job):sliceNative(process.argv[1],(fs.readFileSync('fixture.ini','utf8')+'\\nretract_length = 0.9,0.8\\n').replace('end_gcode = M104 S0',job.testShutdown?'end_gcode = M104 T0 S0\\\\nM104 T1 S0\\\\nM140 S0':'end_gcode = M104 T0 S200'),job)
 task.then(({report,layer})=>{
  const previews={}
  if(layer)for(const i of [1,report.path.layers,report.path.peakLayer,...report.path.flowLayers.flatMap((r,i)=>r.over?[i+1]:[])]){
@@ -175,6 +175,23 @@ with sync_playwright() as p:
     page.click('#native')
     page.wait_for_selector('#saveJob:enabled')
     assert 'Plate · Tool 2 · +2%' in page.inner_text('#cost')
+    page.select_option('#trialKind','retract')
+    assert page.input_value('#flowDelta')=='0'
+    page.check('#flowTile')
+    page.fill('#flowDelta','0.4')
+    assert page.is_disabled('#native')
+    page.fill('#flowDelta','0.1')
+    page.click('#native')
+    page.wait_for_selector('#saveJob:enabled')
+    assert 'Posts · Tool 2 · printer 0.8 → 0.9 mm' in page.inner_text('#cost')
+    assert 'matched' in page.inner_text('#cost')
+    page.click('#process summary')
+    page.locator('#flowSetup').scroll_into_view_if_needed()
+    page.screenshot(path='dist/Retraction.png')
+    page.locator('#flowHistory button').first.click()
+    assert page.is_disabled('#saveJob')
+    assert not page.is_checked('#flowTile')
+    assert page.input_value('#trialKind')=='retract'
     page.fill('#jobX','20')
     assert page.is_disabled('#saveJob')
     page.locator('#prices input').first.fill('1900')

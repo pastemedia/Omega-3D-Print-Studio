@@ -1,3 +1,4 @@
+import { retractProfile, retractionTrace } from "./retraction.mjs";
 import { flowJob, trialProfile, confirmFlow } from "./flow-calibration.mjs";
 import { reviewPaths } from "./path-review.mjs";
 import { execFile } from "node:child_process";
@@ -34,12 +35,9 @@ export async function sliceNative(
         support_material: "0",
       };
     }
-    const changed = trialProfile(
-      ini,
-      profileFor(project.bed, ini),
-      flowTrial,
-      tools,
-    );
+    const changed = (
+      flowTrial.kind === "retract" ? retractProfile : trialProfile
+    )(ini, profileFor(project.bed, ini), flowTrial, tools);
     ini = changed.ini;
     trial = changed.report;
   }
@@ -101,8 +99,11 @@ export async function sliceNative(
     if ((await stat(path)).size > 192e6) throw Error("Output exceeds 192 MB.");
     const bytes = await readFile(path);
     const text = bytes.toString();
-    if (trial) confirmFlow(text, conf);
-    const paths = reviewPaths(text, project.bed, tower, conf);
+    const trace =
+      trial?.kind === "retract" ? retractionTrace(trial) : undefined;
+    if (trial && !trace) confirmFlow(text, conf);
+    const paths = reviewPaths(text, project.bed, tower, conf, trace);
+    if (trace) trial.retractions = trace.verify(text);
     const stats = parseStats(text, plan, rates);
     return {
       bytes,
