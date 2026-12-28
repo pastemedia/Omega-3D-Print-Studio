@@ -555,11 +555,16 @@
         ><input type="checkbox" id="guardTravel" disabled /> Also check straight
         travel</label
       >
+      <label class="guardOption"
+        ><input type="checkbox" id="guardRotation" disabled /> Also check
+        rotation paths</label
+      >
       <p>
         For this session · Check final positions after mate edits, numeric part
         edits and Drop to bed. Straight travel covers X, Y, Base Z and Drop to
-        bed. It blocks moves starting in overlap. Contact is allowed. Rotational
-        paths are unchecked.
+        bed. Rotation follows the entered change to X rotation, Y rotation or Z
+        axis. Both path checks block starting overlaps. Unresolved rotational
+        contact also holds the edit. Mate paths are unchecked.
       </p>
       <p id="joining"></p>
       <details id="loopPanel">
@@ -1086,7 +1091,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.37.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.38.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

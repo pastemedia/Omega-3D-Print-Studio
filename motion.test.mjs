@@ -539,3 +539,82 @@ test("a translating assembly checks each member against an outside obstacle", ()
     { a: 1, b: 2, path: "Path crosses material" },
   ]);
 });
+import { rotationHits } from "./rotation-guard.mjs";
+import { moveGroup } from "./design.mjs";
+function spin(parts, field, value) {
+  const after = structuredClone(parts);
+  moveGroup(after, 0, field, value);
+  return rotationHits(k, parts, after, { index: 0, field, value });
+}
+test("rotation guard catches signed intermediate crossings on three axes and clears reverse arcs", () => {
+  for (const field of ["angle", "pitch", "roll"])
+    for (const sign of [-1, 1])
+      for (const degree of [8, 26, 57, 83]) {
+        const arm = {
+          ...box(0),
+          w: field === "roll" ? 1 : 100,
+          d: field === "roll" ? 100 : 1,
+          h: 1,
+          z: 40,
+        };
+        const theta = (sign * degree * Math.PI) / 180;
+        const c = 42 * Math.cos(theta),
+          s = 42 * Math.sin(theta);
+        const obstacle = {
+          ...box(0),
+          w: 1,
+          d: 1,
+          h: 1,
+          x: field === "roll" ? 0 : c,
+          y: field === "roll" ? c : field === "angle" ? s : 0,
+          z: 40 + (field === "angle" ? 0 : field === "pitch" ? -s : s),
+        };
+        const parts = [arm, obstacle];
+        const after = structuredClone(parts);
+        moveGroup(after, 0, field, sign * 90);
+        assert.deepEqual(guardOverlaps(k, parts, after), []);
+        assert.match(
+          spin(parts, field, sign * 90)[0].path,
+          /Rotation overlaps/,
+        );
+        assert.deepEqual(spin(parts, field, -sign * 90), []);
+      }
+});
+test("full turns retain the entered path and an off-centre group member can cause a collision", () => {
+  const parts = [
+    { ...box(0), group: 1 },
+    { ...box(40), group: 1 },
+    { ...box(0), y: 40 },
+  ];
+  for (const degrees of [180, 360, -360, 720]) {
+    const hits = spin(parts, "angle", degrees);
+    assert.deepEqual(
+      hits.map((h) => [h.a, h.b]),
+      [[1, 2]],
+    );
+    assert.match(hits[0].path, /Rotation overlaps/);
+  }
+  assert.deepEqual(spin(parts, "angle", -90), []);
+  assert.throws(
+    () =>
+      rotationHits(k, parts, parts, { field: "angle", index: 0, value: 90 }),
+    /rigid rotation/,
+  );
+});
+test("rotation distinguishes starting overlap, unresolved face contact and a separated tilted group", () => {
+  assert.match(
+    spin([box(0), box(8)], "angle", 90)[0].path,
+    /Already overlapping/,
+  );
+  assert.match(
+    spin([box(0), { ...box(0), z: 10 }], "angle", 10)[0].path,
+    /unresolved/,
+  );
+  const p = [
+    { ...box(0), group: 1, angle: 32, pitch: 24, roll: 16 },
+    { ...box(25), group: 1 },
+    box(200),
+  ];
+  for (const field of ["angle", "pitch", "roll"])
+    assert.deepEqual(spin(p, field, 73), []);
+});

@@ -1,3 +1,4 @@
+import { rotationHits } from "./rotation-guard.mjs";
 import { translationHits } from "./translation-guard.mjs";
 import { guardOverlaps } from "./overlap-guard.mjs";
 import { compareFits } from "./fit-check.mjs";
@@ -31,9 +32,11 @@ onmessage = async ({
       const blocked = guardOverlaps(k, guard.before, guard.after);
       postMessage({
         blocked:
-          blocked.length || !guard.travel
-            ? blocked
-            : translationHits(k, guard.before, guard.after),
+          !blocked.length && guard.rotation
+            ? rotationHits(k, guard.before, guard.after, guard.rotation)
+            : blocked.length || !guard.travel
+              ? blocked
+              : translationHits(k, guard.before, guard.after),
       });
       return;
     }

@@ -425,3 +425,20 @@ Run `node --test motion.test.mjs`. Tests also pass a cylinder and a hollow tube 
 Relative displacement reduces each pair to a moving mesh and a fixed one. For convex primitives the swept solid is the hull of the endpoints. For two concave meshes, the hull checks filter candidates before a boundary triangle sweep tests individual prisms. The check holds an unresolved move after 3,000 candidate prism tests or a 60-second worker timeout. The volume tolerance is 0.000001 mm³. Small and nearly parallel features remain sensitive to precision.
 
 Subjective straight-motion collision prevention **3.0 → 8.0/10**. Overall engineering readiness **8.7 → 8.7/10**. This adds protection for straight placement edits. Rotating linkages and toolhead motion need separate validation.
+
+## 1.38 rotational interference
+
+The reference workflow is stopping a CAD assembly edit when an intermediate angular position would intersect a stationary part. The results compare Omega modes using the same geometry. No competitor was timed.
+
+| Test | Outcome |
+| --- | --- |
+| Intersections between clear endpoints | Endpoint check 0/24, rotation check 24/24 |
+| Clear turns in the opposite direction | 24/24 accepted |
+| Off-centre member crossing at 180°, 360°, −360° and 720° of requested travel | 4/4 blocked |
+| Direct browser edit of example | 90° and 360° blocked, −90° allowed, undo verified |
+
+Run `node --test motion.test.mjs` for the geometry cases. The bar sweeps past a 1 mm obstacle at 8°, 26°, 57° and 83° in both directions about each axis. The tests also cover a starting overlap, a touching surface and tilted assembly members.
+
+The worker checks the solved pose against the requested rigid rotation. One revolution covers every pose of a longer turn about the same fixed axis. Disjoint projections along that axis skip an entire pair. For the remaining pairs, a point within radius R travels at most 2R sin(Δθ / 4) from the midpoint of an interval of angular width Δθ in radians. Gaps larger than that bound plus a numerical margin clear the interval. Otherwise Omega checks the two halves. It holds unresolved edits at 512 evaluations per pair, 4,096 per request, the numerical resolution limit or the 60-second timeout.
+
+Subjective rotation prevention **3.0 → 7.9/10**. Overall engineering readiness **8.7 → 8.7/10**. The method can conservatively reject contact. It does not provide the earliest time of impact or validate general joint motion.

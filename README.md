@@ -1,6 +1,16 @@
-# Omega 3D Print Studio Pro 1.37.0
+# Omega 3D Print Studio Pro 1.38.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.37.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.38.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Check rotation paths in 1.38
+
+In **Assemble**, enable **Block new or increased overlap** and **Also check rotation paths**. Edit **X rotation**, **Y rotation** or **Z axis** in the part inspector. Members of a rigid assembly turn together around the selected part’s centre. The entered change controls direction. Changing from 350° to 10° requests −340°.
+
+Open the [rotation example](examples/Rotation.omega3d). With the orange bar selected, enter 90° for **Z axis**. The bar clears the small obstacle at the end but intersects it at 45°. Entering 360° also catches the crossing. Try −90° from the original pose to turn the other way.
+
+![Rotation check identifying a pair that intersects at 45 degrees](docs/rotation.png)
+
+**Reading the result.** The angle shown is a position where the meshes overlap. The first point of contact may occur earlier. If an edit starts in overlap or the check cannot resolve a close pass, Omega holds the edit and keeps the original positions. Sustained contact such as a part resting against a plate can also cause a hold. The check uses the project’s triangle meshes and a limited computation budget. It does not cover rotation through mate controls, deformation or printer motion.
 
 ## Check straight travel in 1.37
 
@@ -12,7 +22,7 @@ Open **Assemble**, enable **Block new or increased overlap**, then choose **Also
 
 ![Straight travel blocked by three other parts](docs/travel.png)
 
-**Limits.** This option blocks relative motion starting in penetration, even when the destination is clear. Use the endpoint option alone to resolve an existing overlap. Face contact is allowed. A possible crossing means the geometry check was inconclusive and the move was held. Very thin features can fall below the triangle mesh or numerical tolerance. Rotations, shape changes and mate changes retain the endpoint check. This feature does not simulate printer-head travel.
+**Limits.** This option blocks relative motion starting in penetration, even when the destination is clear. Use the endpoint option alone to resolve an existing overlap. Face contact is allowed. A possible crossing means the geometry check was inconclusive and the move was held. Very thin features can fall below the triangle mesh or numerical tolerance. The separate rotation option covers angular fields. Shape changes and mate changes retain the endpoint check. This feature does not simulate printer-head travel.
 
 ## Block overlapping edits in 1.36
 

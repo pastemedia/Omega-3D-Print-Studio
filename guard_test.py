@@ -130,5 +130,25 @@ with sync_playwright() as p:
     page.get_by_text("Drop to bed", exact=True).click()
     page.wait_for_selector("#guardDialog", state="hidden")
     assert parts()[0]["z"] == 0
+    page.set_input_files("#file", "examples/Rotation.omega3d")
+    expect(width).to_have_value("100")
+    initial = parts()
+    page.click("#assembly")
+    page.check("#guardRotation")
+    page.click("#cancelJoin")
+    angle = page.get_by_label("Z axis", exact=True)
+    for degrees in ("90", "360"):
+        angle.fill(degrees)
+        angle.blur()
+        expect(page.locator("#guardStatus")).to_contain_text("Rotation overlaps at 45°")
+        page.screenshot(path="dist/Rotation.png")
+        page.click("#guardDismiss")
+        assert parts() == initial
+    angle.fill("-90")
+    angle.blur()
+    page.wait_for_selector("#guardDialog", state="hidden")
+    assert parts()[0]["angle"] == -90
+    page.click("#undo")
+    assert parts() == initial
     assert not errors, errors
     browser.close()

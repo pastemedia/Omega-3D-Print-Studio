@@ -181,13 +181,14 @@ function edit(fn: () => void, alreadySolved = false) {
   return true;
 }
 $("guardEnable").onchange = () => {
-  $("guardTravel").disabled = !$("guardEnable").checked;
+  $("guardRotation").disabled = $("guardTravel").disabled =
+    !$("guardEnable").checked;
   $("assembly").classList.toggle("active", $("guardEnable").checked);
   $("assembly").title = $("guardEnable").checked
     ? "Overlap check enabled for numeric and mate edits"
     : "Assembly constraints";
 };
-function propose(next, fit = false, translation = false) {
+function propose(next, fit = false, translation = false, rotation = undefined) {
   if (!$("guardEnable").checked || next.parts.length < 2) {
     if (edit(() => (project = next)) && fit) view();
     return;
@@ -208,6 +209,7 @@ function propose(next, fit = false, translation = false) {
       },
       refresh,
       translation && $("guardTravel").checked,
+      $("guardRotation").checked ? rotation : undefined,
     );
   } catch (e) {
     refresh();
@@ -470,7 +472,14 @@ function refresh() {
           }
           if (k !== "color" && $("guardEnable").checked) {
             syncInstances(test.parts, test.parts[selected]);
-            propose(test, false, ["x", "y", "z"].includes(k));
+            propose(
+              test,
+              false,
+              ["x", "y", "z"].includes(k),
+              ["angle", "pitch", "roll"].includes(k)
+                ? { index: selected, field: k, value: v }
+                : undefined,
+            );
             return;
           }
           edit(() => {

@@ -4,6 +4,7 @@ export function checkProposedEdit(
   commit,
   reset,
   travel = false,
+  rotation,
 ) {
   const $ = (id) => document.getElementById(id),
     dialog = $("guardDialog"),
@@ -20,9 +21,11 @@ export function checkProposedEdit(
     status.textContent = message;
     dismiss.textContent = "Close";
   };
-  status.textContent = travel
-    ? "Checking final positions and straight travel…"
-    : "Checking proposed positions across all parts…";
+  status.textContent = rotation
+    ? "Checking final positions and rotation…"
+    : travel
+      ? "Checking final positions and straight travel…"
+      : "Checking proposed positions across all parts…";
   dismiss.textContent = "Cancel edit";
   dismiss.onclick = () => {
     stop();
@@ -75,7 +78,7 @@ export function checkProposedEdit(
       () => fail("Mesh check timed out. Edit cancelled."),
       60000,
     );
-    worker.postMessage({ guard: { before, after, travel } });
+    worker.postMessage({ guard: { before, after, travel, rotation } });
   } catch {
     fail("Unable to start mesh check. Edit cancelled.");
   }
