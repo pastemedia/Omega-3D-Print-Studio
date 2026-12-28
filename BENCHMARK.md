@@ -773,3 +773,13 @@ Repeat the synthetic stress test with `node stress-xl.mjs "<path to prusa-slicer
 [Windows Server 2025 run 52370550172](https://github.com/pastemedia/Omega-3D-Print-Studio/actions/runs/52370550172) passed 402 Node tests, nine Python tests, 36 rejection cases and ten synthetic printer checks. After the 1.56 to 1.57 upgrade all 1,193 files matched the Windows staging tree. With the renderer offline, the installed app loaded two parts, exported a 24-triangle binary STL and generated a layer preview. The installed native slicer passed separately. Both project copies survived removal.
 
 My release readiness estimate rose from 8.7 to 9.0 out of 10 based on the installed workflow and the five-tool regression coverage. This is a judgment, not a measured print-quality score. The runner used software graphics and temporary test signing. For 9.5, verify the publisher signature on a clean Windows desktop, exercise hardware graphics and measure physical FDM and resin prints against reference slicers using the same machines and materials.
+
+### Distinguishing software rendering from a hardware trial
+
+Build with `npm run build` and run `python gpu_test.py` for the software control. To test a local desktop with a GPU, run `python gpu_test.py --hardware` from a visible session with Playwright Chromium installed. Use `--browser "C:\path\to\chrome.exe"` to select a compatible Chromium executable. The hardware mode leaves renderer selection to the browser. Keep the printed JSON and final result together.
+
+The probe reads the live WebGL 2 canvas and Chromium's graphics diagnostics before and after testing. Software or virtual renderers, absent driver information, mismatched vendor reports and unrecognized adapters cannot pass the hardware check. A hardware candidate requires consistent Intel, AMD or NVIDIA evidence. This conservative rule can exclude valid hybrid systems or privacy-restricted browsers. Confirm the active adapter independently using Windows Task Manager during strokes. Browser evidence alone cannot certify the installed Electron build or establish a frame rate.
+
+Run `python -m unittest test_graphics_probe` to check the classification rules. In Chromium 156 on Linux, SwiftShader reported WebGL enabled in the software control. The visible hardware trial also selected SwiftShader and was correctly rejected.
+
+All eight sculpt tools passed the software control with matching committed geometry and undo checks. No physical GPU result was obtained.

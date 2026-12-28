@@ -1,11 +1,27 @@
 from playwright.sync_api import sync_playwright
 from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
 from threading import Thread
+import argparse
 import json
+import shutil
+from pathlib import Path
+from graphics_probe import probe
+
+if not __debug__:
+    raise RuntimeError("Run with Python assertions enabled")
+parser = argparse.ArgumentParser()
+parser.add_argument("--hardware", action="store_true")
+parser.add_argument("--browser", default=shutil.which("chromium"))
+args = parser.parse_args()
+Path("dist").mkdir(exist_ok=True)
+
 with sync_playwright() as p:
     server=ThreadingHTTPServer(('127.0.0.1',0),SimpleHTTPRequestHandler)
     Thread(target=server.serve_forever,daemon=True).start()
-    browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox','--enable-unsafe-swiftshader'])
+    browser = p.chromium.launch(
+        executable_path=args.browser, headless=not args.hardware,
+        args=[] if args.hardware else ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+    )
     page=browser.new_page(viewport={'width':1400,'height':890})
     page.on('pageerror',lambda e:print(e))
     page.on('dialog',lambda d:(print(d.message),d.dismiss()))
@@ -37,6 +53,10 @@ with sync_playwright() as p:
     page.fill("#strength","5")
     page.fill("#radius","12")
     canvas=page.locator("main canvas")
+    graphics = probe(browser, canvas)
+    print(json.dumps(graphics), flush=True)
+    if args.hardware and graphics["classification"] != "hardware-candidate":
+        raise RuntimeError("Hardware acceleration could not be verified")
     b=canvas.bounding_box()
     x,y=b["x"]+b["width"]/2,b["y"]+b["height"]/2
     before=parts()
@@ -94,5 +114,7 @@ with sync_playwright() as p:
     page.mouse.up()
     assert parts()==before
     assert not errors,errors
+    assert probe(browser, canvas) == graphics, "Graphics context changed"
+    print("Eight sculpt tools passed:", graphics["classification"])
     browser.close()
     server.shutdown()
