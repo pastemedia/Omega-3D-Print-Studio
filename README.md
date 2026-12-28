@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.16.1
+# Omega 3D Print Studio Pro 1.17.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.16.1-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.17.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 ## G-code review in 1.16.1
 
@@ -86,7 +86,13 @@ Save an Omega project to keep the editable sequence. STEP carries the rebuilt ge
 
 **Edge fillet** opens a wireframe. Pick edges in the viewport or toggle them by approximate length in the list. Rotate to separate overlapping edges. Use the common radius or expand Individual start and end radii to override either endpoint on each selected edge. Blank fields inherit the common value. Direction follows the CAD edge parameter. The worker uses native feature geometry when available. For other bodies it sews the triangles and merges coplanar faces. The worker keeps the same CAD shape from picking through rounding. The former 600-triangle cutoff has been removed. Dense bodies can run out of memory or exceed the two-minute operation timeout. The normal 100,000-triangle project limit still applies. Small radii, tangent chains, disconnected shells and intersecting blends can fail. Undo restores the source feature. Save a copy before converting to mesh.
 
-**Mesh fillet** rounds convex creases directly on the triangle mesh. It merges collinear segments with matching adjacent planes and subtracts tapered arc cutters. This avoids CAD sewing on dense meshes. Select edges on the wireframe or browse in pages of 200. The radius fields use the mesh segment direction. Try a small radius first. A large cutter can reach nearby walls. Inspect intersections carefully and undo unwanted cuts. Concave edges and complex corner blends may require Edge fillet or manual modelling. The usual mesh size and operation limits apply.
+**Mesh fillet** now rounds straight inside and outside creases on a closed, consistently wound mesh. Inside edges appear violet and add material. Outside edges appear cyan and remove material. Selected edges turn amber. The dropdown filters the list without clearing existing selections. Click an edge on the wireframe or use the list, which shows up to 200 edges per page.
+
+![Tapered inside fillet on an angle bracket](docs/inside-fillet.png)
+
+To reinforce an L-bracket, filter the list to **Inside**, select the corner and try a 2 mm radius. For a taper, expand **Individual start and end radii** and enter two values. The direction follows the mesh segment. **Apply to mesh** replaces the body with a solid mesh. Use Undo to restore it. The operation merges contiguous collinear edges with matching adjacent planes. Inside fillets compare the added volume with the expected tangent arc. A clearance warning leaves the part unchanged. Reduce the radius or apply fewer edges together.
+
+Check the result in layer preview. A nearby wall can interfere, especially with a large outside cutter. The volume check cannot guarantee clearance everywhere. Curved paths and coordinated blends where several edges meet remain limited. Try **Edge fillet** on a CAD feature.
 
 **Assembly updates** start with a tree of component relationships. The reference group stays anchored when joining two groups. Resize the reference or edit a feature and the connected components regenerate their positions. Side uses projected bounding widths along the original placement axis, which rotates with the group. Stack uses reference height. Concentric preserves vertical offset. Keep preserves the initial relative position. Choose Left, Side, Front, Back, Stack or Below to mate opposing bounds, or Center to coincide all three centres. Reopen Assemble to edit gaps and relative Z rotations. Rotations are measured from the reference component. Moving or rotating a component moves the whole group. Duplicate creates an independent copy. **Linked copy** shares the geometry definition across occurrences. Edit a dimension, native CAD feature or mesh on any instance to update its siblings and regenerate connected mates. Positions and colours remain local. Unlink separates the selection. Boolean operations consume the operands and produce a separate solid. Removing a component also removes its incident mates. Surviving connected groups retain their internal mates.
 

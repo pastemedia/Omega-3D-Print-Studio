@@ -199,3 +199,22 @@ console.log(
   "line",
   sourceLine,
 );
+
+// Slice a real tapered internal blend through the same engine used for the plate.
+const { bracketFixture } = await import("./bracket-fixture.mjs");
+const { fromTriangles } = await import("./stl.mjs");
+const bracket = bracketFixture(kernel);
+const inside = bracket({}).inside.indexOf(true);
+assert.ok(inside >= 0);
+const blended = fromTriangles(
+  kernel,
+  bracket({ chosen: [inside], radii: { [inside]: [1, 4] } }).points,
+);
+const blendJob = await sliceNative(exe, ini, {
+  ...job,
+  project: { ...job.project, parts: [blended] },
+  slots: { [blended.color]: 1 },
+});
+assert.equal(blendJob.report.layers, 100);
+for (const i of [1, 50, 100]) assert.ok(blendJob.layer(i).segments.length > 0);
+console.log("Tapered inside fillet", blendJob.report.layers, "layers");

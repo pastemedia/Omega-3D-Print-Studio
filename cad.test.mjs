@@ -567,3 +567,69 @@ test("linked history drives stack height and slices the new boss", () => {
   assert.equal(job.count, 165);
   for (const i of [0, 112, 135, 164]) assert.ok(layer(job, i).length > 0);
 });
+
+import { bracketFixture } from "./bracket-fixture.mjs";
+test("inside mesh fillets fill the tangent wedge with constant and tapered radii", () => {
+  const round = bracketFixture(k);
+  const { lines, inside } = round({});
+  assert.equal(lines.length, 18);
+  assert.equal(inside.filter(Boolean).length, 1);
+  const i = inside.indexOf(true);
+  assert.deepEqual(lines[i], [
+    [10, 10, 0],
+    [10, 10, 20],
+  ]);
+  for (const [r, s] of [
+    [2, 2],
+    [1, 4],
+    [4, 1],
+  ]) {
+    const result = round({ chosen: [i], radii: { [i]: [r, s] } });
+    const v = measures(mesh(fromTriangles(k, result.points)).geometry).volume;
+    const expected = (20 * (1 - Math.PI / 4) * (r * r + r * s + s * s)) / 3;
+    assert.ok(Math.abs(v - 10000 - expected) < expected * 0.005, String(v));
+  }
+  assert.throws(() => round({ chosen: [i], radius: 40 }), /clearance/);
+});
+test("separate inside and outside fillets may cancel in net volume", () => {
+  const round = bracketFixture(k);
+  const { inside, lines } = round({});
+  const outer = lines.findIndex(
+    ([a, b]) => a[0] === 0 && a[1] === 0 && b[0] === 0 && b[1] === 0,
+  );
+  assert.ok(outer >= 0);
+  const inner = inside.indexOf(true);
+  for (const chosen of [
+    [outer, inner],
+    [inner, outer],
+  ]) {
+    const result = round({ chosen, radius: 2 });
+    const solid = fromTriangles(k, result.points);
+    assert.ok(Math.abs(measures(mesh(solid).geometry).volume - 10000) < 0.001);
+    assert.ok(solid.faces.length > 100);
+  }
+});
+test("sloping bracket walls follow the actual included angle", () => {
+  for (const tip of [5, 10, 15, 20]) {
+    for (const [r, s] of [
+      [2, 2],
+      [1, 4],
+    ]) {
+      const round = bracketFixture(k, tip);
+      const i = round({}).inside.indexOf(true);
+      const result = round({ chosen: [i], radii: { [i]: [r, s] } });
+      const solid = fromTriangles(k, result.points);
+      const half = (Math.PI / 2 + Math.atan((tip - 10) / 20)) / 2;
+      const target =
+        ((20 * (r * r + r * s + s * s)) / 3) * (Math.tan(half) - half);
+      const gain =
+        measures(mesh(solid).geometry).volume - 20 * (500 + 10 * (tip - 10));
+      assert.ok(
+        Math.abs(gain - target) < target * 0.0065,
+        String(gain) + " vs " + target,
+      );
+      const job = prepare(project([solid]), 0.2);
+      assert.ok(layer(job, Math.floor(job.count / 2)).length > 0);
+    }
+  }
+});

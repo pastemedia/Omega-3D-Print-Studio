@@ -1,0 +1,79 @@
+from playwright.sync_api import sync_playwright, expect
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from threading import Thread
+import json
+
+with sync_playwright() as p:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), SimpleHTTPRequestHandler)
+    Thread(target=server.serve_forever, daemon=True).start()
+    browser = p.chromium.launch(
+        executable_path="/usr/bin/chromium",
+        args=["--no-sandbox", "--enable-unsafe-swiftshader"],
+    )
+    page = browser.new_page(viewport={"width": 1400, "height": 890})
+    page.on("pageerror", lambda e: print(e))
+    page.on("dialog", lambda d: (print(d.message), d.dismiss()))
+    page.set_default_timeout(30000)
+    page.goto(f"http://127.0.0.1:{server.server_port}")
+
+    def download(button):
+        with page.expect_download() as grab:
+            page.click(button)
+        return grab.value.path().read_bytes()
+
+    def parts():
+        return json.loads(download("#save"))["parts"]
+
+    page.click("#fresh")
+    page.get_by_text("Box", exact=True).click()
+    data = json.loads(download("#save"))
+    outline = [(0, 0), (30, 0), (30, 10), (10, 10), (10, 30), (0, 30)]
+    vertices = [
+        v for z in (0, 20) for x, y in outline for v in (x - 15, y - 15, z - 10)
+    ]
+    faces = []
+    for a, b, c in [(0, 1, 3), (1, 2, 3), (0, 3, 5), (3, 4, 5)]:
+        faces.extend([a, c, b, a + 6, b + 6, c + 6])
+    for i in range(6):
+        j = (i + 1) % 6
+        faces.extend([i, j, j + 6, i, j + 6, i + 6])
+    data["parts"][0].update(
+        kind="Solid", w=30, d=30, h=20, vertices=vertices, faces=faces
+    )
+    page.set_input_files(
+        "#file",
+        dict(
+            name="bracket.omega3d",
+            mimeType="application/octet-stream",
+            buffer=json.dumps(data).encode(),
+        ),
+    )
+    page.click("#meshRound")
+    page.wait_for_selector('#edgeMessage:has-text("18 edges")')
+    page.select_option("#edgeFilter", "outside")
+    expect(page.locator("#edgeList button")).to_have_count(17)
+    page.select_option("#edgeFilter", "inside")
+    inside = page.locator("#edgeList button")
+    expect(inside).to_have_count(1)
+    inside.click()
+    page.fill("#edgeRadius", "40")
+    page.click("#roundApply")
+    page.wait_for_selector('#edgeMessage:has-text("clearance")')
+    page.fill("#edgeRadius", "2")
+    page.select_option("#edgeFilter", "all")
+    expect(page.locator("#edgeList [data-side=inside]")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    page.click("#variable summary")
+    page.locator("#edgeSizes input").first.fill("1")
+    page.locator("#edgeSizes input").last.fill("4")
+    page.screenshot(path="dist/InsideFillet.png")
+    page.click("#roundApply")
+    page.wait_for_selector("#roundDialog", state="hidden")
+    result = parts()[0]
+    assert len(result["faces"]) > len(faces)
+    page.click("#undo")
+    assert parts()[0]["faces"] == faces
+    page.click("#redo")
+    assert parts()[0] == result
+    print("Inside fillet, retry, variable radius, undo and redo passed")

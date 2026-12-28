@@ -1754,7 +1754,7 @@ $("roundEdges").onclick = () => roundEdges(false);
 $("meshRound").onclick = () => roundEdges(true);
 function roundEdges(direct) {
   $("roundTitle").textContent = direct
-    ? "Mesh fillet · Convex creases"
+    ? "Mesh fillet · Inside and outside"
     : "Edge fillet";
   const dialog = $("roundDialog"),
     host = $("edgeView"),
@@ -1787,6 +1787,11 @@ function roundEdges(direct) {
   orbit.addEventListener("change", render);
   let timeout;
   let busy = false;
+  let inside: boolean[] = [];
+  const filter = $("edgeFilter");
+  filter.hidden = !direct;
+  filter.value = "all";
+  filter.disabled = true;
   const list = $("edgeList");
   list.replaceChildren();
   function fail(message) {
@@ -1809,6 +1814,8 @@ function roundEdges(direct) {
   dialog.onclose = () => {
     clearTimeout(timeout);
     worker.terminate();
+    filter.onchange = null;
+    $("edgeRadius").oninput = null;
     orbit.dispose();
     clear(lines);
     display.dispose();
@@ -1829,8 +1836,8 @@ function roundEdges(direct) {
       list.append(b);
     };
     if (offset) pageButton("Previous 200", offset - 200);
-    items.slice(offset, offset + 200).forEach((line, j) => {
-      const i = j + offset,
+    items.slice(offset, offset + 200).forEach(({ line, id }) => {
+      const i = id,
         b = document.createElement("button");
       const length = line
         .slice(1)
@@ -1840,6 +1847,15 @@ function roundEdges(direct) {
           0,
         );
       b.textContent = "Edge " + (i + 1) + "  ·  " + length.toFixed(2) + " mm";
+      if (direct) {
+        b.dataset.side = inside[i] ? "inside" : "outside";
+        b.textContent =
+          (inside[i] ? "Inside " : "Outside ") +
+          (i + 1) +
+          " · " +
+          length.toFixed(2) +
+          " mm";
+      }
       b.dataset.edge = i;
       b.setAttribute("aria-pressed", String(chosen.has(i)));
       b.onclick = () => toggle(i);
@@ -1856,11 +1872,18 @@ function roundEdges(direct) {
     else chosen.add(i);
     paint();
   }
+  function revisedRadius() {
+    if (!busy && chosen.size)
+      msg.textContent = "Radius changed · Apply to check clearance";
+  }
+  $("edgeRadius").oninput = revisedRadius;
   function paint() {
     $("edgeSizes").replaceChildren();
     for (const i of chosen) {
       const row = document.createElement("section");
-      row.append("Edge " + (i + 1));
+      row.append(
+        (direct ? (inside[i] ? "Inside " : "Outside ") : "Edge ") + (i + 1),
+      );
       for (const k of [0, 1]) {
         const field = document.createElement("input");
         field.type = "number";
@@ -1872,6 +1895,7 @@ function roundEdges(direct) {
         );
         field.value = radii[i]?.[k] ?? "";
         field.oninput = () => {
+          revisedRadius();
           radii[i] ??= [];
           radii[i][k] = field.value === "" ? undefined : field.valueAsNumber;
         };
@@ -1889,7 +1913,7 @@ function roundEdges(direct) {
       const color = new T.Color(),
         attr = batch.geometry.attributes.color;
       for (let i = 0; i < edgeCount; i++) {
-        color.set(chosen.has(i) ? 0xffb348 : 0x60d9e2);
+        color.set(chosen.has(i) ? 0xffb348 : inside[i] ? 0xd2a4ff : 0x60d9e2);
         color.toArray(attr.array, i * 6);
         color.toArray(attr.array, i * 6 + 3);
       }
@@ -1938,7 +1962,24 @@ function roundEdges(direct) {
     busy = false;
     if (data.lines) {
       edgeCount = data.lines.length;
-      showEdges(data.lines);
+      inside = data.inside ?? [];
+      const all = data.lines.map((line, id) => ({ line, id }));
+      showEdges(all);
+      if (direct) {
+        const count = inside.filter(Boolean).length;
+        filter.disabled = false;
+        filter.options[1].textContent = "Inside (" + count + ") · add material";
+        filter.options[2].textContent =
+          "Outside (" + (edgeCount - count) + ") · remove material";
+        filter.onchange = () =>
+          showEdges(
+            filter.value === "all"
+              ? all
+              : all.filter(
+                  ({ id }) => inside[id] === (filter.value === "inside"),
+                ),
+          );
+      }
       if (direct) {
         const geo = new T.BufferGeometry();
         geo.setAttribute(
@@ -1979,8 +2020,8 @@ function roundEdges(direct) {
       const solid = fromTriangles(kernel, data.points);
       const { x, y, z, color, angle, roll, pitch } = source;
       Object.assign(solid, { x, y, z, color, angle, roll, pitch });
-      edit(() => replaceBody(selected, solid));
-      dialog.close();
+      if (edit(() => replaceBody(selected, solid))) dialog.close();
+      else fail("Could not replace this body. Check assembly constraints.");
     } catch (e) {
       fail(e.message);
     }

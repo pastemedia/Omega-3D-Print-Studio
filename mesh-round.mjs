@@ -1,6 +1,6 @@
 import { Matrix4, Vector3, Triangle } from "three";
 
-// Extract convex creases directly on a consistently wound triangle soup.
+// Extract signed creases directly on a consistently wound triangle soup.
 // Join collinear segments only when both adjacent face planes agree.
 function creases(points) {
   const key = (v) =>
@@ -25,26 +25,29 @@ function creases(points) {
       }
       pending.delete(v + "|" + u);
       const z = b.clone().sub(a).normalize();
-      if (n.clone().cross(other).dot(z) < 1e-5) continue;
+      const bend = n.clone().cross(other).dot(z);
+      if (Math.abs(bend) < 1e-5) continue;
+      const inside = bend < 0;
       const x = n.clone().add(other).normalize(),
         half = n.angleTo(other) / 2;
+      if (inside) x.negate();
       if ([z.x, z.y, z.z].find((c) => Math.abs(c) > 1e-6) < 0) z.negate();
       const id = [
+        inside,
         key(z),
         key(x),
         key(a.clone().cross(z)),
         Math.round(half * 1e5),
       ].join("|");
       if (!groups.has(id)) groups.set(id, []);
-      groups
-        .get(id)
-        .push({
-          a: a.dot(z) < b.dot(z) ? a : b,
-          b: a.dot(z) < b.dot(z) ? b : a,
-          z,
-          x,
-          half,
-        });
+      groups.get(id).push({
+        a: a.dot(z) < b.dot(z) ? a : b,
+        b: a.dot(z) < b.dot(z) ? b : a,
+        z,
+        x,
+        half,
+        inside,
+      });
     }
   }
   const edges = [];
@@ -59,7 +62,7 @@ function creases(points) {
       }
     }
   }
-  if (!edges.length) throw Error("No convex creases found. Try Edge fillet.");
+  if (!edges.length) throw Error("No sharp creases found. Try Edge fillet.");
   return edges;
 }
 
@@ -67,7 +70,10 @@ export function meshRoundSession(k, points) {
   const edges = creases(points);
   return ({ chosen, radius, radii = {} }) => {
     if (!chosen)
-      return { lines: edges.map((e) => [e.a.toArray(), e.b.toArray()]) };
+      return {
+        inside: edges.map((e) => e.inside),
+        lines: edges.map((e) => [e.a.toArray(), e.b.toArray()]),
+      };
     const owned = [];
     const own = (m) => {
       owned.push(m);
@@ -80,9 +86,12 @@ export function meshRoundSession(k, points) {
         triVerts: Uint32Array.from({ length: points.length / 3 }, (_, i) => i),
       });
       let body = own(new k.Manifold(raw.merge()));
-      const volume = body.volume();
+      if (!chosen.length || new Set(chosen).size !== chosen.length)
+        throw Error("Select distinct edges.");
+      if (!(body.volume() > 0))
+        throw Error("Use a closed, outward-facing mesh.");
       for (const i of chosen) {
-        const { a, b, x, z, half } = edges[i];
+        const { a, b, x, z, half, inside } = edges[i];
         const [r, s] = radii[i] ?? [radius, radius];
         if (![r, s].every((v) => Number.isFinite(v) && v > 0))
           throw Error("Use positive radii.");
@@ -103,13 +112,32 @@ export function meshRoundSession(k, points) {
           k.Manifold.extrude([profile], a.distanceTo(b), 0, 0, [s / r, s / r]),
         );
         const tool = own(cutter.transform(matrix.elements));
-        body = own(body.subtract(tool));
+        const previous = body;
+        const before = body.volume();
+        body = own(inside ? body.add(tool) : body.subtract(tool));
+        const change = (body.volume() - before) * (inside ? 1 : -1);
+        // Materialize the Boolean before releasing its operands.
+        for (const operand of [previous, cutter, tool]) {
+          owned.splice(owned.indexOf(operand), 1);
+          operand.delete();
+        }
+        if (!(change > 1e-7))
+          throw Error("Edge " + (i + 1) + " produced no usable rounding.");
+        if (inside) {
+          // Tangent triangle minus the polygonal sector, integrated along a linear taper.
+          const area =
+            Math.tan(half) - (steps * Math.sin((2 * half) / steps)) / 2;
+          const expected =
+            (area * a.distanceTo(b) * (r * r + r * s + s * s)) / 3;
+          if (Math.abs(change - expected) > Math.max(1e-6, expected * 0.005))
+            throw Error(
+              "Inside edge " +
+                (i + 1) +
+                " lacks clearance. Reduce the radius or select fewer edges.",
+            );
+        }
       }
-      if (
-        body.isEmpty() ||
-        !(body.volume() < volume - 1e-7) ||
-        body.numTri() > 100000
-      )
+      if (body.isEmpty() || !(body.volume() > 0) || body.numTri() > 100000)
         throw Error("No usable rounding. Check edge selection and radius.");
       const data = body.getMesh(),
         out = new Float32Array(data.triVerts.length * 3);

@@ -26,7 +26,7 @@
       <button id="Sketch">Sketch</button><button id="Fillet">Fillet</button
       ><button id="Loft">Loft</button><button id="Sweep">Sweep</button>
       <button id="roundEdges">Edge fillet</button
-      ><button id="meshRound" title="Round convex mesh creases directly">
+      ><button id="meshRound" title="Round inside and outside mesh creases">
         Mesh fillet</button
       ><button id="assembly">Assemble</button
       ><button id="motion">Motion study</button>
@@ -138,7 +138,12 @@
     <dialog id="roundDialog">
       <section>
         <h3 id="roundTitle">Edge fillet</h3>
-        <span></span><button id="roundClose">Close</button>
+        <span></span
+        ><select id="edgeFilter" aria-label="Filter mesh edge list" hidden>
+          <option value="all">All edges</option>
+          <option value="inside">Inside · add material</option>
+          <option value="outside">Outside · remove material</option></select
+        ><button id="roundClose">Close</button>
       </section>
       <div id="edgeLayout">
         <div id="edgeView"></div>
@@ -895,7 +900,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.16.1
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.17.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

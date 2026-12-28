@@ -167,3 +167,18 @@ Against a diagnostic checklist of line, command, cause, location within the comm
 Compared with a release process that tests the exact artifacts intended for distribution, I rate package verification **6/10 before and 8/10 after**. The earlier Windows script checked signatures and ran the packaged slicer with the source engine. It now also checks the packaged version, main entry and 20 resource files against the build, then runs native slicing with the extracted engine. The release script still needs validation on a Windows signing host. A clean install, upgrade, launch, print and uninstall cycle remains outstanding.
 
 In a separate negative test, modifying one byte of the engine in a temporary archive stopped verification before launch. A simulated slicer supplied four malformed outputs to the extracted engine. It rejected a duplicate X value, a stacked movement after G90, a numbered emergency command and an emergency command after a carriage return in a comment. This complements the source parser tests. The resulting confidence applies to the tested cases only. Overall product assessment remains **8.7/10**.
+
+## 1.17 · Inside mesh fillets
+
+Using the variable fillets and coordinated corner blends in Fusion and SolidWorks as reference capabilities, I rate direct mesh filleting **5/10 before and 7/10 after**. This is a feature assessment. Previously the direct tool could only remove material from outside edges. It can now add a blend inside a corner, mix both operations and reject an inside blend whose added volume differs materially from the predicted polygonal wedge. Shared-vertex transitions, curved chains and reliable clearance over arbitrary meshes remain gaps. The overall studio rating stays **8.7/10**.
+
+The test bracket is 20 mm high. In the XY plane its outline in millimetres is (0,0), (30,0), (30,10), (10,10), (tip,30), (0,30). For the straight inside edge and a 1 to 4 mm linear radius taper, the ideal added volume is 140 × (tan(h) − h) mm³ where h is half the angle between outward normals in radians. The polygonal result includes small chord errors.
+
+| Tip X (mm) | Added volume (mm³) | Difference from circular blend |
+| ---: | ---: | ---: |
+| 5 | 16.608 | +0.64% |
+| 10 | 30.169 | +0.42% |
+| 15 | 52.349 | +0.28% |
+| 20 | 84.271 | +0.19% |
+
+The clearance check compares measured and predicted **polygonal** gain with a 0.5% tolerance and a 0.000001 mm³ absolute floor. This separate check cannot rule out local interference. The test suite also exercises an oversized 40 mm radius, opposite taper directions and equal additions and cuts in either order. Run `node --test cad.test.mjs` for geometry, `python fillet_test.py` after building for the editor, and `node verify-package.mjs` on a Windows build for the native slice. Test fixtures are for simulation only.
