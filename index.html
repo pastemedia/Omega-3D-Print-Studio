@@ -526,6 +526,11 @@
         </div>
       </div>
     </dialog>
+    <dialog id="guardDialog">
+      <h2>Interference check</h2>
+      <p id="guardStatus" role="status"></p>
+      <button id="guardDismiss">Cancel edit</button>
+    </dialog>
     <dialog id="assemblyReview">
       <section>
         <h2>Project interference</h2>
@@ -542,6 +547,15 @@
         <span></span><button id="cancelJoin">Close</button>
       </section>
       <button id="checkAssembly">Check all parts for interference</button>
+      <label class="guardOption"
+        ><input type="checkbox" id="guardEnable" /> Block new or increased
+        overlap</label
+      >
+      <p>
+        For this session · Checks final positions after mate edits, numeric part
+        edits and Drop to bed. Contact is allowed. Other tools and motion paths
+        are unchecked.
+      </p>
       <p id="joining"></p>
       <details id="loopPanel">
         <summary>Close a distance loop</summary>
@@ -1067,7 +1081,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.35.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.36.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

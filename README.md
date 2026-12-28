@@ -1,6 +1,18 @@
-# Omega 3D Print Studio Pro 1.35.0
+# Omega 3D Print Studio Pro 1.36.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.35.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.36.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Block overlapping edits in 1.36
+
+Open **Assemble** and enable **Block new or increased overlap**. The setting starts off and lasts for the current session, including when you open a different project. Leave it off when deliberately overlapping bodies for a Boolean operation.
+
+Omega first solves the proposed positions on a copy. It checks the mesh intersection volume for each candidate pair across the whole project. A new or larger intersection blocks the edit. Touching faces and unchanged or reduced overlap are allowed. A reduction in one pair cannot offset an increase in another. Cancel, incomplete geometry checks and timeouts leave the original design intact.
+
+Try [Coupled clearances](examples/Coupled-clearances.omega3d). Select Box 4 and change Width from 36 to 48 mm. The resulting movement of Box 2 would create 6,318 mm³ of overlap with Box 1. Omega lists the affected pair and retains the original width.
+
+![A mate edit blocked because three pairs would overlap](docs/guard.png)
+
+**Coverage.** Numeric part fields, Drop to bed, new mates including surface picks, mate angles, gap edits and distance loops. The check uses the final solved poses and a 0.000001 mm³ numerical tolerance. It cannot detect motion through a part on the way to a clear endpoint. Use the separate project review for other changes such as importing, sculpting or filleting. A minimum gap and the absence of overlap are separate requirements.
 
 ## Check the entire project for interference in 1.35
 

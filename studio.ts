@@ -1,3 +1,4 @@
+import { checkProposedEdit } from "./guard-panel.mjs";
 import { reviewAssembly } from "./assembly-review.mjs";
 import { replaceShape } from "./fillet-assembly.mjs";
 import { filletPreview } from "./fillet-preview.mjs";
@@ -142,7 +143,7 @@ $("home").onclick = () => view();
 $("topView").onclick = () => view([0, -0.00001, 1]);
 $("front").onclick = () => view([0, -1, 0]);
 $("fit").onclick = () => view(undefined, true);
-function edit(fn: () => void) {
+function edit(fn: () => void, alreadySolved = false) {
   const before = snapshot();
   const previousSelection = selected;
   const previous = project;
@@ -151,7 +152,7 @@ function edit(fn: () => void) {
     fn();
     if (previous === project && oldMembers.length > project.parts.length)
       detachRemoved(project.parts, oldMembers);
-    rebuild(project.parts);
+    if (!alreadySolved) rebuild(project.parts);
   } catch (error) {
     project = JSON.parse(before);
     selected = previousSelection;
@@ -178,6 +179,38 @@ function edit(fn: () => void) {
   future = [];
   refresh();
   return true;
+}
+$("guardEnable").onchange = () => {
+  $("assembly").classList.toggle("active", $("guardEnable").checked);
+  $("assembly").title = $("guardEnable").checked
+    ? "Overlap check enabled for numeric and mate edits"
+    : "Assembly constraints";
+};
+function propose(next, fit = false) {
+  if (!$("guardEnable").checked || next.parts.length < 2) {
+    if (edit(() => (project = next)) && fit) view();
+    return;
+  }
+  const source = project,
+    before = snapshot();
+  try {
+    rebuild(next.parts);
+    if (!valid(next) || JSON.stringify(next).length > 96000000)
+      throw Error("Edit exceeds project limits.");
+    checkProposedEdit(
+      project.parts,
+      next.parts,
+      () => {
+        if (source !== project || snapshot() !== before)
+          return alert("Project changed. Retry the edit.");
+        if (edit(() => (project = next), true) && fit) view();
+      },
+      refresh,
+    );
+  } catch (e) {
+    refresh();
+    alert(e.message);
+  }
 }
 function historyStep(from: string[], to: string[]) {
   if (!from.length) return;
@@ -433,6 +466,11 @@ function refresh() {
             );
             return;
           }
+          if (k !== "color" && $("guardEnable").checked) {
+            syncInstances(test.parts, test.parts[selected]);
+            propose(test);
+            return;
+          }
           edit(() => {
             if (rigid) moveGroup(project.parts, selected, k, v);
             else o[k] = v;
@@ -476,7 +514,9 @@ function refresh() {
             : Infinity,
         ),
       );
-      edit(() => moveGroup(project.parts, selected, "z", o.z - base));
+      const next = structuredClone(project);
+      moveGroup(next.parts, selected, "z", o.z - base);
+      propose(next);
     };
     editor.append(drop);
     fields("Appearance", ["color"], ["Body colour · 3MF material"]);
@@ -759,7 +799,7 @@ viewport.onclick = (e) => {
     try {
       const next = structuredClone(project);
       mate(next.parts, a, b, "Surface", gap, picks);
-      edit(() => (project = next));
+      propose(next);
     } catch (err) {
       alert(err.message);
     }
@@ -1859,8 +1899,8 @@ $("assembly").onclick = () => {
           +driver.value,
           $("loopLength").valueAsNumber,
         );
-        edit(() => (project = next));
         $("join").close();
+        propose(next);
       } catch (e) {
         alert(e.message);
       }
@@ -1868,6 +1908,14 @@ $("assembly").onclick = () => {
   }
   for (const link of root?.links || []) {
     const number = (id) => project.parts.findIndex((p) => p.uid === id) + 1;
+    function changeLink(key, value) {
+      const next = structuredClone(project);
+      next.parts[project.parts.indexOf(root)].links[root.links.indexOf(link)][
+        key
+      ] = value;
+      $("join").close();
+      propose(next);
+    }
     const row = document.createElement("div");
     row.className = "jointRow";
     const fields = document.createElement("section");
@@ -1885,8 +1933,7 @@ $("assembly").onclick = () => {
       value.step = "any";
       value.value = link.distance;
       value.onchange = () => {
-        edit(() => (link.distance = value.valueAsNumber));
-        $("join").close();
+        changeLink("distance", value.valueAsNumber);
       };
       remove.textContent = "Remove loop";
       remove.onclick = () => {
@@ -1920,8 +1967,7 @@ $("assembly").onclick = () => {
           field.value = +link.gap.toFixed(5);
           return;
         }
-        edit(() => (link.gap = gap));
-        $("join").close();
+        changeLink("gap", gap);
       };
       control("Gap · mm", field);
       const limit = document.createElement("input");
@@ -1966,8 +2012,7 @@ $("assembly").onclick = () => {
         turn.value = String(link.turn ?? 0);
         return;
       }
-      edit(() => (link.turn = angle));
-      $("join").close();
+      changeLink("turn", angle);
     };
     control(link.mode === "Surface" ? "Twist °" : "Z rotation °", turn);
     row.append(fields);
@@ -1990,8 +2035,7 @@ $("assembly").onclick = () => {
           input.value = link[key] ?? 0;
           return;
         }
-        edit(() => (link[key] = v));
-        $("join").close();
+        changeLink(key, v);
       };
       label.append(input);
       tilts.append(label);
@@ -2055,9 +2099,8 @@ $("mate").onclick = () => {
       $("gap").valueAsNumber,
     );
     if (!valid(next)) throw Error("Assembly exceeds coordinate limits.");
-    edit(() => (project = next));
     $("join").close();
-    view();
+    propose(next, true);
   } catch (e) {
     alert(e.message);
   }

@@ -1350,3 +1350,25 @@ button {
   position: static;
   display: block;
 }
+.guardOption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  font-size: 14px;
+  color: #e3eff8;
+}
+.guardOption input {
+  width: auto;
+  margin: 0;
+}
+#guardDialog {
+  width: min(460px, 90vw);
+}
+#guardStatus {
+  white-space: pre-line;
+  line-height: 1.7;
+  max-height: 45vh;
+  overflow: auto;
+  font-size: 14px;
+}

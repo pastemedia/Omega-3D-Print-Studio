@@ -1,3 +1,4 @@
+import { guardOverlaps } from "./overlap-guard.mjs";
 import { compareFits } from "./fit-check.mjs";
 import { inspectBody } from "./preflight.mjs";
 import { study } from "./motion.mjs";
@@ -12,9 +13,24 @@ const ready = init({ wasmBinary }).then((k) => {
 });
 let source;
 onmessage = async ({
-  data: { fit, inspection, motion, edgeJob, o, action = "hollow", options },
+  data: {
+    guard,
+    fit,
+    inspection,
+    motion,
+    edgeJob,
+    o,
+    action = "hollow",
+    options,
+  },
 }) => {
   try {
+    if (guard) {
+      postMessage({
+        blocked: guardOverlaps(await ready, guard.before, guard.after),
+      });
+      return;
+    }
     if (fit) {
       postMessage({ rows: compareFits(await ready, fit) });
       return;

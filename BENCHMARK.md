@@ -393,3 +393,19 @@ The workflow reference is SOLIDWORKS Interference Detection, specifically the ab
 The four-box case gives a 2 × 36 × 36 mm intersection, a contact and a 2 mm gap at a 3 mm threshold. Browser checks verify the 6-row export, isolation, project preservation, invalid input, reopening and subsequent fillet preview. With 50 separated or nearly separated boxes, the bounds test retained the only intersecting pair (1 and 50) and eliminated the other 1,224. Dense layouts can still require all 1,225 mesh tests. The review times out after 60 seconds and disables export if incomplete.
 
 Subjective static interference workflow **7.4 → 8.6/10**. Overall readiness **8.7 → 8.7/10**. Intersection volumes below the 0.000001 mm³ tolerance can be classified as contact. The reviewer does not automatically reposition parts.
+
+## 1.36 interference checks before committing an edit
+
+The benchmark is the stop-on-collision interaction familiar from mechanical CAD, restricted here to the solved endpoint of an edit. The workflow previously required invoking interference review after an edit.
+
+| Proposed edit | Solves within project limits | With overlap blocking enabled |
+| --- | --- | --- |
+| Interference, Box 4 X = 52 | Yes | Reject 1,296 mm³ new overlap |
+| Interference, Box 4 X = 53 | Yes | Accept face contact |
+| Interference, Box 3 X = −20 | Yes | Reject increase from 2,592 to 3,888 mm³ |
+| Coupled clearances, Box 4 width = 48 | Yes | Reject 6,318 mm³ between parts 1 and 2 |
+| Coupled clearances, gap from 4 to 3 = −1 | Yes | Reject three new overlaps |
+
+Four problematic cases pass dimension validation. The optional check catches **4/4**. Run `python guard_test.py` after building to exercise the browser workflow including cancellation, simulated worker failure, undo and disabling the check. The geometry tests also cover a tilted shaft and a move where the total intersection volume decreases despite a new pair colliding.
+
+Subjective static interference workflow **8.6 → 8.9/10**. Overall readiness **8.7 → 8.7/10**. Equal-volume changes in penetration location are allowed. Continuous motion, mesh approximation and edits outside the covered controls remain limitations.

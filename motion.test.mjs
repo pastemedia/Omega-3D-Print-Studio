@@ -446,3 +446,34 @@ test("50 independent boxes prune 1,224 pairs while retaining a single nonadjacen
     "1,50,1,Overlap,0," + rows[0].after.volume,
   );
 });
+
+import { guardOverlaps } from "./overlap-guard.mjs";
+test("guard detects each new or increased pair and allows contact, separation, reduction and unchanged overlap", () => {
+  const run = (a, b) => guardOverlaps(k, [box(0), box(a)], [box(0), box(b)]);
+  for (const [a, b] of [
+    [11, 10],
+    [10, 11],
+    [8, 9],
+    [8, 8],
+    [8, 11],
+  ])
+    assert.deepEqual(run(a, b), []);
+  assert.equal(run(10, 9)[0].change, "New overlap");
+  assert.equal(run(9, 8)[0].change, "Increased overlap");
+  const before = [box(0), box(6), box(20)];
+  const after = [box(0), box(11), box(20)];
+  const snapshot = structuredClone(after);
+  const [hit] = guardOverlaps(k, before, after);
+  assert.deepEqual([hit.a, hit.b], [1, 2]);
+  assert.ok(Math.abs(hit.after.volume - 100) < 1e-9);
+  assert.deepEqual(after, snapshot);
+  assert.throws(() => guardOverlaps(k, before, after.slice(1)), /same parts/);
+});
+test("guard distinguishes nested bore clearance from penetration after tilt", () => {
+  const sleeve = { ...part("Bushing"), angle: 32 };
+  const pin = { ...part("Cylinder"), w: 10, d: 10, h: 20 };
+  const before = [sleeve, pin];
+  assert.deepEqual(guardOverlaps(k, before, [sleeve, { ...pin, x: 0.5 }]), []);
+  const hits = guardOverlaps(k, before, [sleeve, { ...pin, pitch: 40 }]);
+  assert.equal(hits[0].change, "New overlap");
+});
