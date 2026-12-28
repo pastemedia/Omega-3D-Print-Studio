@@ -7,6 +7,16 @@ function Get-StudioPublisherPin {
     return $Fingerprint.ToUpperInvariant()
 }
 
+function Assert-StudioCertificatePurpose {
+    param($Certificate, [string]$Purpose, [string]$Role)
+    $extensions = @($Certificate.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.37' })
+    if ($extensions.Count -ne 1 -or
+        $extensions[0] -isnot [System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension] -or
+        $extensions[0].EnhancedKeyUsages.Value -notcontains $Purpose) {
+        throw "Missing or invalid $Role certificate purpose."
+    }
+}
+
 function Confirm-StudioSignature {
     param($Signature, [string]$Fingerprint)
     $expected = Get-StudioPublisherPin $Fingerprint
@@ -20,6 +30,8 @@ function Confirm-StudioSignature {
     if (!$cert.Subject -or !$cert.Issuer -or $cert.Subject -eq $cert.Issuer -or $cert.Subject -match 'Local Test Only') {
         throw 'Test or self-issued signing certificate rejected.'
     }
+    Assert-StudioCertificatePurpose $cert '1.3.6.1.5.5.7.3.3' 'code signing'
+    Assert-StudioCertificatePurpose $Signature.TimeStamperCertificate '1.3.6.1.5.5.7.3.8' 'timestamp'
     $hash = [System.Security.Cryptography.SHA256]::Create()
     try {
         $actual = [BitConverter]::ToString($hash.ComputeHash([byte[]]$cert.RawData)).Replace('-', '')
@@ -60,7 +72,8 @@ function Get-StudioCandidateFiles {
 function Confirm-StudioFiles {
     param($Expected, $Actual)
     foreach ($role in 'installer','application','archive','slicer') {
-        if (!$Actual.$role.name -or $Actual.$role.sha256 -cnotmatch '\A[A-F0-9]{64}\z' -or
+        if ($Expected.$role.name -isnot [string] -or $Expected.$role.sha256 -isnot [string] -or
+            !$Actual.$role.name -or $Actual.$role.sha256 -cnotmatch '\A[A-F0-9]{64}\z' -or
             $Actual.$role.name -cne $Expected.$role.name -or $Actual.$role.sha256 -cne $Expected.$role.sha256) {
             throw "Missing or changed $role file."
         }
@@ -69,7 +82,9 @@ function Confirm-StudioFiles {
 
 function Confirm-StudioReport {
     param($Report, $Files, [string]$Version, [string]$Fingerprint, [string]$Checksum)
-    if ($Report.schema -ne 3 -or $Report.version -cne $Version -or
+    if (($Report.schema -isnot [int] -and $Report.schema -isnot [long]) -or
+        $Report.version -isnot [string] -or $Report.publisherSha256 -isnot [string] -or
+        $Report.schema -ne 3 -or $Report.version -cne $Version -or
         $Report.publisherSha256 -cne (Get-StudioPublisherPin $Fingerprint)) {
         throw 'Candidate report does not match this checkout and publisher.'
     }

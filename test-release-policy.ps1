@@ -20,19 +20,39 @@ foreach ($scriptName in 'release-windows.ps1','verify-windows.ps1','printer-tria
     if ($parseErrors) { throw $parseErrors[0] }
 }
 $validPin = 'BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD'
+function New-TestUsage {
+    param([string]$Purpose)
+    $oids = [System.Security.Cryptography.OidCollection]::new()
+    $null = $oids.Add([System.Security.Cryptography.Oid]::new($Purpose))
+    return [System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]::new($oids, $true)
+}
 function New-TestSignature {
     return [pscustomobject]@{
         Status = 'Valid'
         SignatureType = 'Authenticode'
         SignerCertificate = [pscustomobject]@{
+            Extensions = @(New-TestUsage '1.3.6.1.5.5.7.3.3')
             RawData = [byte[]](97,98,99)
             Subject = 'CN=Fixture Publisher'
             Issuer = 'CN=Fixture Issuer'
         }
-        TimeStamperCertificate = [pscustomobject]@{ Subject = 'CN=Fixture Timestamp' }
+        TimeStamperCertificate = [pscustomobject]@{
+            Subject = 'CN=Fixture Timestamp'
+            Extensions = @(New-TestUsage '1.3.6.1.5.5.7.3.8')
+        }
     }
 }
 Confirm-StudioSignature (New-TestSignature) $validPin.ToLowerInvariant()
+foreach ($role in 'SignerCertificate','TimeStamperCertificate') {
+    $sig = New-TestSignature
+    $sig.$role.Extensions = @()
+    Assert-Rejected { Confirm-StudioSignature $sig $validPin } 'certificate purpose'
+    $sig.$role.Extensions = @(New-TestUsage '1.3.6.1.5.5.7.3.1')
+    Assert-Rejected { Confirm-StudioSignature $sig $validPin } 'certificate purpose'
+    $sig = New-TestSignature
+    $sig.$role.Extensions += $sig.$role.Extensions
+    Assert-Rejected { Confirm-StudioSignature $sig $validPin } 'certificate purpose'
+}
 foreach ($bad in '', 'ABC', ('Z'*64), "$validPin`n") {
     Assert-Rejected { Get-StudioPublisherPin $bad } '64 hexadecimal'
 }
@@ -91,6 +111,16 @@ try {
     Assert-Rejected { Confirm-StudioReport $report $initial '1.2.4' $validPin $sum } 'checkout and publisher'
     Assert-Rejected { Confirm-StudioReport $report $initial '1.2.3' ('B'*64) $sum } 'checkout and publisher'
     Assert-Rejected { Confirm-StudioReport $report $initial '1.2.3' $validPin "$sum extra" } 'checksum file'
+    foreach ($key in 'schema','version','publisherSha256') {
+        $copy = $report | ConvertTo-Json -Depth 5 | ConvertFrom-Json
+        $copy.$key = @()
+        Assert-Rejected { Confirm-StudioReport $copy $initial '1.2.3' $validPin $sum } 'checkout and publisher'
+    }
+    foreach ($key in 'name','sha256') {
+        $copy = $report | ConvertTo-Json -Depth 5 | ConvertFrom-Json
+        $copy.files.installer.$key = @($initial.installer.$key)
+        Assert-Rejected { Confirm-StudioReport $copy $initial '1.2.3' $validPin $sum } 'changed installer'
+    }
     foreach ($role in $paths.Keys) {
         [IO.File]::WriteAllText($paths[$role],'changed')
         Assert-Rejected { Confirm-StudioFiles $saved (Get-StudioCandidateFiles $dir Fixture $validPin) } "changed $role"
