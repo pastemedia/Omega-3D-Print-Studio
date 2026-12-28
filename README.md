@@ -1,6 +1,12 @@
-# Omega 3D Print Studio Pro 1.42.0
+# Omega 3D Print Studio Pro 1.43.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.42.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.43.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Faster sculpt previews in 1.43
+
+Inflate, Deflate, Smooth and brushes with front-face protection now calculate surface normals or smoothing averages only for vertices within the stroke’s bounding box. The box includes mirrored samples. Faces that straddle the box still contribute to the result.
+
+In the 128-sample [brush benchmark](BENCHMARK.md#143-sculpt-preview-performance), median Smooth computation on a 15,872-triangle sphere fell from 207 ms to 107 ms. Actual preview latency includes worker startup, rendering and any dynamic refinement. Geometry still runs on the CPU. Packed meshes still require remeshing or simplification first.
 
 ## Review extrusion clearance in 1.42
 

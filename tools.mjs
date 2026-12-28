@@ -129,32 +129,53 @@ export function changeShape(kernel, o, action, options = {}) {
             }
       }
       const key = (v) => v.map((n) => n.toFixed(5)).join(",");
-      if (byNormal || options.frontOnly) {
+      const needNormals = byNormal || options.frontOnly;
+      const smooth = action === "Smooth";
+      if (needNormals || smooth) {
         const { vertProperties: p, triVerts: ids } = source.getMesh();
-        for (let i = 0; i < ids.length; i += 3) {
-          const a = new Vector3().fromArray(p, 3 * ids[i]),
-            b = new Vector3().fromArray(p, 3 * ids[i + 1]),
-            c = new Vector3().fromArray(p, 3 * ids[i + 2]);
-          const normal = b.clone().sub(a).cross(c.clone().sub(a));
-          for (const v of [a, b, c]) {
-            const id = key(v.toArray());
-            if (!normals.has(id)) normals.set(id, new Vector3());
-            normals.get(id).add(normal);
+        // Include every vertex sharing a rounded key at the brush boundary.
+        const bounds = new Box3()
+          .setFromPoints(samples.map((s) => s.p))
+          .expandByScalar(radius + 0.00002);
+        const refs = new Array(p.length / 3);
+        const a = new Vector3(),
+          b = new Vector3(),
+          c = new Vector3();
+        for (let i = 0; i < refs.length; i++) {
+          a.fromArray(p, 3 * i);
+          if (!bounds.containsPoint(a)) continue;
+          const id = key(a.toArray());
+          if (needNormals && !normals.has(id)) normals.set(id, new Vector3());
+          if (smooth && !neighbours.has(id))
+            neighbours.set(id, { sum: new Vector3(), count: 0 });
+          refs[i] = { normal: normals.get(id), ring: neighbours.get(id) };
+        }
+        function add(ref, next, normal) {
+          if (!ref) return;
+          if (needNormals) ref.normal.add(normal);
+          if (smooth) {
+            ref.ring.sum.add(next);
+            ref.ring.count++;
           }
         }
-        for (const normal of normals.values()) normal.normalize();
-      }
-      if (action === "Smooth") {
-        const data = source.getMesh(),
-          p = data.vertProperties,
-          ids = data.triVerts;
-        for (let j = 0; j < ids.length; j++) {
-          const a = ids[j] * 3,
-            b = ids[j % 3 === 2 ? j - 2 : j + 1] * 3;
-          const id = key(Array.from(p.subarray(a, a + 3)));
-          if (!neighbours.has(id)) neighbours.set(id, []);
-          neighbours.get(id).push(new Vector3().fromArray(p, b));
+        const ab = new Vector3(),
+          ac = new Vector3();
+        for (let i = 0; i < ids.length; i += 3) {
+          const u = ids[i],
+            v = ids[i + 1],
+            w = ids[i + 2];
+          if (!refs[u] && !refs[v] && !refs[w]) continue;
+          a.fromArray(p, 3 * u);
+          b.fromArray(p, 3 * v);
+          c.fromArray(p, 3 * w);
+          if (needNormals) ab.subVectors(b, a).cross(ac.subVectors(c, a));
+          add(refs[u], b, ab);
+          add(refs[v], c, ab);
+          add(refs[w], a, ab);
         }
+        for (const normal of normals.values()) normal.normalize();
+        for (const ring of neighbours.values())
+          if (ring.count) ring.sum.divideScalar(ring.count);
       }
       let moved = false;
       result = own(
@@ -189,11 +210,8 @@ export function changeShape(kernel, o, action, options = {}) {
             dest.addScaledVector(normal, action === "Inflate" ? f : -f);
           } else if (action === "Smooth") {
             const ring = neighbours.get(key(v));
-            if (!ring) return;
-            const mean = ring
-              .reduce((sum, q) => sum.add(q), new Vector3())
-              .divideScalar(ring.length);
-            dest.lerp(mean, Math.min(0.8, f));
+            if (!ring?.count) return;
+            dest.lerp(ring.sum, Math.min(0.8, f));
           } else if (action === "Flatten")
             dest.addScaledVector(
               direction,

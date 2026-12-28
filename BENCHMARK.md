@@ -499,3 +499,29 @@ A horizontal bead at Z 2 mm is crossed at 12 positions by a move feeding filamen
 Run `node --test path-review.test.mjs` and `python nozzle_test.py`. The browser test checks move labels, layer navigation and CSV ordering. All collision fixtures are synthetic and unsafe to print.
 
 Subjective clearance review **7.8 → 8.0/10**. Overall readiness **8.7 → 8.7/10**. This closes a gap during extrusion. It still relies on commanded coordinates, nominal widths and approximated curves. Real machine measurements and verified hardware runs remain necessary.
+
+## 1.43 sculpt preview performance
+
+Blender's local sculpt brushes and ZBrush's continuous stroke feedback are the workflow references. The timing comparison is between Omega builds on the same host. It measures the shape computation for a 128-sample equatorial stroke with a 3 mm radius, strength 0.25 and front-face protection enabled. It excludes rendering, worker messaging and dynamic topology.
+
+| Brush on 15,872 triangles | 1.42 median | 1.43 median | Reduction |
+| --- | ---: | ---: | ---: |
+| Inflate | 212 ms | 108 ms | 49% |
+| Smooth | 207 ms | 107 ms | 48% |
+| Raise | 132 ms | 92 ms | 30% |
+
+The harness alternates execution order, discards one warm-up pair and takes the median of five pairs. It checks every pair for identical oriented triangles after normalizing face order and cyclic corner order. Run from a clean checkout with a spare filename for the old module.
+
+```sh
+git show 58fb349:tools.mjs > baseline-sculpt.mjs
+for brush in Inflate Smooth Raise; do
+  node sculpt-benchmark.mjs baseline-sculpt.mjs "$brush" front
+done
+node sculpt-benchmark.mjs baseline-sculpt.mjs Smooth front dense
+```
+
+The optimized path visits the mesh but skips unrelated triangles when calculating normals and one-ring averages. Each selected vertex looks up its rounded position once during setup. Accumulation preserves face order and includes adjacent vertices outside the brush region. The regression in `model.test.mjs` compares local and expanded bounds on mirrored, pressure-sensitive strokes.
+
+On 63,488 triangles, Smooth took 2,460 ms before and 1,085 ms after (56% lower median). These larger runs overlapped other validation work and varied widely. The optimized range was 624–1,536 ms, so dense edits still have visible delays. All six pairs matched geometrically.
+
+Subjective sculpt workflow **7.7 → 8.0/10**. Overall readiness **8.7 → 8.7/10**. The measurements support faster CPU computation. They do not establish interactive frame rates or GPU deformation.

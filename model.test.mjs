@@ -678,3 +678,34 @@ test("temperature tower has three open windows and one shared tool without chang
   );
   assert.deepEqual(dual, saved);
 });
+
+test("local brush normals and smoothing match a whole-mesh scan at the boundary", async () => {
+  const k = await Module();
+  k.setup();
+  const body = part("Sphere");
+  const focus = { point: [8, 0, 34], normal: [0, 0, 1], pressure: 0.4 };
+  // Distant zero-pressure samples expand the scan bounds without affecting
+  // which sample is nearest to a vertex on the sphere.
+  const distant = [-100, 100].map((v) => ({
+    point: [v, v, v],
+    normal: [0, 0, 1],
+    pressure: 0,
+  }));
+  for (const action of ["Inflate", "Smooth", "Raise", "Deflate"]) {
+    const opts = {
+      radius: 8,
+      strength: 0.4,
+      frontOnly: true,
+      mirror: true,
+      samples: [focus],
+    };
+    const local = changeShape(k, body, action, opts);
+    const full = changeShape(k, body, action, {
+      ...opts,
+      samples: [focus, ...distant],
+    });
+    assert.deepEqual(local.vertices, full.vertices, action);
+    assert.deepEqual(local.faces, full.faces, action);
+    assert.equal(local.h, full.h, action);
+  }
+});
