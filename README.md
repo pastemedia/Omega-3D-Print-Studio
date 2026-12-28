@@ -631,7 +631,29 @@ The test-signed build uses a short-lived self-signed Authenticode certificate fo
 
 Use Node 24 and npm ci in this directory. Use Python 3.11+ and run `python bundle_slicer.py` to stage the verified Windows dependency for local slicing. Pass an existing official 2.9.8 Windows zip as the optional first argument for offline staging. Run npm start for Electron, npm test for geometry tests and npm run dist on Windows for an NSIS build. For browser smoke tests run npm run build followed by python smoke.py, python workflow.py, python design_test.py and python advanced_test.py on Linux with Pillow, Playwright and /usr/bin/chromium.
 
-For a signed release use `./release-windows.ps1` on a Windows x64 host configured with electron-builder signing credentials. It runs tests, requires valid timestamped signatures on the app and installer, runs a synthetic slice with the packaged executable and writes a checksum. Test clean installation, upgrade with a saved project, offline slicing, uninstall and preservation of user files on Windows before distribution.
+### Windows publisher verification
+
+Use a Windows x64 host configured with electron-builder signing credentials. Obtain the expected SHA-256 fingerprint of the approved publisher's **leaf signing certificate** from a separate trusted source, such as the certificate administrator. Use the 64 hexadecimal digits of the SHA-256 digest of the DER certificate. The installer hash and the usual Windows SHA-1 thumbprint are different values. Never copy the expected value from an unverified candidate or its report. When a certificate is renewed, confirm its new fingerprint independently.
+
+Run these commands from the matching checkout in PowerShell. The fingerprint is public. Keep the private key and signing credentials in the configured signing provider.
+
+```powershell
+$env:OMEGA_PUBLISHER_SHA256 = Read-Host 'Approved certificate SHA-256 fingerprint'
+./release-windows.ps1
+```
+
+The release script runs policy fixtures, builds into a unique directory with publishing disabled and requires a valid embedded Authenticode signature with a timestamp on the app and installer. Both must match the approved certificate. It checks their hashes and those of the application archive and slicer executable before and after package and slicing tests. After successful checks, the directory contains `SHA256.txt` and `acceptance.json`. The report records the version, check time, expected publisher fingerprint and four file hashes.
+
+Before acceptance, recheck the intact build directory with the same approved fingerprint. The verifier does not run the installer.
+
+```powershell
+$candidate = Read-Host 'Full path to the release directory'
+./verify-windows.ps1 -Directory $candidate
+```
+
+A successful check means the files pass this host's trust and identity checks. The report is an unsigned local record. It cannot independently attest to the build process or the installed payload. Test clean installation, upgrade with a saved project, offline slicing, uninstall and preservation of user files on Windows before distribution. Confirm publisher trust on a clean Windows host. The scripts do not publish artifacts.
+
+Run `./test-release-policy.ps1` in PowerShell for isolated policy tests using synthetic signature records. Windows supplies the trust decision during real verification. Internal preview builds remain reproducible without signing credentials using the separate preview script.
 
 For a locally built Windows candidate, run `node verify-package.mjs dist/win-unpacked/resources` after packaging. This checks the app version and compares the bundled application files to the local build. It runs the native slicing suite through a temporary copy of the packaged engine. On a Linux test host, pass the absolute path to a Wine launcher for the bundled PrusaSlicer as a second argument. Only run this check on your own trusted builds. The Windows release script includes it before writing the checksum.
 

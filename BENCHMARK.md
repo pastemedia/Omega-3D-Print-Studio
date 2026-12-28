@@ -650,3 +650,20 @@ Delete each vertex individually from a fresh default five-point sketch. Solve an
 Run `node --test cad.test.mjs` for deletion, insertion, dimension remapping, references across the closing edge and the solid volume check. Fifty combinations vary the edit type, vertex index and referenced edge. The extrusion test compares each result against the polygon area times the extrusion height, allowing 0.01 mm³. Run `python design_test.py` after building to exercise insertion on AB, the cleared-rule list, one-step restoration and CAD export.
 
 Subjective sketch vertex editing **4.5 → 8.0/10**. Overall readiness **8.7 → 8.7/10**. The restoration snapshot covers the latest vertex edit only. A concave or narrow profile may require repositioning the inserted vertex before extrusion.
+
+## Windows release checks after 1.50.0
+
+This build-tool update leaves the application version and preview binaries unchanged. The reference is Microsoft's [Get-AuthenticodeSignature](https://learn.microsoft.com/powershell/module/microsoft.powershell.security/get-authenticodesignature) plus an independently approved certificate fingerprint. The earlier script checked the host trust result and timestamp but accepted any signer meeting those conditions.
+
+| Check | Previous script | Updated script |
+| --- | --- | --- |
+| Valid signature and timestamp on app and installer | Required | Required |
+| Approved SHA-256 certificate fingerprint on both binaries | Unchecked | Required |
+| Self-issued or local preview certificate | Relied on host trust and timestamp | Explicit rejection |
+| Installer, application, ASAR and slicer unchanged across tests | Unchecked | Four SHA-256 comparisons |
+| Publishing during packaging | Builder defaults | Explicitly disabled |
+| Recheck before acceptance | Installer checksum only | Signature, publisher, version and file checks |
+
+PowerShell 7.4.19 on Linux passed positive fixtures and 25 rejection cases. Independently, the actual 1.50.0 public preview certificate was rejected with simulated valid status and timestamp. The preview checksum was unchanged. These tests exercise policy logic. They cannot verify Windows trust, timestamp service behavior, signing-provider integration or installation. A private trust root could still produce a locally valid signature. Approval of the certificate and clean-host acceptance matter.
+
+Subjective release verification **5.5 → 7.5/10**. Overall readiness **8.7 → 8.7/10**. Commercial signing and physical acceptance are still open.
