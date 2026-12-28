@@ -1,3 +1,4 @@
+import { verifyFixtures } from "./fixture-policy.mjs";
 import { writeFile } from "node:fs/promises";
 import { builtInBeds } from "./model.mjs";
 import { machines } from "./driver.mjs";
@@ -93,6 +94,7 @@ export function printerReport(version, engine, rows) {
           : "simulation-only";
     return { ...row, level, physicalTesting: "not-performed" };
   });
+  if (engine) verifyFixtures(printers);
   return {
     schema: 1,
     version,

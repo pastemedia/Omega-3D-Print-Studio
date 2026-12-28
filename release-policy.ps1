@@ -110,4 +110,6 @@ function Confirm-StudioPrinterReport {
             }
         }
     }
+    $detail = & node "$PSScriptRoot/verify-fixtures.mjs" (Resolve-Path -LiteralPath $Path).Path
+    if ($LASTEXITCODE -ne 0) { throw "Printer fixture mismatch. $detail" }
 }

@@ -60,3 +60,33 @@ test("preview report cannot overwrite records or claim native qualification", as
     [4, 2, 4],
   );
 });
+
+import { verifyFixtures } from "./fixture-policy.mjs";
+for (const [label, alter] of [
+  ["wrong tool count", (r) => (r[2].profile.tools = 1)],
+  ["lost pressure restore", (r) => (r[0].native[1].pressureRestored = false)],
+  ["missed tool change", (r) => r[1].native[1].changes--],
+  ["substituted machine", (r) => (r[4].printer = "Other")],
+  ["missing axis", (r) => r[1].boundsChecked.pop()],
+  ["wrong build volume", (r) => r[1].buildVolumeMm[1]++],
+  [
+    "duplicate heater",
+    (r) => (r[3].native[1].heaters[0] = r[3].native[1].heaters[1]),
+  ],
+  ["inactive nozzle", (r) => (r[0].native[0].heaters[0].peak = 0)],
+  ["incomplete shutdown", (r) => (r[0].native[0].heaters[0].target = 200)],
+  [
+    "wrong control reason",
+    (r) => (r[2].negativeControl.uploadHolds = ["other"]),
+  ],
+  ["no purge", (r) => (r[1].native[1].purgeGrams = 0)],
+  ["missing mask check", (r) => delete r[8].native[1].islandCandidates],
+  ["truncated layers", (r) => r[9].native[1].layers--],
+  ["wrong archive", (r) => (r[8].native[0].format = "sl1s")],
+  ["wrong exposure", (r) => r[6].exposureSeconds++],
+])
+  test("release rejects " + label, () => {
+    const rows = structuredClone(fixture.printers);
+    alter(rows);
+    assert.throws(() => verifyFixtures(rows), { code: "ERR_ASSERTION" });
+  });

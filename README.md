@@ -655,7 +655,7 @@ $env:OMEGA_PUBLISHER_SHA256 = Read-Host 'Approved certificate SHA-256 fingerprin
 
 The release script runs policy fixtures, builds into a unique directory with publishing disabled and requires a valid embedded Authenticode signature with a timestamp on the app and installer. Both must match the approved certificate. It checks their hashes and those of the application archive and slicer executable before and after package and slicing tests. After successful checks, the directory contains `SHA256.txt`, `printer-checks.json` and `acceptance.json`. The schema 2 acceptance record includes the version, check time, expected publisher fingerprint, four package hashes and the printer report hash. Verification requires a Windows report from this version with six native profiles and ten software checks. Keep the acceptance record in trusted storage. Its hash checks alone cannot detect replacement of both JSON files.
 
-Before acceptance, recheck the intact build directory with the same approved fingerprint. The verifier does not run the installer.
+Before acceptance, recheck the intact build directory with the same approved fingerprint using Node 24 and the trusted matching checkout. The verifier compares each machine, build volume, tool sequence counts, shutdown targets and mask results against the checked-in 1.50.0 reference. Review any intentional fixture or slicer changes before updating the reference. The verifier does not run the installer.
 
 ```powershell
 $candidate = Read-Host 'Full path to the release directory'

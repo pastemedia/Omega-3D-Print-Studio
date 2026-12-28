@@ -108,6 +108,12 @@ try {
     Confirm-StudioPrinterReport $path $hash $matrix.version
     Assert-Rejected { Confirm-StudioPrinterReport $path '' $matrix.version } 'hash mismatch'
     Assert-Rejected { Confirm-StudioPrinterReport $path $hash 'wrong' } 'printer matrix'
+    $matrix.printers[0].printer = 'Unknown'
+    Assert-Rejected { Confirm-StudioPrinterReport $path (Save-TestMatrix) $matrix.version } 'fixture mismatch'
+    $matrix.printers[0].printer = 'Prusa MK4S'
+    $matrix.printers[2].native[1].heaters[0].target = 200
+    Assert-Rejected { Confirm-StudioPrinterReport $path (Save-TestMatrix) $matrix.version } 'fixture mismatch'
+    $matrix.printers[2].native[1].heaters[0].target = 0
     $matrix.printers[0].physicalTesting = 'passed'
     Assert-Rejected { Confirm-StudioPrinterReport $path (Save-TestMatrix) $matrix.version } 'printer evidence'
     $matrix.printers[0].physicalTesting = 'not-performed'

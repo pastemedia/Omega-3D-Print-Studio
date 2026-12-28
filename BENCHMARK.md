@@ -682,3 +682,9 @@ Subjective release verification **5.5 → 7.5/10**. Overall readiness **8.7 → 
 The original XL synthetic end sequence switched off only the selected tool. The updated positive fixtures explicitly switch off each tool. The earlier sequence remains a negative control. Shipped profiles and upload rules are unchanged. The supported and plain resin fixtures passed all four mask checks.
 
 Subjective evidence quality rose from 5.5 to 8.0 out of 10 for reproducibility, negative controls and release traceability. Overall readiness stays at 8.7 out of 10. A 9.5 rating needs independent Windows installation and trust checks plus measured print results. For each machine record firmware, material, profile and output hashes, observed shutdown, dimensional error and repeatability using reviewed production settings. Never print these synthetic tests.
+
+### Release evidence recheck
+
+The earlier verifier counted distinct printers and jobs. A substituted model or a changed final heater target could pass when the accompanying hash was regenerated. The shared fixture policy now checks the specific machines and job results during generation and independent verification. Fifteen altered reports exercise the policy, including missing pressure restoration, duplicate heaters and missing resin mask evidence. Two additional PowerShell cases check the integration. A fresh packaged slicer run under Wine matched the reference for six native profiles and four preview-only configurations.
+
+Subjective evidence quality rose from 8.0 to 8.5 out of 10. The reference detects regression against the reviewed fixtures. It cannot establish physical printer behavior or authenticate an untrusted checkout.
