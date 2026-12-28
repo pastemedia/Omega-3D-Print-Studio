@@ -121,12 +121,24 @@ export function solve(feature) {
   // Alternating projections onto axis and length constraints. The first point is fixed.
   for (let iteration = 0; iteration < 600; iteration++) {
     let error = 0;
+    const residuals = iteration === 599 ? new Map() : null;
+    const letter = (i) => String.fromCharCode(65 + i);
+    function track(diff, i, j, dim) {
+      const amount = Math.abs(diff);
+      error = Math.max(error, amount);
+      if (!residuals || amount < 1e-7) return;
+      const name =
+        dim === undefined
+          ? "edge " + letter(i) + letter(j)
+          : "Dimension " + (dim + 1) + " (" + letter(i) + letter(j) + ")";
+      residuals.set(name, Math.max(amount, residuals.get(name) ?? 0));
+    }
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n,
         a = p[i],
         b = p[j];
       const adjust = (axis, diff) => {
-        error = Math.max(error, Math.abs(diff));
+        track(diff, i, j);
         const freeA = i && !locks[i],
           freeB = j && !locks[j];
         if (freeA) a[axis] += diff * (freeB ? 0.5 : 1);
@@ -174,7 +186,7 @@ export function solve(feature) {
         adjust(1, dy * f);
       }
     }
-    for (const { a, b, kind, value } of dimensions) {
+    for (const [index, { a, b, kind, value }] of dimensions.entries()) {
       const dx = p[b][0] - p[a][0],
         dy = p[b][1] - p[a][1];
       const length = Math.hypot(dx, dy);
@@ -189,16 +201,23 @@ export function solve(feature) {
       const freeA = a && !locks[a],
         freeB = b && !locks[b];
       for (let axis = 0; axis < 2; axis++) {
-        error = Math.max(error, Math.abs(delta[axis]));
+        track(delta[axis], a, b, index);
         if (freeA) p[a][axis] += delta[axis] * (freeB ? 0.5 : 1);
         if (freeB) p[b][axis] -= delta[axis] * (freeA ? 0.5 : 1);
       }
     }
     if (error < 1e-7) break;
-    assert(
-      iteration < 599,
-      "Conflicting or unresolved dimensions. Release an edge or change its length.",
-    );
+    if (residuals) {
+      const suspects = [...residuals]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([name]) => name);
+      throw Error(
+        "Conflicting or unresolved dimensions. Check " +
+          (suspects.join(", ") || "edge lengths and anchors") +
+          ".",
+      );
+    }
   }
   const cross = (a, b, c) =>
     (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);

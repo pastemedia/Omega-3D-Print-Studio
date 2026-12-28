@@ -1,6 +1,16 @@
-# Omega 3D Print Studio Pro 1.46.0
+# Omega 3D Print Studio Pro 1.47.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.46.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.47.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Sketch constraint review in 1.47
+
+Open **Sketch** or **Edit profile** to see the local degrees of freedom. Gold vertices are pinned, green vertices are constrained by other rules, and blue vertices can move. The status lists the affected coordinates. Several coordinates can move together, so the number of blue points can exceed the remaining degrees of freedom.
+
+Try setting **A length** to zero on the default sketch. B and C can now move together along X, leaving one degree of freedom. Restore 64 mm to constrain them again.
+
+![B and C can move together horizontally after clearing the length of AB](docs/sketch-freedom.png)
+
+**Dependent at this position** means the indicated rule adds no independent restriction on small movements at the current shape. It may still matter after another edit. If the solver fails to settle, review the named edges and point dimensions. They had the largest corrections in the final pass. The list is a troubleshooting aid and does not establish which rule to remove.
 
 ## Faster dynamic topology in 1.46
 

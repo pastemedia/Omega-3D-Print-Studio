@@ -1204,3 +1204,89 @@ test("local subdivision still rejects oversized outputs", () => {
     /100,000 triangles/,
   );
 });
+
+import { sketchReview } from "./sketch-review.mjs";
+const reviewSketch = (f) => sketchReview(f, solve(f));
+test("sketch freedom counts coupled coordinates once and respects anchors", () => {
+  const f = defaults("Sketch");
+  assert.deepEqual(reviewSketch(f), {
+    freedom: 0,
+    axes: ["", "", "", "", ""],
+    dependent: [],
+  });
+  f.lengths[0] = 0;
+  assert.deepEqual(reviewSketch(f), {
+    freedom: 1,
+    axes: ["", "X", "X", "", ""],
+    dependent: [],
+  });
+  f.locks = [true, false, true, false, false];
+  assert.equal(reviewSketch(f).freedom, 0);
+  f.locks.fill(true);
+  assert.equal(reviewSketch(f).freedom, 0);
+  f.locks.fill(false);
+  f.rules.fill("");
+  f.lengths.fill(0);
+  assert.equal(reviewSketch(f).freedom, 8);
+});
+test("dependent offsets and distances do not hide movable coordinates", () => {
+  const f = defaults("Sketch");
+  f.lengths.fill(0);
+  f.dimensions = [
+    { kind: "ΔX", a: 0, b: 2, value: 64 },
+    { kind: "ΔY", a: 2, b: 0, value: -24 },
+    { kind: "Distance", a: 0, b: 2, value: Math.hypot(64, 24) },
+  ];
+  const r = reviewSketch(f);
+  assert.equal(r.freedom, 2);
+  assert.deepEqual(r.dependent, ["Dimension 3"]);
+  assert.deepEqual(r.axes, ["", "", "", "XY", "Y"]);
+});
+test("relative turns, parallel and equal constraints leave rigid rotation until an absolute direction is set", () => {
+  const f = {
+    points: [
+      [0, 0],
+      [20, 0],
+      [20, 20],
+      [0, 20],
+    ],
+    rules: ["Turn:3:90", "Perpendicular:0", "Parallel:0", "Equal:1"],
+    lengths: [20, 20, 20, 12],
+  };
+  assert.equal(reviewSketch(f).freedom, 1);
+  f.rules[0] = "Angle:0";
+  assert.equal(reviewSketch(f).freedom, 0);
+});
+test("conflicts identify unsettled edge and point dimension without changing the draft", () => {
+  const f = defaults("Sketch");
+  f.dimensions = [{ kind: "ΔX", a: 0, b: 2, value: 70 }];
+  const original = structuredClone(f);
+  assert.throws(() => solve(f), /Conflicting.*edge AB.*Dimension 1 \(AC\)/);
+  assert.deepEqual(f, original);
+});
+test("a twenty-sided triangulated sketch retains just rotation with forty distance dimensions", () => {
+  const n = 20;
+  const points = Array.from({ length: n }, (_, i) => [
+    50 * Math.cos((2 * Math.PI * i) / n),
+    50 * Math.sin((2 * Math.PI * i) / n),
+  ]);
+  const dim = (a, b) => ({
+    kind: "Distance",
+    a,
+    b,
+    value: Math.hypot(points[a][0] - points[b][0], points[a][1] - points[b][1]),
+  });
+  const f = {
+    points,
+    rules: Array(n).fill(""),
+    lengths: points.map((_, i) => dim(i, (i + 1) % n).value),
+    dimensions: Array.from({ length: 40 }, (_, i) =>
+      dim(i % n, (i + (i < n ? 2 : 3)) % n),
+    ),
+  };
+  const free = reviewSketch(f);
+  assert.equal(free.freedom, 1);
+  assert.equal(free.dependent.length, 23);
+  f.locks = points.map((_, i) => i < 2);
+  assert.equal(reviewSketch(f).freedom, 0);
+});

@@ -1,3 +1,4 @@
+import { sketchReview } from "./sketch-review.mjs";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { defaults, solve, validateFeature } from "./design.mjs";
@@ -23,7 +24,7 @@ for (const [key, d] of Object.entries(icons))
   );
 const notes = {
   Sketch:
-    "Drag vertices or edit coordinates. A is fixed. Set each outgoing edge to horizontal, vertical or equal to AB. A length of 0 leaves it free.",
+    "Blue points can move. Green points are constrained. Gold points are pinned. Click a letter to toggle its pin. A stays fixed. A length of 0 clears the length target.",
   Loft: "Three rounded sections. The middle section scales with Waist. Twist rotates the top about its centre. Ruled joins sections with straight segments.",
   Sweep:
     "Sweep a section along a cubic Bézier in the XZ plane. Reach controls the vertical tangents at both ends. Avoid tight bends.",
@@ -90,13 +91,28 @@ export function featureEditor(getKernel, save) {
     else message("Parameters changed. Preview the solid to check the result.");
   }
   function draw() {
-    let points = draft.points;
+    let points = draft.points,
+      review;
     try {
       points = solve(draft);
+      review = sketchReview(draft, points);
+      const { freedom, axes, dependent } = review;
+      const moves = axes.flatMap((axis, i) =>
+        axis ? [String.fromCharCode(65 + i) + " " + axis] : [],
+      );
       message(
-        "Profile solved · " +
-          points.length +
-          " edges · Click letters to fix points",
+        (freedom
+          ? freedom +
+            " local degree" +
+            (freedom === 1 ? "" : "s") +
+            " of freedom · Movable in blue · " +
+            moves.join(", ")
+          : "Fully constrained locally · 0 degrees of freedom") +
+          (dependent.length
+            ? " · Dependent at this position · " +
+              dependent.slice(0, 3).join(", ") +
+              (dependent.length > 3 ? " +" + (dependent.length - 3) : "")
+            : ""),
       );
     } catch (e) {
       message(e.message, true);
@@ -146,7 +162,13 @@ export function featureEditor(getKernel, save) {
           '" cy="' +
           y +
           '" r="6" stroke="#13212e" fill="' +
-          (i && !draft.locks[i] ? "#69f0d0" : "#ffbc65") +
+          (!review
+            ? "#ff9378"
+            : !i || draft.locks[i]
+              ? "#ffbc65"
+              : review.axes[i]
+                ? "#58baff"
+                : "#69f0d0") +
           '" style="cursor:grab"/>',
       );
     });

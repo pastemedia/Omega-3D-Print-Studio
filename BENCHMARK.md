@@ -581,3 +581,22 @@ node topology-benchmark.mjs baseline-topology.mjs
 The additional 24 cases matched exactly across indexed and split cubes, spheres and tori. Node tests cover tangency on the face interior, a 0.0001 mm miss, mirrored corners, closed edges, area conservation and the 100,000-face limit. Full brush latency also includes deformation, validation, worker communication and drawing.
 
 Subjective sculpt workflow **8.5 → 8.6/10**. Overall readiness **8.7 → 8.7/10**. The improvement applies to CPU subdivision. Physical GPU and printer qualification remain open.
+
+## 1.47 sketch constraint review
+
+Fusion and FreeCAD provide workflow references for distinguishing constrained sketches from profiles that can still move. Omega 1.46 reported a solved profile for both. Version 1.47 displays a local freedom count, affected axes and up to three locally dependent rules. The analysis operates on solved coordinates without modifying the sketch or adding constraints.
+
+| Default sketch edit | Expected local behavior | Observed |
+| --- | --- | --- |
+| No edits | No movement | 0 |
+| Clear AB length | B and C move together in X | 1 |
+| Also pin C | No movement | 0 |
+| Clear every rule and length, retain A | Four vertices move independently | 8 |
+| Add AC horizontal offset of 64 mm to the original | No new restriction | Dimension 1 dependent |
+| Change that offset to 70 mm | Solver conflict | AB, BC and Dimension 1 identified |
+
+Run `node --test cad.test.mjs` and `python design_test.py` after building. Additional cases cover absolute directions, relative turns, parallel and equal edges, signed offsets, point distances, fixed anchors and preservation of the draft after failure. A 20-vertex polygon with 40 distance dimensions retains one rotation around the first anchor. Pinning a second point removes that motion.
+
+The count is the number of unpinned coordinates minus the rank of the normalized constraint Jacobian. Two orthogonalization passes use a relative threshold of 1e-7. A coordinate is marked movable if its unit direction has a component outside the row space. This is a first-order estimate. Singular configurations may have apparent freedoms that do not extend to finite motion. Dependency labels depend on row order. Conflict hints rank final-pass corrections and cannot distinguish all inconsistent systems from slow convergence.
+
+Subjective sketch diagnostics **4.0 → 7.8/10**. Overall readiness **8.7 → 8.7/10**. The review improves diagnosis without changing the projection solver's convergence limits.
