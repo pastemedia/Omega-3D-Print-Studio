@@ -1290,3 +1290,50 @@ test("a twenty-sided triangulated sketch retains just rotation with forty distan
   f.locks = points.map((_, i) => i < 2);
   assert.equal(reviewSketch(f).freedom, 0);
 });
+
+function shallow(height, sign = 1) {
+  const d = Math.hypot(50, height);
+  return {
+    ...defaults("Sketch"),
+    points: [
+      [0, 0],
+      [100, 0],
+      [50, sign * 10],
+    ],
+    locks: [true, true, false],
+    rules: ["", "", ""],
+    lengths: [0, d, d],
+  };
+}
+test("coupled fallback solves shallow sides above and below a fixed base", () => {
+  for (const sign of [-1, 1])
+    for (const h of [0.1, 0.2, 0.5, 1, 2, 3]) {
+      const f = shallow(h, sign),
+        copy = structuredClone(f);
+      const solved = solve(f);
+      assert.deepEqual(solved.slice(0, 2), f.points.slice(0, 2));
+      assert.ok(Math.abs(solved[2][0] - 50) < 1e-7);
+      assert.ok(Math.abs(solved[2][1] - sign * h) < 1e-7);
+      assert.deepEqual(f, copy);
+      assert.equal(sketchReview(f, solved).freedom, 0);
+    }
+});
+test("distance-driven shallow triangle extrudes with expected volume and topology", () => {
+  const f = shallow(2);
+  f.dimensions = [{ a: 0, b: 2, kind: "Distance", value: f.lengths[2] }];
+  f.lengths[2] = 0;
+  const body = fromTriangles(k, tessellate(f)),
+    g = mesh(body).geometry;
+  assert.ok(Math.abs(measures(g).volume - 1200) < 0.01);
+  assert.equal(inspectMesh(g).boundary, 0);
+});
+test("coupled fallback rejects flat and impossible triangles and contradictory distances", () => {
+  for (const d of [50, 49.99, 45]) {
+    const f = shallow(1);
+    f.lengths = [0, d, d];
+    assert.throws(() => solve(f), /flat|Conflicting/);
+  }
+  const f = shallow(1);
+  f.dimensions = [{ kind: "ΔY", a: 0, b: 2, value: 2 }];
+  assert.throws(() => solve(f), /Conflicting/);
+});

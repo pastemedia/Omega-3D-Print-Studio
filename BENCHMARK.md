@@ -600,3 +600,20 @@ Run `node --test cad.test.mjs` and `python design_test.py` after building. Addit
 The count is the number of unpinned coordinates minus the rank of the normalized constraint Jacobian. Two orthogonalization passes use a relative threshold of 1e-7. A coordinate is marked movable if its unit direction has a component outside the row space. This is a first-order estimate. Singular configurations may have apparent freedoms that do not extend to finite motion. Dependency labels depend on row order. Conflict hints rank final-pass corrections and cannot distinguish all inconsistent systems from slow convergence.
 
 Subjective sketch diagnostics **4.0 → 7.8/10**. Overall readiness **8.7 → 8.7/10**. The review improves diagnosis without changing the projection solver's convergence limits.
+
+## 1.48 coupled sketch solving
+
+Using dimension-driven sketch editing in Fusion and FreeCAD as workflow references, this test compares two Omega builds on the same near-flat profiles. It does not measure competitor performance.
+
+The base endpoints are pinned at (0, 0) and (100, 0) mm. Start the apex at (50, ±10) and constrain both side lengths to the hypotenuse of 50 mm and the target height. Test 0.1, 0.2, 0.5, 1, 2 and 3 mm on both sides. The acceptance condition is an apex within 0.0000001 mm of the target, unchanged anchors and unchanged input data.
+
+| Regression | 1.47 | 1.48 |
+| --- | ---: | ---: |
+| Correct shallow triangle solutions | 0/12 | 12/12 |
+| Impossible side pairs of 45 mm and 49.99 mm rejected | 2/2 | 2/2 |
+
+Run `node --test cad.test.mjs` and `python design_test.py` after building. A mixed point-distance and edge-length case extrudes the 2 mm example to 12 mm. Its volume is 1,200 mm³ within 0.01 mm³ and it has zero boundary edges. Other controls reject exactly flat triangles and incompatible vertical offsets. The browser test applies the dimensions and saves the rebuilt feature.
+
+The existing 600 projection passes remain the first attempt. If they stall, a damped least-squares solve uses the same coordinate derivatives as the freedom review. It excludes anchors, tries up to 40 steps, accepts decreasing residuals and checks the original constraints again. Length-weighted angular errors preserve the distinction between directed and undirected constraints. A local solver can still stall, encounter singularities or choose another valid branch.
+
+Subjective sketch solving **7.0 → 7.7/10** for this workflow. Overall readiness **8.7 → 8.7/10**. The shallow profile cases are a targeted regression set. They do not establish general CAD parity.

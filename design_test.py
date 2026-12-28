@@ -17,6 +17,25 @@ with sync_playwright() as p:
         with page.expect_download() as info:
             page.click('#save')
         return info.value.path().read_bytes()
+    page.click('#fresh')
+    page.click('#Sketch')
+    for _ in range(2):
+        page.get_by_title('Remove vertex',exact=True).last.click()
+    page.locator('#params .edge select').nth(1).select_option('')
+    page.get_by_label('A length',exact=True).fill('100')
+    page.get_by_label('B X',exact=True).fill('100')
+    page.get_by_title('Fix B at entered coordinates').click()
+    page.get_by_label('C X',exact=True).fill('50')
+    page.get_by_label('C Y',exact=True).fill('10')
+    for vertex in ['B','C']:
+        page.get_by_label(vertex+' length',exact=True).fill(str(2504**.5))
+    page.get_by_text('Apply constraints',exact=True).click()
+    assert abs(float(page.get_by_label('C Y',exact=True).input_value())-2)<1e-6
+    page.click('#rebuild')
+    page.wait_for_selector('#commitFeature:enabled')
+    page.click('#commitFeature')
+    feature=json.loads(save())['parts'][0]['feature']
+    assert abs(feature['points'][2][1]-2)<1e-6
     for tool in ['Sketch','Loft','Sweep','Fillet']:
         page.click('#fresh')
         page.click('#'+tool)

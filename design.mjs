@@ -1,3 +1,4 @@
+import { settleSketch } from "./sketch-review.mjs";
 import { center, solveSurface, validAnchor } from "./pose.mjs";
 import { relative, solvePose, rotateParts } from "./pose.mjs";
 export function defaults(type) {
@@ -119,9 +120,9 @@ export function solve(feature) {
   );
   const p = points.map((q) => q.slice());
   // Alternating projections onto axis and length constraints. The first point is fixed.
-  for (let iteration = 0; iteration < 600; iteration++) {
+  for (let iteration = 0; iteration < 601; iteration++) {
     let error = 0;
-    const residuals = iteration === 599 ? new Map() : null;
+    const residuals = iteration >= 599 ? new Map() : null;
     const letter = (i) => String.fromCharCode(65 + i);
     function track(diff, i, j, dim) {
       const amount = Math.abs(diff);
@@ -208,6 +209,14 @@ export function solve(feature) {
     }
     if (error < 1e-7) break;
     if (residuals) {
+      // Verify the fallback through one complete pass of the original rules.
+      if (iteration === 599) {
+        const candidate = settleSketch(feature, p);
+        if (candidate) {
+          p.splice(0, n, ...candidate);
+          continue;
+        }
+      }
       const suspects = [...residuals]
         .sort((a, b) => b[1] - a[1])
         .slice(0, 3)
@@ -218,6 +227,19 @@ export function solve(feature) {
           ".",
       );
     }
+  }
+  // A nearly flat triangle can meet a length tolerance even when the
+  // specified sides imply a line. Require positive triangle-inequality slack.
+  if (n === 3) {
+    const [a, b, c] = p
+      .map(([x, y], i) =>
+        Math.hypot(x - p[(i + 1) % 3][0], y - p[(i + 1) % 3][1]),
+      )
+      .sort((u, v) => u - v);
+    assert(
+      a + b - c > 1e-10,
+      "Sketch triangle is flat or too close to collapse.",
+    );
   }
   const cross = (a, b, c) =>
     (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);

@@ -1,6 +1,14 @@
-# Omega 3D Print Studio Pro 1.47.0
+# Omega 3D Print Studio Pro 1.48.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.47.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.48.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Coupled sketch solving in 1.48
+
+When **Apply constraints** cannot settle a profile one rule at a time, Omega now tries adjusting all unpinned coordinates together. This happens automatically. The original rules run again before Omega accepts the result. Pinned points stay fixed.
+
+For example, pin A at (0, 0) and B at (100, 0), start C at (50, 10), and give BC and CA lengths of 50.03998401278722 mm. The solver places C at (50, 2). Starting below the base gives the reflected solution in this test. Check the profile before extrusion because other dimension sets can have several solutions.
+
+Flat triangles and triangles with a side-length sum within 0.0000000001 mm of the longest side are rejected as degenerate. If the solver still reports a conflict, check the listed rules and the initial point placement.
 
 ## Sketch constraint review in 1.47
 
