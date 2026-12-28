@@ -732,6 +732,7 @@ For a locally built Windows candidate, run `node verify-package.mjs dist/win-unp
 For unsigned cross-packaging without Wine run `python bundle_slicer.py`, `npm run build`, `npx electron-builder --win --dir --x64 --config.win.signAndEditExecutable=false` then python setup.py with NSIS 3 installed. Set MAKENSIS to its executable path if outside PATH. This installer runs per user with a fixed destination. Check installation, project round trips, STL export and uninstallation on a disposable Windows machine before distribution.
 
 After running setup.py, use Python 3.11 or later to run `python verify_setup.py`. This compares the staged PrusaSlicer files with the packaged engine, checks the unsigned zlib NSIS checksum and matches each unpacked file's contents against installer blocks. It writes a SHA-256 sidecar in dist. It does not verify installed paths, shortcut creation or Windows launch behavior.
+For the test-signed preview, see [independent archive comparison and Windows Sandbox lifecycle testing](docs/preview-lifecycle.md).
 
 
 The STEP worker uses [occt-import-js 0.0.23](https://github.com/kovacsv/occt-import-js) and Open CASCADE. See the bundled licence files and npm lockfile. Rebuild the worker with npm run build after replacing the package. The STEP workflow test uses the package’s cube fixture.

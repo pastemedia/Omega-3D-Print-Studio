@@ -747,3 +747,9 @@ All four digital masks met the two-pixel limit on each axis. The release check r
 The previous verifier checked four named build files and did not inspect an installed tree. The new verifier also inventories every staged application file. A Linux comparison of the 1.56 preview and an independent copy matched 1,195 files. Changing the copied slicer executable caused rejection. Tests cover missing DLLs, altered profiles, extra files, nested paths, symbolic links and an absent uninstaller. PowerShell tests used simulated signatures and rejected a wrong publisher for either installed executable.
 
 Subjective file verification coverage improved from 5.5 to 8.5 out of 10. No native Windows install, upgrade, uninstall or trusted signing was performed. Overall readiness remains 8.7 out of 10.
+
+### Preview installer extraction and lifecycle
+
+The previous unsigned NSIS block comparison established that each expected content digest was present. An independent 7-Zip 25.01 extraction of the 1.56 test-signed preview matched 1,195 application paths and digests plus two installer components. The 1.55 and 1.56 archive listings had the same 1,197 names. Six offline tests include renames, swapped content and duplicate file contents at different paths.
+
+The 32-bit NSIS launcher did not start on the Linux host under Wine. The new Windows Sandbox lifecycle script passed parsing and the unsupported-host rejection check only. Installation, upgrade, shortcuts, registry behavior, project preservation and uninstallation remain unverified. Subjective preview package verification increased from 8.0 to 8.5 out of 10. Overall readiness remains 8.7.
