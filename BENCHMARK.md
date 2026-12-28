@@ -718,3 +718,9 @@ Subjective profile validation improved from 8.5 to 8.8 out of 10. This preflight
 Previously, the automated report ended at synthetic checks. The optional Windows trial workflow adds a separate pre-trial baseline, hashes of the build and print inputs, per-attempt shutdown observations, and per-axis accuracy and repeatability calculations. Twenty-one synthetic tests cover evidence handling and arithmetic. No physical printer was used. The Windows wrapper requires the trusted publisher check at preparation and review.
 
 Subjective traceability for physical trials rose from 3 to 7 out of 10. Records are unsigned and rely on operator observations. Overall readiness stays at 8.7 out of 10 pending independent Windows and hardware results.
+
+### Trial job content review
+
+Schema 1 trial records accepted a nonempty placeholder with the expected filename. Schema 2 checks the bytes used for the job digest and records inspection results. Twelve additional regression tests cover placeholders, mismatched settings, missing deposition, heater holds and effective first layer height. Under Wine, all seven single-tool and multicolour filament fixtures and all four native resin archives passed content inspection. Two deliberately incomplete XL shutdown jobs were rejected. The separate pressure trial was excluded from this comparison.
+
+Subjective trial traceability rose from 7.0 to 8.0 out of 10. Matching settings and reviewing commands or masks do not prove geometry identity, print success or hardware safety. Overall readiness remains 8.7 out of 10.

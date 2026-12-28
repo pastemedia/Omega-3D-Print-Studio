@@ -1,4 +1,5 @@
 // Synthetic jobs for software compatibility checks only. Never send to a printer.
+import { inspectFilament, inspectResin } from "./trial-job.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { builtInBeds as beds, part } from "./model.mjs";
@@ -98,6 +99,10 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
         rates: Array(spec.tools).fill(1200),
       });
       assert.ok(report.grams[0] > 0 && bytes.toString().includes("G1 X"));
+      assert.equal(
+        inspectFilament(bytes, bed, profileFor(bed, ini)).layers,
+        report.layers,
+      );
       row.native.push(fdmEvidence("single", report));
       result += " · native T0 · " + report.grams[0] + " g";
       if (bed === "Prusa MK4S") {
@@ -141,6 +146,10 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
         if (!spec.mmu) {
           // Keep the incomplete synthetic shutdown as a negative control.
           const held = await sliceNative(engine, ini, multiJob);
+          assert.throws(
+            () => inspectFilament(held.bytes, bed, profileFor(bed, ini)),
+            /Job held/,
+          );
           row.negativeControl = {
             expected: "upload-held",
             ...fdmEvidence("incomplete-shutdown", held.report),
@@ -161,6 +170,11 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
           );
         }
         const multi = await sliceNative(engine, positive, multiJob);
+        assert.equal(
+          inspectFilament(multi.bytes, bed, profileFor(bed, positive)).tools
+            .length,
+          spec.tools,
+        );
         const text = multi.bytes.toString();
         for (let i = 0; i < spec.tools; i++)
           assert.match(text, new RegExp("^T" + i + "\\b", "m"));
@@ -182,10 +196,27 @@ for (const [bed, [w, d, h, tech]] of Object.entries(beds)) {
     result += " · resin contours and timing";
     if (engine && slaMachines[bed]) {
       for (const trees of [false, true]) {
-        const { report } = await sliceResin(engine, {
+        const settings = {
+          normal: 2.5,
+          bottom: 30,
+          step: 0.05,
+          fade: 5,
+          trees,
+        };
+        const { report, bytes } = await sliceResin(engine, {
           project,
-          settings: { normal: 2.5, bottom: 30, step: 0.05, fade: 5, trees },
+          settings,
         });
+        assert.equal(
+          (
+            await inspectResin(
+              bytes,
+              { printer: bed, nominalMm: [12, 12, 1] },
+              settings,
+            )
+          ).layers,
+          report.layers,
+        );
         assert.equal(report.layers, trees ? 160 : 20);
         row.native.push({
           kind: trees ? "supports" : "plain",

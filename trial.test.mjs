@@ -72,6 +72,99 @@ test("FDM requires separate heater observation", () => {
     "within-criteria",
   );
 });
+import { crc32, deflateSync } from "node:zlib";
+import { zipSync, strToU8 } from "fflate";
+import { resinPlan } from "./resin.mjs";
+import { part } from "./model.mjs";
+import { inspectFilament } from "./trial-job.mjs";
+import { profileFor } from "./driver.mjs";
+const settings = {
+  printer: plan.printer,
+  normal: 2,
+  bottom: 25,
+  step: 0.1,
+  fade: 0,
+  trees: false,
+  modelHeightMm: 1,
+};
+function chunk(tag, data) {
+  const b = Buffer.alloc(12 + data.length);
+  b.writeUInt32BE(data.length);
+  b.write(tag, 4);
+  data.copy(b, 8);
+  b.writeUInt32BE(crc32(b.subarray(4, -4)), b.length - 4);
+  return b;
+}
+function sampleArchive() {
+  const { ini } = resinPlan({
+    project: {
+      version: 1,
+      bed: plan.printer,
+      parts: [{ ...part("Box"), w: 10, d: 10, h: 1 }],
+    },
+    settings,
+  });
+  const meta = {
+    printerModel: "SL1",
+    jobDir: "plate",
+    expTime: 2,
+    expTimeFirst: 25,
+    numFade: 0,
+    layerHeight: 0.1,
+    numFast: 10,
+    numSlow: 0,
+    usedMaterial: 0.1,
+    printTime: 40,
+  };
+  const files = {
+    "config.ini": strToU8(
+      Object.entries(meta)
+        .map(([k, v]) => k + " = " + v)
+        .join("\n"),
+    ),
+    "config.json": strToU8(JSON.stringify(meta)),
+    "prusaslicer.ini": strToU8(ini),
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(1440);
+  header.writeUInt32BE(2560, 4);
+  header[8] = 8;
+  const pixels = Buffer.alloc(1441 * 2560);
+  for (let i = 1000; i < 1010; i++)
+    pixels.fill(255, i * 1441 + 450, i * 1441 + 460);
+  const png = Buffer.concat([
+    Buffer.from("89504e470d0a1a0a", "hex"),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(pixels)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+  for (let i = 0; i < 10; i++) files["plate0000" + i + ".png"] = png;
+  return zipSync(files);
+}
+const archive = sampleArchive();
+const ini = [
+  "printer_model = XL2",
+  "max_print_height = 360",
+  "bed_shape = 0x0,360x0,360x360,0x360",
+  "layer_height = 0.2",
+  "nozzle_diameter = 0.4,0.4",
+  "start_gcode = ; simulated",
+  "end_gcode = ; simulated",
+].join("\n");
+const program = [
+  "; synthetic test only",
+  "M104 S215",
+  "G90",
+  "M83",
+  ";LAYER_CHANGE",
+  "G1 X10 Y10 Z0.2 F600",
+  "G1 X12 E1",
+  "M104 S0",
+  "; prusaslicer_config = begin",
+  ...ini.split("\n").map((l) => "; " + l),
+  "; prusaslicer_config = end",
+].join("\n");
+
 async function setup(t) {
   const dir = await mkdtemp(join(tmpdir(), "omega-evidence-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -94,13 +187,8 @@ async function setup(t) {
       .toUpperCase(),
   });
   await save("plan.json", plan);
-  await save("settings.json", {
-    printer: plan.printer,
-    normal: 2,
-    bottom: 25,
-    step: 0.05,
-  });
-  await save("job.sl1", "placeholder bytes only");
+  await save("settings.json", settings);
+  await writeFile(path("job.sl1"), archive);
   await save("runs.json", runs);
   return { path, save, perform: (action) => trial(action, dir, dir) };
 }
@@ -148,19 +236,8 @@ test("do not accept repository test config as physical FDM evidence", async (t) 
 test("FDM record links the job and reports a failed shutdown", async (t) => {
   const { perform, path, save } = await setup(t);
   await save("plan.json", { ...plan, printer: "Prusa XL 2T" });
-  await writeFile(
-    path("profile.ini"),
-    [
-      "printer_model = XL2",
-      "max_print_height = 360",
-      "bed_shape = 0x0,360x0,360x360,0x360",
-      "layer_height = 0.2",
-      "nozzle_diameter = 0.4,0.4",
-      "start_gcode = ; simulated",
-      "end_gcode = ; simulated",
-    ].join("\n"),
-  );
-  await writeFile(path("job.gcode"), "; measurement recorder test only");
+  await writeFile(path("profile.ini"), ini);
+  await writeFile(path("job.gcode"), program);
   await perform("prepare");
   await save(
     "runs.json",
@@ -170,4 +247,67 @@ test("FDM record links the job and reports a failed shutdown", async (t) => {
   const review = JSON.parse(await readFile(path("review.json")));
   assert.deepEqual(review.issues, ["b failed heatersOff"]);
   assert.equal(review.technology, "FDM");
+});
+for (const [name, text, reason] of [
+  ["placeholder", "; only a comment", /configuration/],
+  ["wrong model", program.replace("XL2", "XL5"), /Printer ID/],
+  [
+    "wrong tool diameter",
+    program.replace("0.4,0.4", "0.4,0.6"),
+    /nozzle_diameter/,
+  ],
+  ["heater left on", program.replace("M104 S0", "M104 S180"), /Job held/],
+  ["empty motion", program.replace("G1 X12 E1", "G1 X12"), /extrusion/],
+  [
+    "duplicate footer",
+    program + "\n; prusaslicer_config = end",
+    /configuration/,
+  ],
+])
+  test("FDM trial refuses " + name, () =>
+    assert.throws(
+      () =>
+        inspectFilament(
+          Buffer.from(text),
+          "Prusa XL 2T",
+          profileFor("Prusa XL 2T", ini),
+        ),
+      reason,
+    ),
+  );
+for (const [name, patch] of [
+  ["exposure", { normal: 3 }],
+  ["height", { modelHeightMm: 2 }],
+  ["supports", { trees: true }],
+  ["fade", { fade: 3 }],
+])
+  test("resin trial refuses mismatched " + name, async (t) => {
+    const { perform, save } = await setup(t);
+    await save("settings.json", { ...settings, ...patch });
+    await assert.rejects(perform("prepare"), /mismatch|layer count/);
+  });
+test("resin placeholder cannot create a baseline", async (t) => {
+  const { perform, path } = await setup(t);
+  await writeFile(path("job.sl1"), "placeholder");
+  await assert.rejects(perform("prepare"));
+  await assert.rejects(readFile(path("baseline.json")), { code: "ENOENT" });
+});
+test("first layer percentages compare as effective millimetres", () => {
+  const conf = profileFor("Prusa XL 2T", ini + "\nfirst_layer_height = 100%");
+  const text = program.replace(
+    "; layer_height = 0.2",
+    "; layer_height = 0.2\n; first_layer_height = 0.2",
+  );
+  assert.equal(
+    inspectFilament(Buffer.from(text), "Prusa XL 2T", conf).layers,
+    1,
+  );
+  assert.throws(
+    () =>
+      inspectFilament(Buffer.from(text), "Prusa XL 2T", {
+        ...conf,
+        first_layer_height: "110%",
+      }),
+    /First layer height mismatch/,
+  );
 });

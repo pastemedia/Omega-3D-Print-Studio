@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { verifyFixtures } from "./fixture-policy.mjs";
+import { inspectFilament, inspectResin } from "./trial-job.mjs";
 import { profileFor } from "./driver.mjs";
 
 async function hash(path) {
@@ -124,21 +125,24 @@ export async function trial(action, candidate, folder) {
   const fdm = row.technology === "FDM";
   const profile = file(fdm ? "profile.ini" : "settings.json");
   const job = file("job." + (fdm ? "gcode" : row.native[0].format));
+  assert((await stat(profile)).size <= 2000000, "Profile too large");
+  const profileSha256 = await hash(profile);
+  let config;
   if (fdm) {
-    assert((await stat(profile)).size <= 2000000, "Profile too large");
     const ini = await readFile(profile, "utf8");
     assert(
       !/Incomplete synthetic configuration/i.test(ini),
       "Synthetic fixture",
     );
-    profileFor(plan.printer, ini);
+    config = profileFor(plan.printer, ini);
     assert.notEqual(
-      await hash(profile),
+      profileSha256,
       await hash(new URL("./fixture.ini", import.meta.url)),
       "Synthetic fixture",
     );
   } else {
     const settings = await json(profile);
+    config = settings;
     assert.equal(settings.printer, plan.printer, "Resin settings mismatch");
     for (const key of ["normal", "bottom", "step"])
       assert(
@@ -146,16 +150,42 @@ export async function trial(action, candidate, folder) {
         "Missing resin " + key,
       );
   }
+  assert(
+    (await stat(job)).size <= (fdm ? 192e6 : 256e6),
+    "Job exceeds review size limit",
+  );
+  const bytes = await readFile(job);
+  const jobSha256 = createHash("sha256")
+    .update(bytes)
+    .digest("hex")
+    .toUpperCase();
+  const baseline =
+    action === "review" ? await json(file("baseline.json")) : null;
+  if (baseline)
+    assert(
+      baseline.jobSha256 === jobSha256 &&
+        baseline.profileSha256 === profileSha256,
+      "Settings or job changed",
+    );
+  const inspection = fdm
+    ? inspectFilament(bytes, plan.printer, config)
+    : await inspectResin(bytes, plan, config);
+  assert.equal(
+    await hash(profile),
+    profileSha256,
+    "Settings changed during inspection",
+  );
   const evidence = {
-    schema: 1,
+    schema: 2,
+    inspection,
     version,
     printer: plan.printer,
     technology: row.technology,
     acceptanceSha256: await hash(release("acceptance.json")),
     installerSha256: acceptance.files.installer.sha256,
     planSha256,
-    profileSha256: await hash(profile),
-    jobSha256: await hash(job),
+    profileSha256,
+    jobSha256,
   };
   assert.match(evidence.installerSha256, /^[A-F0-9]{64}$/);
   assert.equal(
@@ -168,7 +198,7 @@ export async function trial(action, candidate, folder) {
     return "Trial baseline recorded. No job was sent or certified.";
   }
   assert(
-    isDeepStrictEqual(evidence, await json(file("baseline.json"))),
+    isDeepStrictEqual(evidence, baseline),
     "Candidate, plan, settings or print file changed",
   );
   const runsSha256 = await hash(file("runs.json"));

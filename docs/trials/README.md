@@ -7,7 +7,7 @@ Use this optional Windows workflow to compare repeat prints of one reviewed job 
 1. Use a trusted matching checkout with Node 24 and dependencies installed with `npm ci`. Follow [Windows publisher verification](../../README.md#windows-publisher-verification) first. Keep the approved publisher fingerprint in `OMEGA_PUBLISHER_SHA256`. Test-signed preview installers cannot pass this step.
 2. Make a new private trial folder outside the repository. Copy [plan.json](plan.json) and [runs.json](runs.json) there. Use UTF-8. Keep file names unchanged.
 3. Fill in the plan. Use the exact native printer name from the candidate’s printer-checks.json. Record a local machine identifier, firmware version, material including batch, and measuring instrument. Set repeats to an integer from 2 to 1000. Enter the three nominal dimensions of the test part in X, Y, Z order. Set positive limits for absolute error and repeat spread in millimetres from your application requirements. Each must be smaller than the smallest nominal dimension.
-4. Save the exact final configuration and print file in the trial folder. Use independently reviewed production settings. **Never use repository fixtures or synthetic test output on hardware.** The recorder checks names and hashes. It cannot validate the contents or provenance of a print file.
+4. Save the exact final configuration and print file in the trial folder. Use independently reviewed production settings. **Never use repository fixtures or synthetic test output on hardware.** The recorder checks content and file hashes. It cannot establish file provenance or prove that a job is safe to print.
 
 | Technology | Configuration | Job |
 | --- | --- | --- |
@@ -15,7 +15,24 @@ Use this optional Windows workflow to compare repeat prints of one reviewed job 
 | Prusa SL1 | settings.json | job.sl1 |
 | Prusa SL1S SPEED | settings.json | job.sl1s |
 
-For resin, include `printer`, normal exposure seconds as `normal`, initial exposure seconds as `bottom`, layer height in mm as `step` and the remaining effective settings in the JSON. The recorder checks the printer name and positive values for those three fields. It does not parse the resin archive.
+### File inspection
+
+For filament use an annotated text export with its original PrusaSlicer configuration footer, up to 192 MB. The recorder checks printer identity, startup and shutdown text, nozzle sizes, configured filament diameters, nominal height and any explicit first layer height. It reviews deposited paths, applies active tool limits and rejects upload holds. The checks do not compare every slicer option, verify arbitrary firmware macros or reproduce optional measured print-head clearance checks. Inspect warnings and the original Omega preview.
+
+For resin, include the following values in settings.json and retain any other effective settings.
+
+| Field | Meaning |
+| --- | --- |
+| printer | Exact selected model |
+| normal, bottom | Normal and initial exposure in seconds |
+| step | Layer height in mm |
+| fade | Integer fade layer count |
+| trees | Boolean for branching supports and pad |
+| modelHeightMm | Optional highest model Z before supports. Defaults to the third nominal dimension. |
+
+The recorder checks the archive against the expected model, screen, exposure, support settings and height. It scans every layer for damaged masks, blank layers and island candidates. Resolve flagged layers before starting a trial. Archives are limited to 256 MB. The scan cannot prove support strength, geometry identity or print success.
+
+Both stages use schema 2 trial records. A previous schema 1 baseline lacks job inspection results. Preserve prior records with the matching checkout and start any new trial in a fresh folder.
 
 From the repository root run the following in PowerShell.
 
