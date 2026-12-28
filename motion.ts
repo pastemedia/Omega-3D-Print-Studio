@@ -113,7 +113,17 @@ export function motionPanel(getState, download) {
           " · " +
           value.toFixed(options.adaptive ? 5 : 2) +
           unit;
+    const entry = result?.samples[i]?.entry;
     $("motionHits").textContent =
+      (entry
+        ? "Overlap transition · " +
+          entry.outside.toFixed(6) +
+          unit +
+          " outside → " +
+          entry.inside.toFixed(6) +
+          unit +
+          " inside\n"
+        : "") +
       (result?.samples[i]?.interval
         ? "Interval to " +
           result.samples[i].interval.end.toFixed(4) +

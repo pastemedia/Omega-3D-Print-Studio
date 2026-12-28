@@ -316,3 +316,88 @@ test("adaptive search agrees with 96 constructed slide and hinge cases", () => {
     }
   }
 });
+test("adaptive motion finds penetration after starting on a face or in a clearance warning", () => {
+  for (const x of [-10, -10.2]) {
+    const r = study(k, plate(box(x), box(0)), { ...sweep, travel: 20 });
+    assert.equal(
+      r.samples[0].issues[0].kind,
+      x === -10 ? "Contact" : "Clearance",
+    );
+    assert.equal(r.samples[1].issues[0].kind, "Overlap");
+    const { inside, outside } = r.samples[1].entry;
+    assert.ok(inside - outside <= 0.001);
+    assert.ok(Math.abs(inside - (-10 - x)) <= 0.001);
+  }
+});
+test("a midpoint contact no longer masks a later crossing in either direction", () => {
+  for (const sign of [1, -1]) {
+    const r = study(k, plate(box(-30 * sign), box(0)), {
+      ...sweep,
+      travel: 40 * sign,
+    });
+    const hit = r.samples.find((s) => s.entry);
+    assert.equal(hit.value, 30 * sign);
+    assert.equal(hit.entry.outside, 20 * sign);
+    assert.ok(
+      hit.entry.inside * sign > 20 && hit.entry.inside * sign <= 20.001,
+    );
+    const csv = csvReport(r, sweep)
+      .trim()
+      .split("\r\n")
+      .map((row) => row.split(","));
+    assert.ok(csv.every((row) => row.length === csv[0].length));
+    assert.equal(+csv[2].at(-1), hit.entry.inside);
+  }
+});
+test("a continuing face contact is unresolved and an initial overlap has no entry estimate", () => {
+  const r = study(k, plate(box(0), { ...box(0), y: 10 }), {
+    ...sweep,
+    travel: 5,
+  });
+  assert.equal(r.intervals[0].state, "Unresolved");
+  const overlap = study(k, plate(box(0), box(1)), sweep);
+  assert.equal(overlap.intervals[0].state, "Endpoint overlap");
+  assert.ok(overlap.samples.every((s) => !s.entry));
+});
+test("hinge entry brackets the volume threshold just past 45 degree corner contact", () => {
+  // The highest corner follows y=25 sin(theta)+5 cos(theta).
+  const wall = { ...box(0), w: 80, y: 5 + 30 / Math.sqrt(2) };
+  const r = study(k, plate(box(20), wall), {
+    ...sweep,
+    mode: "Hinge",
+    axis: "Z",
+    offset: [-20, 0, 0],
+    travel: 90,
+  });
+  const { outside, inside } = r.samples.at(-1).entry;
+
+  // Above the wall, the triangular cap has legs rise/sin and rise/cos.
+  // Contact alone does not exceed the kernel’s 1e-6 mm³ overlap cutoff.
+  const capVolume = (degrees) => {
+    const angle = (degrees * Math.PI) / 180;
+    const rise = Math.max(
+      0,
+      25 * Math.sin(angle) + 5 * Math.cos(angle) - 30 / Math.sqrt(2),
+    );
+    return (10 * rise * rise) / (2 * Math.sin(angle) * Math.cos(angle));
+  };
+  assert.ok(outside >= 45 && capVolume(outside) <= 1e-6);
+  assert.ok(capVolume(inside) > 1e-6);
+  assert.ok(inside > outside && inside - outside <= 0.001);
+});
+test("all 24 signed crossings past a contact or near miss report penetration", () => {
+  for (const sign of [-1, 1])
+    for (const distance of [10, 10.2, 30, 30.2])
+      for (const travel of [40, 60, 80]) {
+        const result = study(k, plate(box(-sign * distance), box(0)), {
+          ...sweep,
+          travel: sign * travel,
+        });
+        const entry = result.samples.find((s) => s.entry)?.entry;
+        assert.ok(entry);
+        const contact = distance - 10;
+        assert.ok(sign * entry.outside <= contact + 1e-6);
+        assert.ok(sign * entry.inside > contact);
+        assert.ok(Math.abs(entry.inside - entry.outside) <= 0.001);
+      }
+});

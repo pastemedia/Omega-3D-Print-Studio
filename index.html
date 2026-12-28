@@ -508,14 +508,15 @@
               >
               <label
                 ><input id="motionAdaptive" type="checkbox" />Check between
-                clear poses</label
+                poses</label
               >
             </div>
           </div>
           <button id="motionRun" class="primary">Check interference</button>
           <p>
-            Enable extra checks to search between clear poses. Purple marks an
-            unresolved interval. Flagged intervals may contain other collisions.
+            Extra checks search past contact. Purple marks unresolved intervals.
+            Transition bounds describe one crossing. Earlier collisions are
+            possible.
           </p>
           <p id="motionLegend">
             Amber · Below gap<br />Orange · Contact<br />Red · Overlap
@@ -946,7 +947,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.26.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.27.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

@@ -269,3 +269,13 @@ The reference task from SOLIDWORKS collision detection is finding an obstruction
 Run `node --test motion.test.mjs` for the analytic checks. In 24 positions and alternating directions, the tests place a stop on and off each of a rotating arm’s circular path and a slide’s local axis. All 48 crossing and 48 separated cases matched. Separate tests cover a group rotating 270° into a stop, signed travel, sub-clearance gaps and an exact-threshold case that exhausts the budget. The browser fixture found 500 mm³ of overlap at 25 mm of a 50 mm slide despite both endpoints being clear.
 
 Subjective motion inspection **7.5 → 8.5/10**. Overall readiness **8.7 → 8.7/10**. This is an obstruction search on rigid meshes with a bounded budget. One contact can mask later interference in that same interval. The test matrix does not measure performance against SOLIDWORKS or validate hardware.
+
+## 1.27.0 · From contact to overlap
+
+The reference workflow is finding where a moving assembly begins to interfere, as in a SOLIDWORKS collision study. In 1.26 a contact at an endpoint skipped the interval and a contact at its midpoint ended the search. Both cases can conceal penetration. In 1.27 the search examines both halves before going deeper, keeps looking beyond contact, and reuses a checked position to narrow one observed transition.
+
+The slide demo has face contact at 10 mm. The browser showed 9.999847 to 10.000610 mm for the transition, with 500 mm³ shared at 25 mm. Tests also cover reverse travel, an initially overlapping assembly, continuing contact, and an analytical hinge. In the hinge test the corner first touches a wall at 45°. The independently calculated triangular cap crosses 0.000001 mm³ between 45.000687° and 45.001373°. The volume threshold explains why the transition follows the geometric contact.
+
+Subjective motion inspection **8.5 → 8.8/10**. Overall readiness **8.7 → 8.7/10**. The reported interval brackets one assembly-wide change in overlap state. It cannot establish the earliest time of impact, identify every crossing or certify a manufactured mechanism. Check the returned span because large studies can exhaust the budget before refinement finishes.
+
+A direct regression comparison ran the 1.26 motion module from commit `daede75` and the revised module against identical 10 mm cubes with a 0.5 mm minimum gap. One interval, both directions, initial centre separations of 10, 10.2, 30 and 30.2 mm, and travel of 40, 60 and 80 mm give 24 known crossings. Version 1.26 reported penetration in 8/24. Version 1.27 reported it in 24/24. This deliberately targets cases where a gap warning or face contact can mask an overlap. It is not a general detection rate.

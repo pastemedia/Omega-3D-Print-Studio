@@ -154,7 +154,8 @@ export function study(kernel, project, options, progress = () => {}) {
               )
             : null;
         const issues = [];
-        let uncertain = false;
+        let uncertain = false,
+          possibleOverlap = false;
         for (const [a, b] of pairs) {
           if (swept && boundsGap(swept[a], swept[b]) > clearance + 0.00001)
             continue;
@@ -170,11 +171,12 @@ export function study(kernel, project, options, progress = () => {}) {
             halfSpan ? clearance + reach + 0.00001 : clearance,
           );
           if (!hit) continue;
+          if (hit.gap <= reach + 0.00001) possibleOverlap = true;
           if (hit.kind === "Clearance" && hit.gap >= clearance - 1e-6)
             uncertain = true;
           else issues.push({ a, b, ...hit });
         }
-        return { value, issues, uncertain };
+        return { value, issues, uncertain, possibleOverlap };
       } finally {
         for (const body of temp) body.delete();
       }
@@ -192,34 +194,77 @@ export function study(kernel, project, options, progress = () => {}) {
     const intervals = [];
     let probes = 0;
     const limit = Math.min(1024, Math.floor(50000 / pairs.length) - frames);
-    function search(start, end, depth) {
-      if (start === end) return { state: "Separated" };
-      if (probes >= limit || depth >= 16) return { state: "Unresolved" };
-      probes++;
-      const { value, issues, uncertain } = evaluate(
-        (start + end) / 2,
-        Math.abs(end - start) / 2,
-      );
-      if (issues.length)
-        return { state: "Detected", sample: { value, issues } };
-      if (!uncertain) return { state: "Separated" };
-      const left = search(start, value, depth + 1);
-      if (left.sample) return left;
-      const right = search(value, end, depth + 1);
-      return right.sample || left.state === "Separated" ? right : left;
+    const overlaps = (sample) =>
+      sample.issues.some((hit) => hit.kind === "Overlap");
+    function search(a, b) {
+      const endpoint = a.issues.length || b.issues.length;
+      if (overlaps(a) || overlaps(b)) return { state: "Endpoint overlap" };
+      if (a.value === b.value)
+        return { state: endpoint ? "Endpoint flagged" : "Separated" };
+      // Breadth first so persistent contact on one half cannot consume
+      // the full search before the other half gets a midpoint check.
+      const queue = [[a.value, b.value, 0]];
+      let warning,
+        limited = false;
+      for (let i = 0; i < queue.length; i++) {
+        if (probes >= limit || i >= 128) {
+          limited = true;
+          break;
+        }
+        const [start, end, depth] = queue[i];
+        probes++;
+        const mid = evaluate((start + end) / 2, Math.abs(end - start) / 2);
+        const sample = { value: mid.value, issues: mid.issues };
+        if (overlaps(mid)) return { state: "Detected", sample, outside: start };
+        if (mid.issues.length && !endpoint) warning ??= sample;
+        if (!(endpoint || warning ? mid.possibleOverlap : mid.uncertain))
+          continue;
+        if (depth >= 15) {
+          limited = true;
+          continue;
+        }
+        queue.push([start, mid.value, depth + 1], [mid.value, end, depth + 1]);
+      }
+      return {
+        state: limited
+          ? "Unresolved"
+          : warning
+            ? "Detected"
+            : endpoint
+              ? "Endpoint flagged"
+              : "Separated",
+        sample: warning,
+      };
+    }
+    // Refine the first observed transition before later intervals use
+    // the remaining budget. The left edge of a queued span was already
+    // checked, so reuse it as the nearest known non-overlapping pose.
+    let found = overlaps(samples[0]);
+    function refine(sample, outside) {
+      if (found || !overlaps(sample)) return;
+      found = true;
+      let inside = sample.value;
+      while (probes < limit && Math.abs(inside - outside) > 0.001) {
+        probes++;
+        const value = (outside + inside) / 2;
+        if (overlaps(evaluate(value))) inside = value;
+        else outside = value;
+      }
+      sample.entry = { outside, inside };
     }
     const timeline = [samples[0]];
     for (let i = 1; i < frames; i++) {
       const a = samples[i - 1],
         b = samples[i];
-      const finding =
-        a.issues.length || b.issues.length
-          ? { state: "Endpoint flagged" }
-          : search(a.value, b.value, 0);
+      const finding = search(a, b);
       const interval = { start: a.value, end: b.value, state: finding.state };
       intervals.push(interval);
       timeline.at(-1).interval = interval;
-      if (finding.sample) timeline.push(finding.sample);
+      if (finding.sample) {
+        refine(finding.sample, finding.outside ?? a.value);
+        timeline.push(finding.sample);
+      }
+      refine(b, a.value);
       timeline.push(b);
     }
     return { ...result, samples: timeline, intervals, probes };
@@ -230,9 +275,11 @@ export function study(kernel, project, options, progress = () => {}) {
 export function csvReport(result, options) {
   const rows = [
     "mode,axis,frame,travel,clearance_mm,sample,position,body_a,body_b,result,gap_mm,overlap_mm3,selected_body,move_group,pivot_dx_mm,pivot_dy_mm,pivot_dz_mm,units" +
-      (result.intervals ? ",interval_end,interval_status" : ""),
+      (result.intervals
+        ? ",interval_end,interval_status,nonoverlap_position,overlap_position"
+        : ""),
   ];
-  result.samples.forEach(({ value, issues, interval }, i) => {
+  result.samples.forEach(({ value, issues, interval, entry }, i) => {
     for (const hit of issues.length ? issues : [null]) {
       rows.push(
         [
@@ -253,7 +300,12 @@ export function csvReport(result, options) {
           ...options.offset,
           options.mode === "Hinge" ? "deg" : "mm",
           ...(result.intervals
-            ? [interval?.end ?? "", interval?.state ?? ""]
+            ? [
+                interval?.end ?? "",
+                interval?.state ?? "",
+                entry?.outside ?? "",
+                entry?.inside ?? "",
+              ]
             : []),
         ].join(","),
       );

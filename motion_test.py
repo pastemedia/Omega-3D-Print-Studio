@@ -53,9 +53,11 @@ with sync_playwright() as p:
     page.check('#motionAdaptive')
     page.click('#motionRun')
     page.wait_for_selector('#motionSave:enabled')
-    assert '1 extra check' in page.inner_text('#motionStatus')
+    assert 'extra check' in page.inner_text('#motionStatus')
     assert 'Overlap' in page.inner_text('#motionHits')
-    assert 'Detected' in download('#motionSave').decode()
+    assert 'Overlap transition' in page.inner_text('#motionHits')
+    report=download('#motionSave').decode()
+    assert 'Detected' in report and 'nonoverlap_position' in report
     page.screenshot(path='dist/Adaptive.png')
     page.uncheck('#motionAdaptive')
     page.fill('#motionTravel','40')

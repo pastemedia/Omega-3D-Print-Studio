@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.26.0
+# Omega 3D Print Studio Pro 1.27.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.26.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.27.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 ## Preview a fillet in 1.24
 
@@ -179,9 +179,9 @@ Select a body on a plate with at least two parts and open **Motion study**. The 
 
 Select **Check interference**. Choose a sample on the coloured timeline, drag the slider or use **Play**. Export CSV records flagged pairs and clear poses. Changing any parameter invalidates the previous results. The study accepts 1–120 equal intervals, up to 50,000 pair checks and a 90-second calculation budget. Narrow collisions can fall between samples. Increase resolution and verify critical dimensions separately. The analysis uses tessellated geometry. It does not determine force, deformation or continuous collision time. Slicer placement checks remain conservative.
 
-### Check between clear poses in 1.26
+### Check between poses in 1.27
 
-For a slide or hinge, enable **Check between clear poses** before running the study. Omega checks each original interval whose endpoints both pass. It tests the midpoint and compares the gap with the maximum distance any moving point could travel from there. If the gap could close, Omega subdivides the interval. For a rigid assembly, each part has its own distance bound around the common pivot.
+For a slide or hinge, enable **Check between poses** before running the study. Omega searches for penetration even if a part touches another part or falls below the minimum gap at either end. It tests the midpoint and compares the gap with the maximum distance any moving point could travel from there. If the gap could close, Omega subdivides the interval. For a rigid assembly, each part has its own distance bound around the common pivot.
 
 Try [Slide-crossing.omega3d](examples/Slide-crossing.omega3d). Select Body 1 and choose **Slide**, world X, 50 mm travel, one interval and 0.5 mm minimum gap. Run once with the extra check off and then on. Both original positions pass. The extra check finds 500 mm³ of shared material at 25 mm.
 
@@ -193,10 +193,17 @@ Select an original sample to read the status of the interval that starts there. 
 | --- | --- |
 | Separated | The motion bounds exclude a violation at the selected clearance within mesh and numerical tolerances. |
 | Detected | An extra pose revealed overlap, contact or a gap violation. Select the added pose to inspect the pair. |
-| Endpoint flagged | At least one original endpoint already failed. The interval interior was skipped. |
-| Unresolved | Purple marks the start of an interval the search could not settle. Reduce travel or isolate fewer parts and check again. |
+| Endpoint flagged | An endpoint touches or falls below the minimum gap. The search found no penetration. |
+| Endpoint overlap | At least one endpoint already overlaps. Omega skips the interior search for that interval. |
+| Unresolved | The search could not settle this interval. Its first mark is purple unless a contact or gap warning takes priority. Reduce travel or isolate fewer parts and check again. |
 
-The search stops at the first violation found in each interval. It allows up to 16 subdivision levels and 1,024 additional poses within the overall 50,000 pair checks. The displayed first sampled overlap can occur after initial contact. Use a separate engineering analysis for impact timing, loads and deformation.
+The search stops at the first overlap it finds in each interval. It checks up to 16 levels and 128 extra poses per interval. The whole study allows 1,024 extra poses within the overall 50,000 pair checks.
+
+### Read the overlap transition
+
+Select the first overlapping sample. If the study started without overlap, **Overlap transition** gives two positions along the direction of travel. At the outside position no pair exceeds the overlap threshold of 0.000001 mm³. At the inside position at least one pair exceeds it. A part can already be touching at the outside position. In the slide example, the boxes first touch at 10 mm and the additional sample shows overlap at 25 mm.
+
+Omega halves the transition interval until it spans at most 0.001 mm or 0.001° or the study budget runs out. Check the actual span in the CSV columns `nonoverlap_position` and `overlap_position`. These describe the entire assembly. When several pairs overlap, the transition may concern only one of them. Earlier brief collisions are possible. Use a separate engineering analysis for impact timing, loads and deformation.
 
 ### Try the lever and stop
 
