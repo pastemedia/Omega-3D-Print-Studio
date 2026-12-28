@@ -8,7 +8,7 @@ export const machines = {
   "Prusa XL 2T": { models: ["XL2", "XL2IS"], tools: 2 },
   "Prusa XL 5T": { models: ["XL5", "XL5IS"], tools: 5 },
 };
-export function assignedPlate(project, slots) {
+export function assignedPlate(project, slots, tower) {
   const files = unzipSync(to3MF(project));
   const xml = project.parts
     .map((p, i) => {
@@ -35,6 +35,10 @@ export function assignedPlate(project, slots) {
   files["Metadata/Slic3r_PE_model.config"] = strToU8(
     '<?xml version="1.0" encoding="UTF-8"?><config>' + xml + "</config>",
   );
+  if (tower)
+    files["Metadata/Prusa_Slicer_wipe_tower_information.xml"] = strToU8(
+      `<?xml version="1.0" encoding="UTF-8"?><wipe_tower_information bed_idx="0" position_x="${tower.x}" position_y="${tower.y}" rotation_deg="0"/>`,
+    );
   return zipSync(files);
 }
 export function profileFor(name, ini) {

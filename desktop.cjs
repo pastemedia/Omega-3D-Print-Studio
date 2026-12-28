@@ -1,5 +1,5 @@
 const { dialog, ipcMain } = require("electron");
-const { basename } = require("node:path");
+const { join } = require("node:path");
 const fs = require("node:fs/promises");
 const { sliceNative } = require("./engine.cjs");
 module.exports = function install(win) {
@@ -20,17 +20,13 @@ module.exports = function install(win) {
     busy = true;
     output = null;
     try {
-      if (!executable) {
-        const file = await pick(
-          "Select trusted PrusaSlicer console executable",
-          "exe",
-        );
-        if (basename(file).toLowerCase() !== "prusa-slicer-console.exe")
-          throw Error(
-            "Select prusa-slicer-console.exe in your PrusaSlicer installation.",
-          );
-        executable = file;
-      }
+      executable = join(
+        require("electron").app.isPackaged
+          ? join(process.resourcesPath, "PrusaSlicer")
+          : join(__dirname, "vendor", "PrusaSlicer-2.9.8"),
+        "prusa-slicer-console.exe",
+      );
+      await fs.access(executable);
       const config = await pick(
         "Select trusted PrusaSlicer exported config",
         "ini",

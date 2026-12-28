@@ -157,23 +157,30 @@ export function changeShape(kernel, o, action, options = {}) {
       points.set(data.vertProperties.subarray(id * 3, id * 3 + 3), 3 * i),
     );
     // Keep the local axes of rotated mates after a world-space edit.
-    const axis = new Vector3(0, 0, 1),
-      angle = (o.angle * Math.PI) / 180;
-    if ((o.group || o.family) && angle) {
-      const v = new Vector3();
+    const local = o.group || o.family || o.roll || o.pitch;
+    if (local) {
+      const inv = m.quaternion.clone().invert(),
+        v = new Vector3();
       for (let i = 0; i < points.length; i += 3)
-        v.fromArray(points, i).applyAxisAngle(axis, -angle).toArray(points, i);
+        v.fromArray(points, i).applyQuaternion(inv).toArray(points, i);
     }
     const box = new Box3().setFromArray(points),
       center = box.getCenter(new Vector3());
-    if (o.group || o.family) center.applyAxisAngle(axis, angle);
+    if (local) center.applyQuaternion(m.quaternion);
     const solid = fromTriangles(kernel, points);
     return {
       ...solid,
-      angle: o.group || o.family ? o.angle : 0,
+      angle: local ? o.angle : 0,
+      roll: o.roll,
+      pitch: o.pitch,
       x: center.x,
       y: center.y,
-      z: Math.abs(o.z) < 0.001 ? 0 : box.min.z,
+      z:
+        o.roll || o.pitch
+          ? center.z - solid.h / 2
+          : Math.abs(o.z) < 0.001
+            ? 0
+            : box.min.z,
       color: o.color,
     };
   } finally {

@@ -23,20 +23,18 @@ export async function sliceNative(
   try {
     const tower = plan.tower;
     const options = tower
-      ? [
-          "--wipe-tower",
-          "--wipe-tower-width",
-          String(tower.width),
-          "--wipe-tower-x",
-          String(tower.x),
-          "--wipe-tower-y",
-          String(tower.y),
-          "--wipe-tower-rotation-angle",
-          "0",
-        ]
+      ? ["--wipe-tower", "--wipe-tower-width", String(tower.width)]
       : ["--no-wipe-tower"];
+    // 2.8 reads INI coordinates. 2.9 stores them in the plate metadata.
+    if (tower)
+      ini =
+        ini.replace(/^[ \t]*wipe_tower_(x|y|rotation_angle)[ \t]*=.*$/gm, "") +
+        `\nwipe_tower_x = ${tower.x}\nwipe_tower_y = ${tower.y}\nwipe_tower_rotation_angle = 0\n`;
     await writeFile(join(dir, "profile.ini"), ini);
-    await writeFile(join(dir, "plate.3mf"), assignedPlate(project, slots));
+    await writeFile(
+      join(dir, "plate.3mf"),
+      assignedPlate(project, slots, tower),
+    );
     const args = [
       "--load",
       "profile.ini",

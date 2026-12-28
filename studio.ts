@@ -345,7 +345,7 @@ function refresh() {
         label.textContent = labels[i];
         const input = document.createElement("input");
         input.type = k === "color" ? "color" : "number";
-        input.value = o[k];
+        input.value = o[k] ?? 0;
         if (o.feature && ["w", "d", "h"].includes(k)) {
           input.disabled = true;
           input.value = +o[k].toFixed(3);
@@ -354,11 +354,12 @@ function refresh() {
         input.onchange = () => {
           const v = k === "color" ? input.value : input.valueAsNumber;
           const test = structuredClone(project);
-          const rigid = o.group && ["x", "y", "z", "angle"].includes(k);
+          const rigid =
+            o.group && ["x", "y", "z", "angle", "roll", "pitch"].includes(k);
           if (rigid) moveGroup(test.parts, selected, k, v);
           else test.parts[selected][k] = v;
           if (!valid(test)) {
-            input.value = o[k];
+            input.value = o[k] ?? 0;
             if (o.feature && ["w", "d", "h"].includes(k)) {
               input.disabled = true;
               input.value = +o[k].toFixed(3);
@@ -400,6 +401,20 @@ function refresh() {
       o.kind === "Vase" ? ["angle", "twist"] : ["angle"],
       ["Z axis", "Twist"],
     );
+    fields("Tilt · degrees", ["roll", "pitch"], ["X rotation", "Y rotation"]);
+    const drop = document.createElement("button");
+    drop.textContent = "Drop to bed";
+    drop.onclick = () => {
+      const base = Math.min(
+        ...project.parts.map((p, i) =>
+          p === o || (o.group && p.group === o.group)
+            ? new T.Box3().setFromObject(objects.children[i], true).min.z
+            : Infinity,
+        ),
+      );
+      edit(() => moveGroup(project.parts, selected, "z", o.z - base));
+    };
+    editor.append(drop);
     fields("Appearance", ["color"], ["Body colour · 3MF material"]);
     editor.insertAdjacentHTML(
       "beforeend",
@@ -1002,7 +1017,7 @@ $("cal").onclick = () => {
         "Scale XYZ   " +
         ratios.map((v) => (100 * v).toFixed(2) + "%").join("   ");
       localStorage.setItem(key, JSON.stringify(values));
-      if (!o || o.feature || o.angle % 360 !== 0)
+      if (!o || o.feature || o.roll || o.pitch || o.angle % 360 !== 0)
         throw Error("Select an unrotated part to apply these factors.");
       $("applyCal").disabled = false;
       $("applyCal").onclick = () => {
@@ -1054,7 +1069,7 @@ $("make").onclick = () => {
   $("density").parentElement.hidden = resin;
   $("saveJob").hidden = $("native").hidden = !machine;
   $("prodHelp").textContent = machine
-    ? "Select your trusted prusa-slicer-console.exe and an exported printer INI. Overrides apply to this job only. Check temperatures and purging in the profile. Review G-code in an independent viewer before use."
+    ? "Built-in PrusaSlicer 2.9.8 · Select your trusted printer INI. Overrides apply to this job only. Check temperatures and purging in the profile. Review G-code in an independent viewer before use."
     : "Cost estimate only for this printer. Use a matching manufacturer slicer for machine output.";
   const assignments = colors.map((color, i) => {
     const label = document.createElement("label"),
@@ -1352,6 +1367,30 @@ $("assembly").onclick = () => {
     };
     row.append(" · Z rotation °", turn);
     $("joints").append(row);
+    const tilts = document.createElement("section");
+    for (const [key, title] of [
+      ["roll", "Relative X"],
+      ["pitch", "Relative Y"],
+    ]) {
+      const label = document.createElement("label"),
+        input = document.createElement("input");
+      label.textContent = title + " °";
+      input.type = "number";
+      input.step = "any";
+      input.value = link[key] ?? 0;
+      input.onchange = () => {
+        const v = input.valueAsNumber;
+        if (!Number.isFinite(v) || Math.abs(v) > 360) {
+          input.value = link[key] ?? 0;
+          return;
+        }
+        edit(() => (link[key] = v));
+        $("join").close();
+      };
+      label.append(input);
+      tilts.append(label);
+    }
+    $("joints").append(tilts);
   }
   fixed.replaceChildren();
   project.parts.forEach((o, i) => {
@@ -1468,6 +1507,9 @@ $("roundEdges").onclick = () => {
     canvas.remove();
   };
   $("roundClose").onclick = () => dialog.close();
+  const radii = {};
+  $("edgeSizes").replaceChildren();
+  $("variable").open = false;
   function toggle(i) {
     if (busy) return;
     if (chosen.has(i)) chosen.delete(i);
@@ -1475,6 +1517,29 @@ $("roundEdges").onclick = () => {
     paint();
   }
   function paint() {
+    $("edgeSizes").replaceChildren();
+    for (const i of chosen) {
+      const row = document.createElement("section");
+      row.append("Edge " + (i + 1));
+      for (const k of [0, 1]) {
+        const field = document.createElement("input");
+        field.type = "number";
+        field.step = ".1";
+        field.placeholder = k ? "End" : "Start";
+        field.setAttribute(
+          "aria-label",
+          "Edge " + (i + 1) + " " + field.placeholder,
+        );
+        field.value = radii[i]?.[k] ?? "";
+        field.oninput = () => {
+          radii[i] ??= [];
+          radii[i][k] = field.value === "" ? undefined : field.valueAsNumber;
+        };
+        row.append(field);
+      }
+      $("edgeSizes").append(row);
+    }
+
     Array.from(list.children).forEach((el: HTMLElement, i) =>
       el.setAttribute("aria-pressed", String(chosen.has(i))),
     );
@@ -1492,6 +1557,7 @@ $("roundEdges").onclick = () => {
   $("resetEdges").onclick = () => {
     if (busy) return;
     chosen.clear();
+    for (const i of Object.keys(radii)) delete radii[i];
     paint();
   };
   let start;
@@ -1555,8 +1621,8 @@ $("roundEdges").onclick = () => {
     try {
       if (project.parts[selected] !== source) throw Error("Selection changed.");
       const solid = fromTriangles(kernel, data.points);
-      const { x, y, z, color, angle } = source;
-      Object.assign(solid, { x, y, z, color, angle });
+      const { x, y, z, color, angle, roll, pitch } = source;
+      Object.assign(solid, { x, y, z, color, angle, roll, pitch });
       edit(() => replaceBody(selected, solid));
       dialog.close();
     } catch (e) {
@@ -1564,6 +1630,15 @@ $("roundEdges").onclick = () => {
     }
   };
   apply.onclick = () =>
-    run({ chosen: [...chosen], radius: $("edgeRadius").valueAsNumber });
+    run({
+      chosen: [...chosen],
+      radius: $("edgeRadius").valueAsNumber,
+      radii: Object.fromEntries(
+        [...chosen].map((i) => [
+          i,
+          [0, 1].map((k) => radii[i]?.[k] ?? $("edgeRadius").valueAsNumber),
+        ]),
+      ),
+    });
   run(job);
 };

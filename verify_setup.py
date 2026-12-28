@@ -31,6 +31,16 @@ def blocks(data):
 def verify():
     if not (payload / "resources/app.asar").is_file():
         raise FileNotFoundError("Missing unpacked Electron application")
+    staged = root / "vendor" / "PrusaSlicer-2.9.8"
+    engine = payload / "resources" / "PrusaSlicer"
+    if not (staged / "prusa-slicer-console.exe").is_file():
+        raise FileNotFoundError("Stage the pinned Windows slicer before verification")
+    for original in staged.rglob("*"):
+        if original.is_file():
+            packaged = engine / original.relative_to(staged)
+            with original.open("rb") as a, packaged.open("rb") as b:
+                if hashlib.file_digest(a, "sha256").digest() != hashlib.file_digest(b, "sha256").digest():
+                    raise ValueError(f"Unexpected slicer file content for {packaged}")
     with setup.open("rb") as source:
         data = source.read()
     digests = {hashlib.sha256(block).digest() for block in blocks(data)}

@@ -1,3 +1,4 @@
+import { orientation } from "./pose.mjs";
 import { assembliesOK, featureOK } from "./design.mjs";
 import * as T from "three";
 export const beds = {
@@ -140,7 +141,7 @@ export function mesh(o) {
     new T.MeshStandardMaterial({ color: o.color, roughness: 0.48 }),
   );
   obj.position.set(o.x, o.y, o.z + o.h / 2);
-  obj.rotation.z = (o.angle * Math.PI) / 180;
+  obj.quaternion.copy(orientation(o));
   obj.updateMatrixWorld();
   return obj;
 }

@@ -1,3 +1,4 @@
+import { relative, solvePose, rotateParts } from "./pose.mjs";
 export function defaults(type) {
   if (type === "Sketch")
     return {
@@ -11,6 +12,7 @@ export function defaults(type) {
         [38, 42],
         [0, 42],
       ],
+      dimensions: undefined,
       locks: undefined,
       rules: ["H", "V", "", "H", "V"],
       lengths: [64, 24, 0, 38, 42],
@@ -98,6 +100,22 @@ export function solve(feature) {
       );
     return { kind, ref, turn: +degrees };
   });
+  const dimensions = feature.dimensions === undefined ? [] : feature.dimensions;
+  assert(
+    Array.isArray(dimensions) &&
+      dimensions.length <= 40 &&
+      dimensions.every(
+        (d) =>
+          d &&
+          ["Distance", "ΔX", "ΔY"].includes(d.kind) &&
+          [d.a, d.b].every((j) => Number.isInteger(j) && j >= 0 && j < n) &&
+          d.a !== d.b &&
+          Number.isFinite(d.value) &&
+          Math.abs(d.value) <= 2000 &&
+          (d.kind !== "Distance" || d.value > 0),
+      ),
+    "Check point dimensions and vertex references.",
+  );
   const p = points.map((q) => q.slice());
   // Alternating projections onto axis and length constraints. The first point is fixed.
   for (let iteration = 0; iteration < 600; iteration++) {
@@ -153,6 +171,26 @@ export function solve(feature) {
         const f = 1 - target / len;
         adjust(0, dx * f);
         adjust(1, dy * f);
+      }
+    }
+    for (const { a, b, kind, value } of dimensions) {
+      const dx = p[b][0] - p[a][0],
+        dy = p[b][1] - p[a][1];
+      const length = Math.hypot(dx, dy);
+      if (kind === "Distance")
+        assert(length > 1e-10, "Dimension endpoints coincide.");
+      const delta =
+        kind === "Distance"
+          ? [dx * (1 - value / length), dy * (1 - value / length)]
+          : kind === "ΔX"
+            ? [dx - value, 0]
+            : [0, dy - value];
+      const freeA = a && !locks[a],
+        freeB = b && !locks[b];
+      for (let axis = 0; axis < 2; axis++) {
+        error = Math.max(error, Math.abs(delta[axis]));
+        if (freeA) p[a][axis] += delta[axis] * (freeB ? 0.5 : 1);
+        if (freeB) p[b][axis] -= delta[axis] * (freeA ? 0.5 : 1);
       }
     }
     if (error < 1e-7) break;
@@ -231,6 +269,11 @@ export function validateFeature(f) {
     );
 }
 export function moveGroup(parts, index, field, value) {
+  if (
+    ["roll", "pitch", "angle"].includes(field) &&
+    (field !== "angle" || parts.some((p) => p.roll || p.pitch))
+  )
+    return rotateParts(parts, parts[index], field, value);
   const base = parts[index],
     delta = value - base[field],
     r = (delta * Math.PI) / 180;
@@ -279,6 +322,12 @@ export function mate(parts, i, j, mode, gap) {
 }
 export function featureOK(o) {
   if (
+    ![o.roll, o.pitch].every(
+      (v) => v === undefined || (Number.isFinite(v) && Math.abs(v) <= 1000),
+    )
+  )
+    return false;
+  if (
     o.family !== undefined &&
     (!Number.isSafeInteger(o.family) || o.family < 1)
   )
@@ -317,7 +366,7 @@ function joint(a, b, mode, gap) {
     mode,
     gap,
     angle: b.angle,
-    turn: a.angle - b.angle,
+    ...relative(a, b),
     dx: a.x - b.x,
     dy: a.y - b.y,
     dz: a.z - b.z,
@@ -383,6 +432,16 @@ export function rebuild(parts, check = false) {
               "Concentric",
               "Keep",
             ].includes(l.mode) &&
+            [l.roll, l.pitch].every(
+              (v) =>
+                v === undefined || (Number.isFinite(v) && Math.abs(v) <= 360),
+            ) &&
+            (l.offset === undefined ||
+              (Array.isArray(l.offset) &&
+                l.offset.length === 3 &&
+                l.offset.every(
+                  (v) => Number.isFinite(v) && Math.abs(v) <= 10000,
+                ))) &&
             (l.turn === undefined ||
               (Number.isFinite(l.turn) && Math.abs(l.turn) <= 2000)) &&
             [l.angle, l.gap, l.dx, l.dy, l.dz].every(
@@ -395,6 +454,19 @@ export function rebuild(parts, check = false) {
           fixed = forward ? b : a,
           moving = forward ? a : b,
           sign = forward ? 1 : -1;
+        if (
+          !check &&
+          (l.roll ||
+            l.pitch ||
+            fixed.roll ||
+            fixed.pitch ||
+            moving.roll ||
+            moving.pitch)
+        ) {
+          solvePose(a, b, l, forward);
+          seen.add(moving);
+          continue;
+        }
         if (!check && l.turn !== undefined)
           moving.angle = fixed.angle + sign * l.turn;
         const rot = b.angle - l.angle,
@@ -488,7 +560,19 @@ export function syncInstances(parts, source) {
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i];
     if (p === source || p.family !== source.family) continue;
-    const { x, y, z, angle, color, group, links, uid } = p;
-    parts[i] = { ...source, x, y, z, angle, color, group, links, uid };
+    const { x, y, z, angle, roll, pitch, color, group, links, uid } = p;
+    parts[i] = {
+      ...source,
+      x,
+      y,
+      z,
+      angle,
+      roll,
+      pitch,
+      color,
+      group,
+      links,
+      uid,
+    };
   }
 }

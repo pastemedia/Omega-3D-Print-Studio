@@ -582,3 +582,16 @@ button {
   border-color: #ffbc65;
   opacity: 1;
 }
+#edgeSizes {
+  max-height: 135px;
+  overflow: auto;
+}
+#edgeSizes section {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  align-items: center;
+}
+#params section:has([aria-label^="Dimension"]) {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.8fr 1.5fr 32px;
+}

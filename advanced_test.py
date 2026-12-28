@@ -30,6 +30,10 @@ with sync_playwright() as p:
     canvas.click(position=dict(x=x,y=y))
     page.wait_for_selector('#roundApply:enabled')
     page.screenshot(path='dist/EdgeFillet.png')
+    page.click('#variable summary')
+    page.locator('#edgeSizes input').first.fill('1')
+    page.locator('#edgeSizes input').last.fill('2')
+    page.screenshot(path='dist/VariableFillet.png')
     page.click('#roundApply')
     page.wait_for_selector('#roundDialog',state='hidden')
     assert parts()[0]['kind']=='Solid'
@@ -77,6 +81,19 @@ with sync_playwright() as p:
     turn.fill('45')
     turn.blur()
     assert parts()[1]['angle']==45
+    page.click('#assembly')
+    tilt=page.get_by_label('Relative X °')
+    tilt.fill('30')
+    tilt.blur()
+    assert parts()[1]['roll']==30
+    roll=page.get_by_label('X rotation',exact=True)
+    roll.fill('90')
+    roll.blur()
+    page.get_by_text('Drop to bed',exact=True).click()
+    root,child=parts()
+    assert root['roll']==90 and child['y']<root['y']-40
+    page.click('#fit')
+    page.screenshot(path='dist/Assembly3D.png')
     page.click('#fresh')
     page.get_by_text('Box',exact=True).click()
     page.click('#linkCopy')

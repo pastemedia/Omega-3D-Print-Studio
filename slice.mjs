@@ -1,3 +1,4 @@
+import { Box3 } from "three";
 import C from "clipper-lib";
 import { beds, mesh, check, valid } from "./model.mjs";
 const S = 10000;
@@ -14,12 +15,13 @@ export function prepare(project, step) {
   const objects = project.parts.map(mesh);
   const status = check(objects, bed);
   if (status !== "Within build volume") throw Error(status);
-  const count = Math.round(Math.max(...project.parts.map((o) => o.h)) / step);
+  const heights = objects.map((o) => new Box3().setFromObject(o, true).max.z);
+  const count = Math.round(Math.max(...heights) / step);
   if (count * step > bed[2] + 1e-6) throw Error("Last layer exceeds Z limit");
   const triangles = objects.map((obj, index) => {
     const g = obj.geometry.applyMatrix4(obj.matrixWorld);
     const a = (g.index ? g.toNonIndexed() : g).attributes.position.array;
-    return { a, layers: Math.round(project.parts[index].h / step) };
+    return { a, layers: Math.round(heights[index] / step) };
   });
   return { bed, resin, step, count, triangles };
 }

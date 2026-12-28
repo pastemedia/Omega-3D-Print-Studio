@@ -56,3 +56,10 @@ assert.match(tuned.bytes.toString(), /^; fill_pattern = gyroid/m);
 assert.match(tuned.bytes.toString(), /^; perimeters = 3/m);
 assert.match(tuned.bytes.toString(), /^; fill_density = 23%/m);
 assert.ok(tuned.report.layers > single.report.layers);
+// Obstruct the fixture's default tower site. checkTower must also see the
+// relocated extrusion in the output, including with the 2.9 metadata format.
+const relocated = structuredClone(job);
+Object.assign(relocated.project.parts[0], { x: -140, y: 115 });
+const moved = await sliceNative(exe, ini, relocated);
+assert.ok(moved.report.tower.x > report.tower.x);
+assert.ok(moved.report.purge > 0);

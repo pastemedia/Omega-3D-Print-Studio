@@ -93,7 +93,7 @@ export function edgeSession({ feature, points }) {
     close() {
       shape.delete();
     },
-    run({ chosen, radius }) {
+    run({ chosen, radius, radii = {} }) {
       if (!chosen)
         return {
           lines: edges.map((e) =>
@@ -104,15 +104,19 @@ export function edgeSession({ feature, points }) {
         };
       if (
         !chosen.length ||
-        !(radius > 0 && radius <= 500) ||
-        chosen.some((i) => !edges[i])
+        chosen.some((i) => !Number.isInteger(i) || !edges[i])
       )
-        throw Error("Choose edges and a positive radius up to 500 mm.");
-      const targets = chosen.map((i) => edges[i]);
+        throw Error("Choose valid edges.");
+      const targets = chosen.map((i) => {
+        const [start, end] = radii[i] ?? [radius, radius];
+        if (![start, end].every((r) => Number.isFinite(r) && r > 0))
+          throw Error("Both radii must be positive.");
+        return { edge: edges[i], value: start === end ? start : [start, end] };
+      });
       return {
         points: trianglesOf(
-          shape.fillet((e) =>
-            targets.some((t) => t.isSame(e)) ? radius : null,
+          shape.fillet(
+            (e) => targets.find((t) => t.edge.isSame(e))?.value ?? null,
           ),
         ),
       };

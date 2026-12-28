@@ -384,3 +384,14 @@ test("adjacent colour regions can touch but cannot penetrate", () => {
   touching.parts[1].x = 17;
   assert.throws(() => planPlate(touching, slots));
 });
+
+test("PrusaSlicer 2.9 reads reserved tower coordinates from the 3MF plate", () => {
+  const name = "Metadata/Prusa_Slicer_wipe_tower_information.xml";
+  assert.equal(unzipSync(assignedPlate(dual, slots))[name], undefined);
+  const tower = { x: 75, y: 275, width: 45 };
+  const xml = strFromU8(unzipSync(assignedPlate(dual, slots, tower))[name]);
+  assert.match(
+    xml,
+    /bed_idx="0" position_x="75" position_y="275" rotation_deg="0"/,
+  );
+});

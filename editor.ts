@@ -211,8 +211,9 @@ export function featureEditor(getKernel, save) {
     params.append(note);
     const keys = Object.keys(defaults(draft.type)).filter(
       (k) =>
-        !["type", "points", "rules", "lengths", "locks"].includes(k) &&
-        !(k === "end" && draft.group !== "Vertical"),
+        !["type", "points", "rules", "lengths", "locks", "dimensions"].includes(
+          k,
+        ) && !(k === "end" && draft.group !== "Vertical"),
     );
     let row;
     keys.forEach((k, i) => {
@@ -322,6 +323,11 @@ export function featureEditor(getKernel, save) {
       del.onclick = () => {
         for (const key of ["points", "rules", "lengths", "locks"])
           draft[key].splice(i, 1);
+        draft.dimensions = draft.dimensions.filter(
+          (d) => d.a !== i && d.b !== i,
+        );
+        for (const d of draft.dimensions)
+          for (const k of ["a", "b"]) if (d[k] > i) d[k]--;
         draft.locks[0] = true;
         draft.rules = draft.rules.map((r) => {
           const [kind, idx = "0", angle] = r.split(":");
@@ -378,6 +384,61 @@ export function featureEditor(getKernel, save) {
       }
     };
     params.append(add, solveBtn);
+    const addDim = document.createElement("button");
+    addDim.textContent = "+ Point dimension";
+    addDim.disabled = draft.dimensions.length >= 40;
+    addDim.onclick = () => {
+      const [x, y] = draft.points[0],
+        [u, v] = draft.points[2];
+      draft.dimensions.push({
+        kind: "Distance",
+        a: 0,
+        b: 2,
+        value: Math.hypot(u - x, v - y),
+      });
+      renderFields();
+      invalidate();
+    };
+    params.append(addDim);
+    draft.dimensions.forEach((dim, j) => {
+      const row = document.createElement("section");
+      for (const key of ["a", "b", "kind"]) {
+        const input = document.createElement("select");
+        input.setAttribute("aria-label", "Dimension " + (j + 1) + " " + key);
+        if (key === "kind")
+          for (const kind of ["Distance", "ΔX", "ΔY"])
+            input.add(new Option(kind, kind));
+        else
+          draft.points.forEach((_, i) =>
+            input.add(new Option(String.fromCharCode(65 + i), String(i))),
+          );
+        input.value = String(dim[key]);
+        input.onchange = () => {
+          dim[key] = key === "kind" ? input.value : +input.value;
+          invalidate();
+        };
+        row.append(input);
+      }
+      const value = document.createElement("input");
+      value.type = "number";
+      value.step = "any";
+      value.value = dim.value;
+      value.setAttribute("aria-label", "Dimension " + (j + 1) + " mm");
+      value.oninput = () => {
+        dim.value = value.valueAsNumber;
+        invalidate();
+      };
+      const remove = document.createElement("button");
+      remove.textContent = "−";
+      remove.title = "Remove dimension";
+      remove.onclick = () => {
+        draft.dimensions.splice(j, 1);
+        renderFields();
+        invalidate();
+      };
+      row.append(value, remove);
+      params.append(row);
+    });
   }
   function display() {
     if (!renderer) {
@@ -445,6 +506,8 @@ export function featureEditor(getKernel, save) {
               y: source.y,
               z: source.z,
               angle: source.angle,
+              roll: source.roll,
+              pitch: source.pitch,
               ...(source.group ? { group: source.group } : {}),
             });
           display();
@@ -499,6 +562,7 @@ export function featureEditor(getKernel, save) {
   return function open(type, original = null) {
     source = original;
     draft = structuredClone(original?.feature || defaults(type));
+    if (draft.type === "Sketch") draft.dimensions ??= [];
     if (draft.type === "Sketch") draft.locks ??= draft.points.map((_, i) => !i);
     if (original?.kind === "Box") {
       draft.width = original.w;

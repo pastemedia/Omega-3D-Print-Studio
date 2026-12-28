@@ -25,6 +25,9 @@ with sync_playwright() as p:
             page.get_by_label('A reference edge').select_option('4')
             page.get_by_label('A angle in degrees').fill('90')
             page.get_by_label('A length').fill('70')
+            page.get_by_text('+ Point dimension',exact=True).click()
+            page.get_by_label('Dimension 1 kind').select_option('ΔX')
+            page.get_by_label('Dimension 1 mm').fill('70')
             page.screenshot(path='dist/Sketch.png')
             page.click('#rebuild')
         try:
@@ -40,7 +43,9 @@ with sync_playwright() as p:
             assert step.value.path().read_bytes().startswith(b'ISO-10303-21')
         page.click('#commitFeature')
         if tool=='Sketch':
-            assert json.loads(save())['parts'][0]['feature']['rules'][0]=='Turn:4:90'
+            feature=json.loads(save())['parts'][0]['feature']
+            assert feature['rules'][0]=='Turn:4:90'
+            assert feature['dimensions']==[dict(kind='ΔX',a=0,b=2,value=70)]
         if tool=='Loft':
             page.screenshot(path='dist/Workspace.png')
             data=save()

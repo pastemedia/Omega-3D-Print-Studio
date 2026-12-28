@@ -325,3 +325,59 @@ test("fully marked faces split into four similar children without extra passes",
   assert.equal(result.triVerts.length / 3, 48);
   assert.equal(result.vertProperties.length / 3, 26);
 });
+import { center, orientation } from "./pose.mjs";
+test("3D stack follows reference rotation, dimensions and reverse traversal", () => {
+  const p = [part("Box"), part("Box"), part("Box")];
+  mate(p, 1, 0, "Stack", 3);
+  moveGroup(p, 0, "roll", 90);
+  rebuild(p);
+  assert.equal(p[1].y, -39);
+  p[0].h = 60;
+  rebuild(p);
+  assert.equal(p[1].y, -51);
+  p[0].links[0].pitch = 25;
+  rebuild(p);
+  mate(p, 1, 2, "Keep", 0);
+  const before = p.map(center);
+  moveGroup(p, 2, "pitch", 43);
+  rebuild(p);
+  for (const i of [1, 2])
+    assert.ok(
+      Math.abs(
+        center(p[i]).distanceTo(center(p[0])) - before[i].distanceTo(before[0]),
+      ) < 1e-6,
+    );
+  const saved = JSON.parse(JSON.stringify(p));
+  rebuild(saved);
+  assert.ok(center(saved[1]).distanceTo(center(p[1])) < 1e-7);
+  assert.ok(orientation(saved[0]).angleTo(orientation(p[0])) < 1e-6);
+});
+test("tilted body slices to actual world height", () => {
+  const o = { ...part("Box"), w: 30, h: 10, d: 20, roll: 90, z: 5 };
+  const job = prepare(project([o]), 0.2);
+  assert.equal(job.count, 100);
+  assert.ok(layer(job, 99).length);
+});
+test("signed offsets, distance and conflicting fixed dimensions", () => {
+  const f = {
+    ...defaults("Sketch"),
+    rules: ["H", "V", "", "H", "V"],
+    lengths: [0, 0, 0, 0, 0],
+    dimensions: [
+      { a: 0, b: 2, kind: "ΔX", value: 60 },
+      { a: 2, b: 0, kind: "ΔY", value: -25 },
+      { a: 0, b: 2, kind: "Distance", value: 65 },
+    ],
+  };
+  const p = solve(f);
+  assert.ok(Math.abs(p[2][0] - 60) < 1e-6 && Math.abs(p[2][1] - 25) < 1e-6);
+  f.dimensions[2].value = 70;
+  assert.throws(() => solve(f), /Conflicting/);
+});
+test("selected mesh edge accepts variable radii", () => {
+  const points = new BoxGeometry(36, 36, 36).toNonIndexed().attributes.position
+    .array;
+  const out = edgeJob({ points, chosen: [0], radii: { 0: [1, 3] } });
+  assert.ok(fromTriangles(k, out.points).faces.length > 36);
+  assert.throws(() => edgeJob({ points, chosen: [0], radii: { 0: [1, -1] } }));
+});
