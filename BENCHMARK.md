@@ -261,3 +261,11 @@ Subjective heater review **7.0 → 8.5/10**. Overall engineering readiness **8.7
 | Prepare resin parts | [Lychee Slicer](https://lychee.mango3d.io/) | Supports, exposure settings, island checks and native SL1/SL1S output | Verify the specific printer format. Mars and Saturn checks are simulations. |
 
 These are qualitative workflow comparisons. No matched timing, dimensional accuracy or print-failure trial was run against competitors. The planning catalogue contains 1,012 presets across 235 model IDs. Multiple configurations for one machine do not establish hardware coverage.
+
+## 1.26.0 · Motion between sampled poses
+
+The reference task from SOLIDWORKS collision detection is finding an obstruction while a component moves. A fixed grid missed a narrow obstacle between clear endpoints. The optional interval search now bounds rigid motion, probes uncertain intervals and adds a measured violation to the timeline. Sliding bounds expand only along the actual direction. A depth or work limit produces an unresolved interval.
+
+Run `node --test motion.test.mjs` for the analytic checks. In 24 positions and alternating directions, the tests place a stop on and off each of a rotating arm’s circular path and a slide’s local axis. All 48 crossing and 48 separated cases matched. Separate tests cover a group rotating 270° into a stop, signed travel, sub-clearance gaps and an exact-threshold case that exhausts the budget. The browser fixture found 500 mm³ of overlap at 25 mm of a 50 mm slide despite both endpoints being clear.
+
+Subjective motion inspection **7.5 → 8.5/10**. Overall readiness **8.7 → 8.7/10**. This is an obstruction search on rigid meshes with a bounded budget. One contact can mask later interference in that same interval. The test matrix does not measure performance against SOLIDWORKS or validate hardware.

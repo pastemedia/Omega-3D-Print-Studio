@@ -109,12 +109,20 @@ export function motionPanel(getState, download) {
         : "Sample " +
           i +
           " / " +
-          options.steps +
+          (result ? result.samples.length - 1 : options.steps) +
           " · " +
-          value.toFixed(2) +
+          value.toFixed(options.adaptive ? 5 : 2) +
           unit;
     $("motionHits").textContent =
-      issues
+      (result?.samples[i]?.interval
+        ? "Interval to " +
+          result.samples[i].interval.end.toFixed(4) +
+          unit +
+          " · " +
+          result.samples[i].interval.state +
+          "\n"
+        : "") +
+      (issues
         .map(
           (h) =>
             "Body " +
@@ -129,9 +137,9 @@ export function motionPanel(getState, download) {
               : h.gap.toFixed(4) + " mm"),
         )
         .join("\n") ||
-      (result
-        ? "No overlap, contact or clearance violation at this pose."
-        : "");
+        (result
+          ? "No overlap, contact or clearance violation at this pose."
+          : ""));
     render();
   }
   function reset() {
@@ -158,6 +166,7 @@ export function motionPanel(getState, download) {
       steps: mode === "Static" ? 1 : field("motionSteps"),
       travel: mode === "Static" ? 0 : field("motionTravel"),
       clearance: field("motionGap"),
+      adaptive: mode !== "Static" && $("motionAdaptive").checked,
     };
     try {
       frame = motionFrame(project.parts, options);
@@ -203,7 +212,10 @@ export function motionPanel(getState, download) {
           const kind =
             ["Overlap", "Contact", "Clearance"].find((k) =>
               issues.some((h) => h.kind === k),
-            ) ?? "Clear";
+            ) ??
+            (samples[i].interval?.state === "Unresolved"
+              ? "Unresolved"
+              : "Clear");
           mark.className = kind;
           mark.dataset.i = String(i);
           mark.title = "Sample " + i + " · " + kind;
@@ -237,8 +249,25 @@ export function motionPanel(getState, download) {
         samples.length +
         " poses flagged" +
         (first >= 0
-          ? " · First overlap at sample " + first
+          ? " · First sampled overlap at " +
+            samples[first].value.toFixed(4) +
+            (options.mode === "Hinge" ? "°" : " mm")
           : " · No sampled overlap");
+      if (result.intervals) {
+        const unresolved = result.intervals.filter(
+          (x) => x.state === "Unresolved",
+        ).length;
+        status.textContent +=
+          " · " +
+          result.probes +
+          (result.probes === 1 ? " extra check · " : " extra checks · ") +
+          unresolved +
+          (unresolved === 1 ? " unresolved interval" : " unresolved intervals");
+        if (unresolved && !hits.length)
+          slider.value = samples.findIndex(
+            (s) => s.interval?.state === "Unresolved",
+          );
+      }
       fit();
       show();
     };

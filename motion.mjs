@@ -92,7 +92,10 @@ export function inspectPair(a, b, clearance, capture) {
 
 export function study(kernel, project, options, progress = () => {}) {
   if (!valid(project)) throw Error("Invalid project.");
-  const { moving, transform } = motionFrame(project.parts, options);
+  const { moving, transform, pivot, direction } = motionFrame(
+    project.parts,
+    options,
+  );
   const { mode, travel, steps, clearance } = options;
   const frames = mode === "Static" ? 1 : steps + 1;
   const pairs = [];
@@ -113,36 +116,123 @@ export function study(kernel, project, options, progress = () => {}) {
     const solids = project.parts.map((o) =>
       capture(worldSolid(kernel, o), owned),
     );
-    const samples = [];
-    for (let i = 0; i < frames; i++) {
+    // A sphere around the pivot encloses every point of each moving
+    // body throughout rotation, including all members of a rigid group.
+    const radii = solids.map(({ box }) =>
+      Math.hypot(
+        ...pivot
+          .toArray()
+          .map((v, i) =>
+            Math.max(Math.abs(box.min[i] - v), Math.abs(box.max[i] - v)),
+          ),
+      ),
+    );
+    const evaluate = (value, halfSpan = 0) => {
       const temp = [];
       try {
-        const value = mode === "Static" ? 0 : (travel * i) / steps;
         const matrix = transform(value).elements;
         const bodies = solids.map((s, j) =>
-          i && moving[j] ? capture(s.body.transform(matrix), temp) : s,
+          value && moving[j] ? capture(s.body.transform(matrix), temp) : s,
         );
+        // Translation sweeps each box only along its travel direction.
+        // Reject wide lateral misses before asking the kernel for a gap.
+        const swept =
+          halfSpan && mode === "Slide"
+            ? bodies.map(({ box }, i) =>
+                moving[i]
+                  ? {
+                      min: box.min.map(
+                        (x, d) =>
+                          x - halfSpan * Math.abs(direction.getComponent(d)),
+                      ),
+                      max: box.max.map(
+                        (x, d) =>
+                          x + halfSpan * Math.abs(direction.getComponent(d)),
+                      ),
+                    }
+                  : box,
+              )
+            : null;
         const issues = [];
+        let uncertain = false;
         for (const [a, b] of pairs) {
-          const hit = inspectPair(bodies[a], bodies[b], clearance);
-          if (hit) issues.push({ a, b, ...hit });
+          if (swept && boundsGap(swept[a], swept[b]) > clearance + 0.00001)
+            continue;
+          // Distance to the fixed body can shrink by at most the path
+          // length from the midpoint. Leave slack for kernel tolerances.
+          const reach =
+            mode === "Hinge"
+              ? (radii[moving[a] ? a : b] * halfSpan * Math.PI) / 180
+              : halfSpan;
+          const hit = inspectPair(
+            bodies[a],
+            bodies[b],
+            halfSpan ? clearance + reach + 0.00001 : clearance,
+          );
+          if (!hit) continue;
+          if (hit.kind === "Clearance" && hit.gap >= clearance - 1e-6)
+            uncertain = true;
+          else issues.push({ a, b, ...hit });
         }
-        samples.push({ value, issues });
-        progress(i + 1, frames);
+        return { value, issues, uncertain };
       } finally {
         for (const body of temp) body.delete();
       }
+    };
+    const samples = [];
+    for (let i = 0; i < frames; i++) {
+      const { value, issues } = evaluate(
+        mode === "Static" ? 0 : (travel * i) / steps,
+      );
+      samples.push({ value, issues });
+      progress(i + 1, frames);
     }
-    return { samples, pairs: pairs.length };
+    const result = { samples, pairs: pairs.length };
+    if (!options.adaptive || mode === "Static") return result;
+    const intervals = [];
+    let probes = 0;
+    const limit = Math.min(1024, Math.floor(50000 / pairs.length) - frames);
+    function search(start, end, depth) {
+      if (start === end) return { state: "Separated" };
+      if (probes >= limit || depth >= 16) return { state: "Unresolved" };
+      probes++;
+      const { value, issues, uncertain } = evaluate(
+        (start + end) / 2,
+        Math.abs(end - start) / 2,
+      );
+      if (issues.length)
+        return { state: "Detected", sample: { value, issues } };
+      if (!uncertain) return { state: "Separated" };
+      const left = search(start, value, depth + 1);
+      if (left.sample) return left;
+      const right = search(value, end, depth + 1);
+      return right.sample || left.state === "Separated" ? right : left;
+    }
+    const timeline = [samples[0]];
+    for (let i = 1; i < frames; i++) {
+      const a = samples[i - 1],
+        b = samples[i];
+      const finding =
+        a.issues.length || b.issues.length
+          ? { state: "Endpoint flagged" }
+          : search(a.value, b.value, 0);
+      const interval = { start: a.value, end: b.value, state: finding.state };
+      intervals.push(interval);
+      timeline.at(-1).interval = interval;
+      if (finding.sample) timeline.push(finding.sample);
+      timeline.push(b);
+    }
+    return { ...result, samples: timeline, intervals, probes };
   } finally {
     for (const body of owned) body.delete();
   }
 }
 export function csvReport(result, options) {
   const rows = [
-    "mode,axis,frame,travel,clearance_mm,sample,position,body_a,body_b,result,gap_mm,overlap_mm3,selected_body,move_group,pivot_dx_mm,pivot_dy_mm,pivot_dz_mm,units",
+    "mode,axis,frame,travel,clearance_mm,sample,position,body_a,body_b,result,gap_mm,overlap_mm3,selected_body,move_group,pivot_dx_mm,pivot_dy_mm,pivot_dz_mm,units" +
+      (result.intervals ? ",interval_end,interval_status" : ""),
   ];
-  result.samples.forEach(({ value, issues }, i) => {
+  result.samples.forEach(({ value, issues, interval }, i) => {
     for (const hit of issues.length ? issues : [null]) {
       rows.push(
         [
@@ -162,6 +252,9 @@ export function csvReport(result, options) {
           options.group ? 1 : 0,
           ...options.offset,
           options.mode === "Hinge" ? "deg" : "mm",
+          ...(result.intervals
+            ? [interval?.end ?? "", interval?.state ?? ""]
+            : []),
         ].join(","),
       );
     }

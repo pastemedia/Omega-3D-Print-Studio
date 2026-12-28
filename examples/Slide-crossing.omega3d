@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "bed": "Prusa MK4S",
+  "parts": [
+    {
+      "kind": "Box",
+      "x": -20,
+      "y": 0,
+      "z": 0,
+      "w": 10,
+      "d": 10,
+      "h": 10,
+      "angle": 0,
+      "twist": 75,
+      "color": "#47cdb6"
+    },
+    {
+      "kind": "Box",
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "w": 10,
+      "d": 10,
+      "h": 10,
+      "angle": 0,
+      "twist": 75,
+      "color": "#ffa375"
+    }
+  ]
+}

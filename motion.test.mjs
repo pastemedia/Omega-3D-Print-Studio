@@ -240,3 +240,79 @@ test("rotated intersection triangles reproduce the reported volumes in both pose
     assert.ok(Math.abs(measures(geometry).volume - hit.volume) < 0.001);
   }
 });
+const sweep = { ...opts, mode: "Slide", adaptive: true, travel: 40, steps: 1 };
+test("adaptive search finds an off-centre crossing in either direction", () => {
+  for (const sign of [-1, 1]) {
+    const r = study(
+      k,
+      plate({ ...box(-20 * sign), w: 1 }, { ...box(-7 * sign), w: 1 }),
+      { ...sweep, travel: 40 * sign },
+    );
+    assert.equal(r.intervals[0].state, "Detected");
+    assert.equal(r.samples.length, 3);
+    assert.equal(r.samples[1].issues[0].kind, "Overlap");
+    assert.ok(Math.abs(r.samples[1].value - 13 * sign) < 1);
+    assert.match(csvReport(r, sweep), /Detected/);
+  }
+});
+test("full hinge turn with a late crossing uses the moving group radius", () => {
+  const base = { ...box(0) },
+    arm = { ...box(60) };
+  const obstacle = { ...box(0), y: -60 };
+  mate([base, arm], 1, 0, "Keep", 0);
+  const r = study(k, plate(obstacle, base, arm), {
+    ...sweep,
+    index: 1,
+    group: true,
+    mode: "Hinge",
+    axis: "Z",
+    travel: 360,
+  });
+  assert.equal(r.samples[1].value, 270);
+  assert.equal(r.samples[1].issues[0].b, 2);
+});
+test("intervals outside the sweep are separated and tangent thresholds are unresolved", () => {
+  const run = (y) =>
+    study(k, plate(box(-20), { ...box(0), y }), { ...sweep, clearance: 1 });
+  assert.equal(run(50).intervals[0].state, "Separated");
+  assert.equal(run(10.2).samples[1].issues[0].kind, "Clearance");
+  const r = run(11);
+  assert.equal(r.intervals[0].state, "Unresolved");
+  assert.ok(r.probes <= 1024);
+  assert.match(csvReport(r, sweep), /Unresolved/);
+});
+test("adaptive search agrees with 96 constructed slide and hinge cases", () => {
+  const cube = (x, y) => ({ ...box(x), w: 2, d: 2, h: 2, y });
+  for (let i = 0; i < 24; i++) {
+    const sign = i % 2 ? -1 : 1;
+    const t = (i + 1) / 25;
+    const arm = cube(50, 0);
+    const angle = sign * 2 * Math.PI * t;
+    for (const radius of [50, 60]) {
+      const obstacle = cube(radius * Math.cos(angle), radius * Math.sin(angle));
+      const r = study(k, plate(arm, obstacle), {
+        ...sweep,
+        mode: "Hinge",
+        axis: "Z",
+        travel: 360 * sign,
+        offset: [-50, 0, 0],
+      });
+      // At radius 50 the centres coincide at the chosen angle. At 60
+      // the radial difference exceeds the sum of both circumscribed radii.
+      assert.equal(
+        r.intervals[0].state,
+        radius === 50 ? "Detected" : "Separated",
+      );
+    }
+    for (const offset of [0, 5]) {
+      const moving = { ...cube(0, 0), angle: 90 };
+      const stop = cube(offset, sign * 100 * t);
+      const r = study(k, plate(moving, stop), {
+        ...sweep,
+        local: true,
+        travel: sign * 100,
+      });
+      assert.equal(r.intervals[0].state, offset ? "Separated" : "Detected");
+    }
+  }
+});

@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.25.0
+# Omega 3D Print Studio Pro 1.26.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.25.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.26.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 ## Preview a fillet in 1.24
 
@@ -178,6 +178,25 @@ Select a body on a plate with at least two parts and open **Motion study**. The 
 - **Move assembly together** carries the entire selected group rigidly. Motion checks pairs across the moving and stationary sets. Use the static check for internal interference. Moving one member alone temporarily ignores its mates.
 
 Select **Check interference**. Choose a sample on the coloured timeline, drag the slider or use **Play**. Export CSV records flagged pairs and clear poses. Changing any parameter invalidates the previous results. The study accepts 1–120 equal intervals, up to 50,000 pair checks and a 90-second calculation budget. Narrow collisions can fall between samples. Increase resolution and verify critical dimensions separately. The analysis uses tessellated geometry. It does not determine force, deformation or continuous collision time. Slicer placement checks remain conservative.
+
+### Check between clear poses in 1.26
+
+For a slide or hinge, enable **Check between clear poses** before running the study. Omega checks each original interval whose endpoints both pass. It tests the midpoint and compares the gap with the maximum distance any moving point could travel from there. If the gap could close, Omega subdivides the interval. For a rigid assembly, each part has its own distance bound around the common pivot.
+
+Try [Slide-crossing.omega3d](examples/Slide-crossing.omega3d). Select Body 1 and choose **Slide**, world X, 50 mm travel, one interval and 0.5 mm minimum gap. Run once with the extra check off and then on. Both original positions pass. The extra check finds 500 mm³ of shared material at 25 mm.
+
+![Two boxes intersect at an extra pose halfway through a 50 mm slide](docs/adaptive-motion.png)
+
+Select an original sample to read the status of the interval that starts there. The CSV adds the same information in `interval_end` and `interval_status`. Inserted poses have blank interval fields. Playback advances one displayed pose per tick, so unequal distances can take equal time.
+
+| Interval status | Interpretation |
+| --- | --- |
+| Separated | The motion bounds exclude a violation at the selected clearance within mesh and numerical tolerances. |
+| Detected | An extra pose revealed overlap, contact or a gap violation. Select the added pose to inspect the pair. |
+| Endpoint flagged | At least one original endpoint already failed. The interval interior was skipped. |
+| Unresolved | Purple marks the start of an interval the search could not settle. Reduce travel or isolate fewer parts and check again. |
+
+The search stops at the first violation found in each interval. It allows up to 16 subdivision levels and 1,024 additional poses within the overall 50,000 pair checks. The displayed first sampled overlap can occur after initial contact. Use a separate engineering analysis for impact timing, loads and deformation.
 
 ### Try the lever and stop
 

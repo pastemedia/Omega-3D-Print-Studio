@@ -506,12 +506,16 @@
                 ><input id="motionGroup" type="checkbox" /> Move assembly
                 together</label
               >
+              <label
+                ><input id="motionAdaptive" type="checkbox" />Check between
+                clear poses</label
+              >
             </div>
           </div>
           <button id="motionRun" class="primary">Check interference</button>
           <p>
-            Checks sampled positions only. Short collisions can fall between
-            samples. Increase intervals to inspect narrow gaps.
+            Enable extra checks to search between clear poses. Purple marks an
+            unresolved interval. Flagged intervals may contain other collisions.
           </p>
           <p id="motionLegend">
             Amber · Below gap<br />Orange · Contact<br />Red · Overlap
@@ -942,7 +946,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.25.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.26.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>
