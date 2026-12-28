@@ -185,45 +185,6 @@ export function calibration(readings) {
   return readings.map((n) => 20 / n);
 }
 
-// Conservative check for PrusaSlicer's annotated linear tower paths, not a firmware simulator.
-export function checkTower(text, tower) {
-  if (!tower) return;
-  let active = false,
-    x,
-    y,
-    seen = false;
-  for (const match of text.matchAll(/^(?:;TYPE:[^\r\n]*|G[01] [^;\r\n]*)/gm)) {
-    const line = match[0];
-    if (line.startsWith(";TYPE:")) {
-      active = line.trim() === ";TYPE:Wipe tower";
-      continue;
-    }
-    const xy = line.match(/ X(-?[\d.]+)/),
-      yy = line.match(/ Y(-?[\d.]+)/);
-    if (xy) x = Number(xy[1]);
-    if (yy) y = Number(yy[1]);
-    if (
-      !active ||
-      (!xy && !yy) ||
-      !(Number(line.match(/ E(-?[\d.]+)/)?.[1]) > 0)
-    )
-      continue;
-    seen = true;
-    if (
-      !(
-        x >= tower.x - 8 &&
-        x <= tower.x + tower.width + 8 &&
-        y >= tower.y - 8 &&
-        y <= tower.y + 78
-      )
-    )
-      throw Error(
-        "Tower extrusion outside reserved space. Adjust wipe settings or placement.",
-      );
-  }
-  if (!seen) throw Error("No annotated tower extrusion found.");
-}
-
 // No user-supplied option names or free-form CLI arguments.
 export function processProfile(ini, conf, settings = {}) {
   const limits = {
@@ -237,6 +198,7 @@ export function processProfile(ini, conf, settings = {}) {
     fill_density: [0, 99],
   };
   const choices = {
+    arc_fitting: ["disabled", "emit_center"],
     fill_pattern: ["grid", "gyroid", "cubic", "rectilinear", "honeycomb"],
     support_material: ["0", "1"],
   };

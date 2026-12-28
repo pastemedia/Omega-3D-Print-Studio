@@ -63,12 +63,20 @@ export function showReview(bridge, report, bed) {
     ctx.strokeRect(0, 0, w, d);
     const tools = new Set<number>();
     let peak = 0;
+    const highlight = $("pathCurves").checked;
     for (let i = 0; i < n; i += 6) {
       const t = a[i + 4];
       if (t < 0 && !$("pathTravel").checked) continue;
       if (t >= 0) tools.add(t);
       peak = Math.max(peak, a[i + 5]);
-      ctx.strokeStyle = t < 0 ? "#9bb3ce77" : palette[t];
+      ctx.strokeStyle =
+        highlight && frame.curved[i / 6]
+          ? t < 0
+            ? "#ff91ce99"
+            : "#ff91ce"
+          : t < 0
+            ? "#9bb3ce77"
+            : palette[t];
       ctx.lineWidth = (t < 0 ? 1.2 : 2) / scale;
       ctx.beginPath();
       ctx.moveTo(a[i], a[i + 1]);
@@ -101,7 +109,7 @@ export function showReview(bridge, report, bed) {
       n / 6 +
       " / " +
       a.length / 6 +
-      " lines · Peak shown " +
+      " segments · Peak shown " +
       Math.round(peak / 60) +
       " mm/s";
   }
@@ -127,8 +135,12 @@ export function showReview(bridge, report, bed) {
   progress.value = 100;
   $("pathFit").checked = true;
   $("pathTravel").checked = false;
+  $("pathCurves").checked = false;
+  $("pathCurves").disabled = !summary.arcs;
+  $("pathCurves").onchange = draw;
   $("pathTotals").textContent =
-    "Linear XY · " +
+    summary.arcs +
+    " arcs · XY · " +
     (summary.print / 1000).toFixed(2) +
     " m extruding · " +
     (summary.travel / 1000).toFixed(2) +

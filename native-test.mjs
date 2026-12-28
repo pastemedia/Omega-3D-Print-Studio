@@ -56,7 +56,7 @@ assert.match(tuned.bytes.toString(), /^; fill_pattern = gyroid/m);
 assert.match(tuned.bytes.toString(), /^; perimeters = 3/m);
 assert.match(tuned.bytes.toString(), /^; fill_density = 23%/m);
 assert.ok(tuned.report.layers > single.report.layers);
-// Obstruct the fixture's default tower site. checkTower must also see the
+// Obstruct the fixture's default tower site. Path review must also see the
 // relocated extrusion in the output, including with the 2.9 metadata format.
 const relocated = structuredClone(job);
 Object.assign(relocated.project.parts[0], { x: -140, y: 115 });
@@ -119,3 +119,37 @@ assert.ok(lighterJob.report.grams[0] > 0);
 assert.ok(lighterJob.report.layers > 180);
 assert.ok(lighterJob.report.layers < sculptJob.report.layers);
 console.log("Half-pressure inflation", lighterJob.report.layers, "layers");
+
+// Exercise the native engine's own arc fitter, including a real wipe tower.
+const roundJob = {
+  ...job,
+  project: {
+    ...job.project,
+    parts: parts.map((o) => ({ ...o, kind: "Cylinder" })),
+  },
+};
+for (const arc_fitting of ["emit_center", "disabled"]) {
+  const result = await sliceNative(exe, ini, {
+    ...roundJob,
+    settings: { arc_fitting },
+  });
+  const commands = result.bytes.toString().match(/^G[23] /gm)?.length ?? 0;
+  assert.equal(commands > 0, arc_fitting === "emit_center");
+  assert.equal(result.report.path.arcs, commands);
+  let curved = 0;
+  for (let i = 1; i <= result.report.path.layers; i++) {
+    const frame = result.layer(i);
+    assert.equal(frame.curved.length * 6, frame.segments.length);
+    curved += frame.curved.reduce((sum, n) => sum + n, 0);
+  }
+  assert.ok(commands ? curved >= commands : curved === 0);
+  console.log(
+    arc_fitting,
+    commands,
+    "arcs",
+    curved,
+    "preview chords",
+    result.bytes.length,
+    "bytes",
+  );
+}

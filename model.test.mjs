@@ -1,3 +1,4 @@
+import { reviewPaths } from "./path-review.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
@@ -319,7 +320,6 @@ import {
   profileFor,
   planPlate,
   parseStats,
-  checkTower,
   assignedPlate,
 } from "./driver.mjs";
 import { readFileSync } from "node:fs";
@@ -366,9 +366,10 @@ test("two material routes include Prusa volume ranges and optional tower", () =>
 });
 test("postflight detects wipe extrusion outside reserved rectangle", () => {
   const tower = { x: 20, y: 20, width: 45 };
-  const text = ";TYPE:Wipe tower\nG1 X22 Y25\nG1 X45 E1\n";
-  checkTower(text, tower);
-  assert.throws(() => checkTower(text + "G1 Y190 E1", tower));
+  const text =
+    ";LAYER_CHANGE\nG1 Z0.2\n;TYPE:Wipe tower\nG1 X22 Y25\nG1 X45 E1\n";
+  reviewPaths(text, "Prusa XL 2T", tower);
+  assert.throws(() => reviewPaths(text + "G1 Y190 E2", "Prusa XL 2T", tower));
 });
 test("grams per tool include purge mass only once", () => {
   const text =

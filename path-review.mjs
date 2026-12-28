@@ -1,3 +1,4 @@
+import { xyArc } from "./arc.mjs";
 import { beds } from "./model.mjs";
 import { machines } from "./driver.mjs";
 
@@ -13,10 +14,13 @@ function replay(text, s, events) {
       events.layer(row.index, s);
       continue;
     }
-    if (raw.startsWith(";TYPE:")) s.custom = raw === ";TYPE:Custom";
+    if (raw.startsWith(";TYPE:")) {
+      s.custom = raw === ";TYPE:Custom";
+      s.wipe = raw === ";TYPE:Wipe tower";
+    }
     const code = raw.split(";", 1)[0].trim().toUpperCase();
     if (!code) continue;
-    const cmd = code.match(/^([GMT])0*(\d+)/);
+    const cmd = code.match(/^([GMT])0*(\d+(?:\.\d+)?)/);
     if (!cmd) {
       events.warn("Unmodelled macro or command");
       continue;
@@ -25,9 +29,24 @@ function replay(text, s, events) {
     const fail = (message) => {
       throw Error("G-code line " + s.line + " · " + message);
     };
+    if (
+      cmd[1] === "G" &&
+      !Number.isInteger(+cmd[2]) &&
+      op !== "G90.1" &&
+      op !== "G91.1"
+    )
+      fail("Unsupported fractional G command.");
     if (op === "M112" || op === "M999")
       fail("Emergency stop or reset in print job.");
     if (op === "G20") fail("Inch coordinates are unsupported.");
+    if (["G17", "G18", "G19"].includes(op)) {
+      s.plane = op;
+      continue;
+    }
+    if (op === "G90.1" || op === "G91.1") {
+      s.absoluteCentre = op === "G90.1";
+      continue;
+    }
     if (op === "G90" || op === "G91") {
       s.relative = op === "G91";
       continue;
@@ -46,7 +65,8 @@ function replay(text, s, events) {
         s.tool = -1;
         continue;
       }
-      if (t >= s.tools) fail("Tool T" + t + " is unavailable.");
+      if (!Number.isInteger(t) || t >= s.tools)
+        fail("Tool T" + t + " is unavailable.");
       s.tool = t;
       continue;
     }
@@ -102,18 +122,50 @@ function replay(text, s, events) {
         if (!s.relative) s[axis] = p[axis];
         else if (s[axis] != null) s[axis] += p[axis];
       }
-    if (arc) events.warn("Arc interiors omitted · endpoints checked");
+
     if (!s.layer || s.custom) continue;
+    let curve = null;
+    if (arc) {
+      if (s.plane !== "G17") fail("Only XY arcs can be reviewed.");
+      try {
+        curve = xyArc(x, y, s.X, s.Y, p, op === "G2", s.absoluteCentre);
+      } catch (e) {
+        fail(e.message);
+      }
+    }
     const deposit =
       delta > 0 &&
       (arc || (("X" in p || "Y" in p) && (x !== s.X || y !== s.Y)));
     const outside = (v, max) => v !== null && (v < -0.001 || v > max + 0.001);
     const [w, d, h] = s.bed;
+    const bounds = curve ?? {
+      minX: Math.min(x, s.X),
+      minY: Math.min(y, s.Y),
+      maxX: Math.max(x, s.X),
+      maxY: Math.max(y, s.Y),
+    };
+    const beyond =
+      bounds.minX < -0.001 ||
+      bounds.minY < -0.001 ||
+      bounds.maxX > w + 0.001 ||
+      bounds.maxY > d + 0.001;
     if (deposit) {
+      if (s.wipe && s.tower) {
+        const t = s.tower;
+        if (
+          bounds.minX < t.x - 8 ||
+          bounds.maxX > t.x + t.width + 8 ||
+          bounds.minY < t.y - 8 ||
+          bounds.maxY > t.y + 78
+        )
+          fail("Tower extrusion outside reserved space.");
+        s.towerSeen = true;
+      }
       if (s.tool < 0) fail("Extrusion without an active tool.");
       if ([x, y, s.X, s.Y, s.Z].includes(null))
         fail("Unknown position during extrusion.");
       if (
+        beyond ||
         outside(x, w) ||
         outside(y, d) ||
         outside(s.X, w) ||
@@ -122,7 +174,7 @@ function replay(text, s, events) {
         outside(s.Z, h)
       )
         fail("Extrusion outside build volume.");
-    } else if (outside(s.X, w) || outside(s.Y, d) || outside(s.Z, h))
+    } else if (beyond || outside(s.X, w) || outside(s.Y, d) || outside(s.Z, h))
       events.warn(
         "Travel outside nominal bed · inspect parking and purge moves",
       );
@@ -133,11 +185,11 @@ function replay(text, s, events) {
       s.Y != null &&
       (x !== s.X || y !== s.Y || arc)
     )
-      events.move(x, y, s.X, s.Y, deposit, arc, s);
+      events.move(x, y, s.X, s.Y, deposit, curve, s);
   }
 }
 
-export function reviewPaths(text, printer) {
+export function reviewPaths(text, printer, tower = null) {
   const machine = machines[printer];
   if (!machine) throw Error("Unsupported FDM printer.");
   const state = {
@@ -146,6 +198,9 @@ export function reviewPaths(text, printer) {
     Z: null,
     E: 0,
     relative: false,
+    plane: "G17",
+    absoluteCentre: false,
+    tower,
     relativeE: false,
     layer: 0,
     line: 0,
@@ -194,10 +249,14 @@ export function reviewPaths(text, printer) {
           );
       }
       if (arc) summary.arcs++;
-      else summary[deposit ? "print" : "travel"] += Math.hypot(u - x, v - y);
+      summary[deposit ? "print" : "travel"] += arc
+        ? arc.length
+        : Math.hypot(u - x, v - y);
       summary.maxFeed = Math.max(summary.maxFeed, s.feed);
     },
   });
+  if (tower && !state.towerSeen)
+    throw Error("No annotated tower extrusion found.");
   if (!summary.extrusions) throw Error("No annotated layer extrusion found.");
   summary.layers = layers.length;
   for (const [heater, t] of heaters)
@@ -210,7 +269,8 @@ export function reviewPaths(text, printer) {
     if (!Number.isInteger(number) || number < 1 || number > layers.length)
       throw Error("Layer out of range.");
     const { index, state: s } = layers[number - 1];
-    const segments = [];
+    const segments = [],
+      curved = [];
     let z = null;
     replay(
       text.slice(index, layers[number]?.index ?? text.length),
@@ -221,14 +281,23 @@ export function reviewPaths(text, printer) {
         heat() {},
         move(x, y, u, v, deposit, arc, p) {
           if (deposit && z === null) z = p.Z;
-          if (arc) return;
-          if (segments.length >= 600000)
-            throw Error("Layer exceeds 100,000 preview segments.");
-          segments.push(x, y, u, v, deposit ? p.tool : -1, p.feed);
+          function line(x, y, u, v) {
+            if (segments.length >= 600000)
+              throw Error("Layer exceeds 100,000 preview segments.");
+            segments.push(x, y, u, v, deposit ? p.tool : -1, p.feed);
+            curved.push(arc ? 1 : 0);
+          }
+          if (arc) arc.trace(line);
+          else line(x, y, u, v);
         },
       },
     );
-    return { number, z, segments: new Float32Array(segments) };
+    return {
+      number,
+      z,
+      curved: new Uint8Array(curved),
+      segments: new Float32Array(segments),
+    };
   }
   return { layer, summary, warnings: [...warnings] };
 }

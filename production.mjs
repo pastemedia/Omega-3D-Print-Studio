@@ -10,7 +10,6 @@ import {
   profileFor,
   processProfile,
   parseStats,
-  checkTower,
 } from "./driver.mjs";
 export async function sliceNative(
   exe,
@@ -62,8 +61,7 @@ export async function sliceNative(
     if ((await stat(path)).size > 192e6) throw Error("Output exceeds 192 MB.");
     const bytes = await readFile(path);
     const text = bytes.toString();
-    checkTower(text, tower);
-    const paths = reviewPaths(text, project.bed);
+    const paths = reviewPaths(text, project.bed, tower);
     const stats = parseStats(text, plan, rates);
     return {
       bytes,
@@ -79,6 +77,7 @@ export async function sliceNative(
           conf.perimeters && conf.perimeters + " walls",
           conf.fill_density,
           conf.fill_pattern,
+          conf.arc_fitting === "emit_center" && "XY arc fitting",
         ]
           .filter(Boolean)
           .join(" · "),

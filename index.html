@@ -608,6 +608,10 @@
           /></label>
           <label><input id="pathFit" type="checkbox" /> Fit extrusion</label>
           <label><input id="pathTravel" type="checkbox" /> Show travel</label>
+          <label style="color: #ff91ce"
+            ><input id="pathCurves" type="checkbox" /> Highlight G2/G3
+            arcs</label
+          >
           <p id="toolKey"></p>
           <h3>Whole job</h3>
           <p id="pathTotals"></p>
@@ -616,9 +620,9 @@
         </div>
       </div>
       <p>
-        Annotated print layers only. Linear XY moves exclude custom sections and
-        arcs. Verify firmware macros, priming, parking, temperatures and
-        shutdown independently.
+        Annotated XY print layers only. Curves are drawn as short segments.
+        Custom sections are excluded. Verify firmware macros, priming, parking,
+        temperatures and shutdown independently.
       </p>
     </dialog>
     <dialog id="network">
@@ -740,6 +744,14 @@
                 <option value="0">Off</option>
               </select></label
             >
+            <label
+              >Arc fitting<select name="arc_fitting">
+                <option value="">Profile</option>
+                <option value="disabled">Straight segments</option>
+                <option value="emit_center">G2/G3 with I/J centres</option>
+              </select></label
+            >
+            <p>Enable G2/G3 only for firmware that supports XY arcs.</p>
           </details>
           <h3>Job report</h3>
           <p id="cost"></p>
@@ -849,7 +861,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.13.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.14.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

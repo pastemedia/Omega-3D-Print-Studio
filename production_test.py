@@ -20,7 +20,7 @@ task.then(({report,layer})=>{
  const previews={}
  if(layer)for(const i of [1,report.path.layers]){
  const r=layer(i)
- previews[i]={...r,segments:[...r.segments]}
+ previews[i]={...r,segments:[...r.segments],curved:[...r.curved]}
  }
  console.log(JSON.stringify({report,previews}))
 })
@@ -116,6 +116,27 @@ with sync_playwright() as p:
     page.click('#fresh')
     page.select_option('#printer','Mars 5 Ultra')
     assert page.is_hidden('#slaOpen')
+    page.select_option('#printer','Prusa XL 2T')
+    page.get_by_text('Cylinder',exact=True).click()
+    height=page.get_by_label('Height',exact=True)
+    height.fill('1')
+    height.press('Enter')
+    page.click('#make')
+    if not page.locator('#process').evaluate('(el)=>el.open'):
+        page.click('#process summary')
+    page.select_option('[name=arc_fitting]','emit_center')
+    page.click('#native')
+    page.wait_for_selector('#saveJob:enabled')
+    page.click('#pathOpen')
+    page.wait_for_selector('#pathStatus:has-text("Layer 1 /")')
+    page.check('#pathCurves')
+    assert not page.inner_text('#pathTotals').startswith('0 arcs')
+    page.locator('#pathLayer').press('End')
+    page.wait_for_selector('#pathStatus:has-text("Layer 5 /")')
+    page.screenshot(path='dist/Arcs.png')
+    page.click('#pathClose')
+    page.click('#closeProd')
+    page.click('#fresh')
     page.select_option('#printer','Prusa SL1S SPEED')
     page.get_by_text('Box',exact=True).click()
     height=page.get_by_label('Height',exact=True)

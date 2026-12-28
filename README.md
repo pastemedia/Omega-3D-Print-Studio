@@ -1,6 +1,6 @@
-# Omega 3D Print Studio Pro 1.13.0
+# Omega 3D Print Studio Pro 1.14.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.13.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.14.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
 ## Inspect a part before slicing
 
@@ -120,11 +120,17 @@ After a successful native FDM slice, choose **Review native toolpaths** in Produ
 
 ![First layer, two-tool calibration job with a purge tower](docs/toolpaths.png)
 
-The job totals show linear XY distances and the highest explicit nozzle and bed targets. Peak speed reflects commanded feed in the displayed moves. Acceleration and firmware limits can change actual speed. Last nonzero heater targets trigger a shutdown warning. Check each physical heater, including inactive tools.
+Under **Print settings**, leave **Arc fitting** on Profile to inherit the INI. Choose **Straight segments** to disable fitting or **G2/G3 with I/J centres** to request curves from PrusaSlicer. Verify firmware support first. Geometry and slicer settings determine how many arcs are produced. Fitting may increase file size on small curves.
 
-The review rejects annotated XY extrusions with unknown positions or endpoints outside the nominal volume. It also rejects unavailable numbered tools, inch mode, explicit XYZ resets, nonpositive feed rates and common heater commands requesting more than 290 °C at a nozzle or 120 °C at the bed. These are software screening limits. Your machine, build surface and material can require lower limits.
+Select **Highlight G2/G3 arcs** to show fitted curves in pink. The viewer accepts single-turn XY arcs with centre offsets, absolute centres or signed radii. Full circles require a centre. For helical motion, the viewer shows the XY projection and checks Z endpoints. Non-XY arcs and unsupported parameters stop review. Custom sections remain outside this check.
 
-Only annotated print layers are drawn. The viewer excludes custom sections and omits curved paths. It checks arc endpoints only. It cannot model arbitrary firmware commands, tool offsets, priming, homing, levelling, parking or collision clearance. A successful scan does not establish that a file is safe to print.
+![G2 and G3 perimeters highlighted on a sliced cylinder](docs/arcs.png)
+
+The job totals show straight and curved XY distances and the highest explicit nozzle and bed targets. Peak speed reflects commanded feed in the displayed moves. Acceleration and firmware limits can change actual speed. Last nonzero heater targets trigger a shutdown warning. Check each physical heater, including inactive tools.
+
+The review rejects annotated XY extrusions with unknown positions or paths outside the nominal volume. It also rejects unavailable numbered tools, inch mode, explicit XYZ resets, nonpositive feed rates and common heater commands requesting more than 290 °C at a nozzle or 120 °C at the bed. These are software screening limits. Your machine, build surface and material can require lower limits.
+
+Only annotated print layers are drawn. The viewer excludes custom sections. It checks arc extrema independently of preview resolution. It cannot model arbitrary firmware commands, tool offsets, priming, homing, levelling, parking or collision clearance. A successful scan does not establish that a file is safe to print.
 
 ### Upload a reviewed FDM file
 

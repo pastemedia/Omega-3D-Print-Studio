@@ -49,12 +49,12 @@ test("rejects unintended machine commands and invalid values with source line nu
     assert.throws(() => job(line + "\nG1 X14 E.1"), /G-code line \d+/, line);
   assert.throws(() => job("G1 X11 E-1"), /No annotated/);
 });
-test("arcs omit chords, travel and shutdown risks stay visible", () => {
+test("arcs use swept distance, travel and shutdown risks stay visible", () => {
   const r = job("G1 X11 E.2\nG2 X14 I1.5 E1\nG1 Y20 E.2\nG0 X-2");
   assert.equal(r.summary.arcs, 1);
-  assert.equal(r.summary.print, 9);
-  assert.equal(r.layer(1).segments.length, 18);
-  for (const text of ["Arc", "Travel", "T0 last", "Bed last"])
+  assert.ok(Math.abs(r.summary.print - 9 - 1.5 * Math.PI) < 1e-8);
+  assert.ok(r.layer(1).segments.length > 18);
+  for (const text of ["Travel", "T0 last", "Bed last"])
     assert.ok(r.warnings.some((w) => w.includes(text)));
 });
 test("compact lowercase, comments, shared MMU heater and custom parking", () => {
@@ -64,4 +64,115 @@ test("compact lowercase, comments, shared MMU heater and custom parking", () => 
   );
   assert.deepEqual(r.warnings, []);
   assert.equal(r.layer(1).segments[4], 4);
+});
+
+import { xyArc } from "./arc.mjs";
+import { processProfile } from "./driver.mjs";
+test("CW and CCW arcs choose opposite semicircles and end on the exact target", () => {
+  for (const dir of [2, 3]) {
+    const r = job("G" + dir + " X20 Y12 I5 E1");
+    const { segments, curved } = r.layer(1);
+    const y = [...segments].filter((_, i) => i % 6 === 3);
+    assert.ok(curved.every((v) => v === 1));
+    assert.ok(Math.abs(r.summary.print - 5 * Math.PI) < 1e-9);
+    assert.ok(dir === 2 ? Math.max(...y) > 16.97 : Math.min(...y) < 7.03);
+    assert.deepEqual([...segments.slice(-4)], [20, 12, 0, 600]);
+  }
+});
+test("signed R selects minor and major paths, including travel", () => {
+  for (const dir of [2, 3]) {
+    const small = job("G" + dir + " X14 Y16 R4 E1");
+    const large = job("G" + dir + " X14 Y16 R-4 E1");
+    assert.ok(Math.abs(small.summary.print - 2 * Math.PI) < 1e-8);
+    assert.ok(Math.abs(large.summary.print - 6 * Math.PI) < 1e-8);
+  }
+  const travel = job("G2 I3\nG1 X11 E.1");
+  assert.ok(Math.abs(travel.summary.travel - 6 * Math.PI) < 1e-8);
+  assert.equal(travel.layer(1).segments[4], -1);
+});
+test("absolute centre and relative endpoint modes survive layer jumps", () => {
+  const r = job(
+    "G90.1\nG91\n;LAYER_CHANGE\nG3 X10 I15 J12 Z.2 E1\nG91.1\nG2 I-5 E1",
+  );
+  assert.ok(Math.abs(r.summary.print - 15 * Math.PI) < 1e-8);
+  const layer = r.layer(2);
+  assert.equal(layer.z, 0.4);
+  assert.deepEqual([...layer.segments.slice(-4)], [20, 12, 0, 600]);
+});
+test("interior extrema catch an escaping arc even when both endpoints fit", () => {
+  assert.throws(() => job("G1 Y1\nG3 X20 I5 E1"), /outside build/);
+  assert.doesNotThrow(() => job("G1 Y1\nG2 X20 I5 E1"));
+  assert.throws(() => job("G2 I-6 E1"), /outside build/);
+  assert.ok(
+    job("G2 I-6\nG1 X11 E1").warnings.some((m) => m.includes("Travel")),
+  );
+  const tower = { x: 20, y: 20, width: 45 };
+  const text = start + ";TYPE:Wipe tower\nG1 X20 Y13\n";
+  assert.throws(
+    () => reviewPaths(text + "G3 X30 I5 E1", "Prusa XL 2T", tower),
+    /Tower extrusion/,
+  );
+  assert.doesNotThrow(() =>
+    reviewPaths(text + "G2 X30 I5 E1", "Prusa XL 2T", tower),
+  );
+});
+test("reject impossible, ambiguous and unsupported arcs with line references", () => {
+  for (const line of [
+    "G2 R8",
+    "G2 X30 R4",
+    "G2 X20 I2",
+    "G2 X20 I5 R5",
+    "G2 X20",
+    "G2 I0 J0",
+    "G18\nG2 I1",
+    "G2 I3 P2",
+    "G90.1\nG2 I15",
+    "G2.1 X15",
+    "T0.5",
+  ])
+    assert.throws(() => job(line + " E1"), /G-code line/, line);
+});
+test("analytic arc extrema enclose 180 swept paths sampled independently", () => {
+  for (let i = 1; i <= 180; i++) {
+    const a = i * 0.213,
+      r = 1 + i / 3,
+      angle = (i * Math.PI) / 91,
+      dir = i % 2 ? 1 : -1;
+    const x = (t) => 100 + r * Math.cos(a + t * dir),
+      y = (t) => 100 + r * Math.sin(a + t * dir);
+    const arc = xyArc(
+      x(0),
+      y(0),
+      x(angle),
+      y(angle),
+      { I: 100, J: 100 },
+      dir < 0,
+      true,
+    );
+    assert.ok(Math.abs(arc.length - r * angle) < 1e-8);
+    for (let j = 0; j <= 500; j++) {
+      const t = (angle * j) / 500;
+      assert.ok(
+        x(t) >= arc.minX - 1e-8 &&
+          x(t) <= arc.maxX + 1e-8 &&
+          y(t) >= arc.minY - 1e-8 &&
+          y(t) <= arc.maxY + 1e-8,
+      );
+    }
+    arc.trace((x, y, u, v) =>
+      assert.ok(
+        r - Math.hypot((x + u) / 2 - 100, (y + v) / 2 - 100) <= 0.020001,
+      ),
+    );
+  }
+});
+test("arc fitting is inherited unless explicitly overridden", () => {
+  const conf = { nozzle_diameter: "0.4" },
+    ini = "arc_fitting = disabled";
+  assert.equal(processProfile(ini, conf, { arc_fitting: "" }), ini);
+  assert.equal(
+    processProfile(ini, conf, { arc_fitting: "emit_center" }),
+    "arc_fitting = emit_center",
+  );
+  assert.throws(() => processProfile(ini, conf, { arc_fitting: "other" }));
 });
