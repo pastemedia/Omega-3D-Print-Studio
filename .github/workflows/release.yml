@@ -40,7 +40,7 @@ jobs:
             label: Linux x64 + Offline Web
             cmd: npx electron-builder --linux AppImage deb --x64 --publish never
             web_zip: true
-          - os: macos-latest
+          - os: macos-15-intel
             label: macOS arm64/x64
             cmd: npx electron-builder --mac dmg zip --arm64 --x64 --publish never
             web_zip: false
@@ -78,7 +78,8 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: build
+    needs: [test, build]
+    if: always() && needs.test.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

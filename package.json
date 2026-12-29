@@ -19,7 +19,7 @@
   "build": {
     "appId": "in.omega.printstudio",
     "asar": true,
-    "compression": "maximum",
+    "compression": "normal",
     "files": [
       "main.cjs",
       "THREE-LICENSE.txt",

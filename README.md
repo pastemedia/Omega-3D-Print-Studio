@@ -9,7 +9,7 @@ Start with the twisted vase, choose **New** for a blank plate, create **+ 3D Tex
 Download the latest unsigned offline builds from [GitHub Releases](https://github.com/pastemedia/Omega-3D-Print-Studio/releases):
 
 - **Windows (x64):** `Omega3D-1.0.0-Setup.exe` (NSIS user installer) or `Omega3D-1.0.0-win-x64.zip` (portable)
-- **Linux (x64):** `Omega3D-1.0.0-linux-x64.AppImage` or `Omega3D-1.0.0-linux-x64.deb`
+- **Linux (x64):** `Omega3D-1.0.0-linux-x86_64.AppImage` or `Omega3D-1.0.0-linux-amd64.deb`
 - **macOS (arm64 / x64):** `Omega3D-1.0.0-mac-arm64.dmg` / `Omega3D-1.0.0-mac-x64.dmg` (or portable `.zip`)
 - **Offline Web App:** `Omega3D-1.0.0-Web-Offline.zip` (serve locally via any static HTTP server)
 - Verify downloads with `SHA256SUMS.txt`. All desktop builds run with Electron sandboxing, strict CSP, and outbound HTTP/WS requests blocked.
