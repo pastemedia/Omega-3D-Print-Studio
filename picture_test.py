@@ -58,6 +58,34 @@ with sync_playwright() as p:
     assert len(stl)==84+50*triangles and triangles*3==len(obj["faces"])
     Path("dist/Picture.omega3d").write_bytes(data)
     Path("dist/Picture.stl").write_bytes(stl)
+    page.click("#fresh")
+    page.click("#photoOpen")
+    views=page.evaluate("""()=>Array.from({length:12},(_,i)=>{
+      const c=document.createElement("canvas");c.width=c.height=200;
+      const ctx=c.getContext("2d"),t=i*Math.PI/6;
+      for(let y=10;y<190;y++){
+        const z=(y-10)/180;
+        const r=(23+39*Math.exp(-((z-.68)**2)/.046)+9*Math.cos(6*z))*Math.hypot(Math.cos(t),.65*Math.sin(t));
+        ctx.fillRect(100-r,y,2*r,1)
+      }
+      return c.toDataURL().split(",")[1]
+    })""")
+    files=[dict(name=f"angle{i}.png",mimeType="image/png",buffer=base64.b64decode(v)) for i,v in enumerate(views)]
+    page.set_input_files("#photoFile",files[::-1])
+    page.wait_for_selector('#photoStatus:has-text("12 views")')
+    assert not page.is_visible("#photoBase")
+    assert page.locator("#photoFrames canvas").nth(2).get_attribute("title")=="3 · angle2.png"
+    page.select_option("#photoForeground","light")
+    page.wait_for_selector('#photoStatus:has-text("View 1")')
+    assert page.is_disabled("#photoApply")
+    page.select_option("#photoForeground","dark")
+    page.wait_for_selector("#photoApply:enabled")
+    page.screenshot(path="dist/Turntable.png")
+    page.click("#photoApply")
+    project=download("#save")
+    assert len(json.loads(project)["parts"])==1
+    Path("dist/Turntable.omega3d").write_bytes(project)
+    Path("dist/Turntable.stl").write_bytes(download("#exportBtn"))
     assert not errors,errors
     print(triangles,"STL triangles")
     browser.close()

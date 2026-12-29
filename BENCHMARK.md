@@ -832,3 +832,9 @@ My CAD assessment rose from 8.3 to 9.0 out of 10 based on the new editable opera
 The browser test generates a mountain silhouette and a gradient on a 480 × 320 canvas, loads a PNG, checks all three conversion modes, rejects an oversized plate and commits a 90 × 60 mm relief. It saves, undoes, reopens the project and exports a binary STL. Run `npm run build` and `python picture_test.py` with Chromium and Playwright to recreate the fixture.
 
 The exported [mountain sample](examples/Mountain-relief.stl) had 28,598 triangles. Importing it again produced a 90 × 60 × 5.91 mm solid with no flipped, removed or patched triangles. Under Wine, the bundled slicer generated 30 nonempty layers with the synthetic XL profile. These checks cover software conversion and slicing only. The image provides brightness values, so shadows in a photograph can become unintended geometry.
+
+### 360° silhouette construction in 1.61
+
+The 12-view synthetic browser fixture produced a 63.08 × 41.54 × 100 mm solid. All 56,160 edges of its binary STL had exactly two opposing uses. The native slicer under Wine returned 500 nonempty layers. The regression suite checks 1, 2, 8 and 24 views, including a cylinder volume tolerance of 0.1%. These are software checks on controlled silhouettes. Physical accuracy remains unmeasured.
+
+Subjective workflow review against Fusion's profile revolve and Metashape's multi-view capture workflow gave the first prototype 6/10 and the revised workflow 7/10. Improvements include an ordered thumbnail strip, per-view mask errors and front lighting. Missing capabilities include calibrated cameras, reconstruction of concavities and texture mapping.

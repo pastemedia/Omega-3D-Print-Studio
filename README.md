@@ -1,6 +1,18 @@
-# Omega 3D Print Studio Pro 1.60.0
+# Omega 3D Print Studio Pro 1.61.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.60.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.61.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## 360° construction in 1.61
+
+Open **Picture to 3D → Construction → 360°**. Choose a dark subject on a light background or the reverse. Keep a clear margin on all sides. Transparent pixels are background.
+
+- **One profile** revolves the width at each height around a vertical axis. Use it for round parts.
+- **Two pictures** use front and right outlines to form rectangular sections.
+- **3–24 pictures** intersect the outlines at each height. Try 12 shots at 30° intervals from front toward the right side. Keep the camera level and distant, use the same scale and centre the rotation axis. Use numbered filenames in order and omit the duplicate 360° frame.
+
+Check the thumbnail sequence, adjust cutoff, smoothing and longest dimension, then drag to inspect before **Add to plate**. Each horizontal section is convex. Holes, recesses and separate branches fill in. Perspective, shadows and alignment errors can distort dimensions. This produces a solid exterior without texture or automatic camera calibration.
+
+[Preview](docs/turntable.png) · [12-view solid STL](examples/Turntable.stl)
 
 ## Picture to 3D in 1.60
 

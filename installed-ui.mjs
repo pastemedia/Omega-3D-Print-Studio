@@ -85,13 +85,11 @@ try {
     ctx.fillRect(0, 0, 64, 64);
     return canvas.toDataURL().split(",")[1];
   });
-  await page
-    .locator("#photoFile")
-    .setInputFiles({
-      name: "panel.png",
-      mimeType: "image/png",
-      buffer: Buffer.from(png, "base64"),
-    });
+  await page.locator("#photoFile").setInputFiles({
+    name: "panel.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(png, "base64"),
+  });
   await page.locator("#photoApply:enabled").waitFor();
   assert.match(
     await page.locator("#photoStatus").innerText(),
@@ -100,7 +98,30 @@ try {
   await page.locator("#photoApply").click();
   assert.equal(await page.locator("#count").innerText(), "1");
   await page.locator('#versions:has-text("History · Saved")').waitFor();
-  console.log("Installed app converted PNG to a solid offline and autosaved it");
+  console.log(
+    "Installed app converted PNG to a solid offline and autosaved it",
+  );
+  await page.locator("#fresh").click();
+  await page.locator("#photoOpen").click();
+  const profile = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 100;
+    const ctx = canvas.getContext("2d");
+    ctx.fillRect(20, 10, 60, 80);
+    return canvas.toDataURL().split(",")[1];
+  });
+  await page.locator("#photoFile").setInputFiles(
+    Array.from({ length: 8 }, (_, i) => ({
+      name: "view" + i + ".png",
+      mimeType: "image/png",
+      buffer: Buffer.from(profile, "base64"),
+    })),
+  );
+  await page.locator('#photoStatus:has-text("8 views")').waitFor();
+  await page.locator("#photoApply").click();
+  assert.equal(await page.locator("#count").innerText(), "1");
+  await page.locator('#versions:has-text("History · Saved")').waitFor();
+  console.log("Installed app constructed a solid from eight views offline");
   assert.deepEqual(errors, []);
   console.log("Installed preview generated an offline layer preview");
 } finally {

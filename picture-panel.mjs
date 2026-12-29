@@ -1,3 +1,4 @@
+import { turntableSolid } from "./turntable.mjs";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mesh } from "./model.mjs";
@@ -10,7 +11,8 @@ export function picturePanel(bed, commit) {
     stage = $("photoStage"),
     status = $("photoStatus"),
     apply = $("photoApply");
-  let image,
+  let images = [],
+    lastTurn,
     model,
     object,
     renderer,
@@ -34,35 +36,48 @@ export function picturePanel(bed, commit) {
   function rebuild() {
     clearTimeout(timer);
     clear();
-    if (!image) return;
+    if (!images.length) return;
+    const image = images[0];
     try {
       const mode = $("photoMode").value;
       const size = $("photoSize").valueAsNumber;
       const resolution = Number($("photoResolution").value);
-      const scale = resolution / Math.max(image.width, image.height);
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(2, Math.round(image.width * scale));
-      canvas.height = Math.max(2, Math.round(image.height * scale));
-      const ctx = canvas.getContext("2d");
-      ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-      const body = pictureSolid(
-        ctx.getImageData(0, 0, canvas.width, canvas.height),
-        {
-          size,
-          base: $("photoBase").valueAsNumber,
-          rise: $("photoRise").valueAsNumber,
-          mode,
-          smooth: Number($("photoSmooth").value),
-          threshold: $("photoThreshold").valueAsNumber,
-        },
-      );
-      // Preserve the original aspect ratio independently of raster rounding.
-      const longest = Math.max(image.width, image.height);
-      body.w = (size * image.width) / longest;
-      body.d = (size * image.height) / longest;
-      if (Math.min(body.w, body.d) < 1)
-        throw Error("The short side must reach 1 mm.");
+      const sample = (image) => {
+        const scale = resolution / Math.max(image.width, image.height);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(2, Math.round(image.width * scale));
+        canvas.height = Math.max(2, Math.round(image.height * scale));
+        const ctx = canvas.getContext("2d");
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+        return ctx.getImageData(0, 0, canvas.width, canvas.height);
+      };
+      const turn = mode === "turntable";
+      if (!turn && images.length > 1)
+        throw Error("Select one file for a flat panel.");
+      const body = turn
+        ? turntableSolid(images.map(sample), {
+            size,
+            threshold: $("photoThreshold").valueAsNumber,
+            light: $("photoForeground").value === "light",
+            smooth: Number($("photoSmooth").value),
+          })
+        : pictureSolid(sample(image), {
+            size,
+            base: $("photoBase").valueAsNumber,
+            rise: $("photoRise").valueAsNumber,
+            mode,
+            smooth: Number($("photoSmooth").value),
+            threshold: $("photoThreshold").valueAsNumber,
+          });
+      if (!turn) {
+        // Preserve the original aspect ratio independently of raster rounding.
+        const longest = Math.max(image.ratio, 1);
+        body.w = (size * image.ratio) / longest;
+        body.d = size / longest;
+        if (Math.min(body.w, body.d) < 1)
+          throw Error("The short side must reach 1 mm.");
+      }
       if (!renderer) {
         renderer = new T.WebGLRenderer({ antialias: true });
         stage.append(renderer.domElement);
@@ -73,9 +88,18 @@ export function picturePanel(bed, commit) {
         camera.position.set(0.45, -0.9, 2);
         const key = new T.DirectionalLight(0xfff4db, 3);
         key.position.set(-3, 2, 1.5);
+        const fill = new T.DirectionalLight(0xfff9ed, 2.1);
+        fill.position.set(2, -3, 3);
+        scene.add(fill);
         scene.add(key, new T.HemisphereLight(0xe6f6ff, 0x75879b, 1.2));
         controls = new OrbitControls(camera, renderer.domElement);
         controls.addEventListener("change", draw);
+      }
+      if (lastTurn !== turn) {
+        controls.reset();
+        if (turn) camera.position.set(0.85, -2, 0.58);
+        controls.update();
+        lastTurn = turn;
       }
       camera.aspect = stage.clientWidth / stage.clientHeight;
       camera.updateProjectionMatrix();
@@ -90,6 +114,11 @@ export function picturePanel(bed, commit) {
       const dimensions = [body.w, body.d, body.h];
       const fits = dimensions.every((n, i) => n <= bed()[i]);
       status.textContent =
+        (turn
+          ? images.length === 1
+            ? "Revolved · "
+            : images.length + " views · "
+          : "") +
         dimensions.map((n) => n.toFixed(2)).join(" × ") +
         " mm · " +
         (body.faces.length / 3).toLocaleString() +
@@ -107,48 +136,91 @@ export function picturePanel(bed, commit) {
       Math.min(100, Math.floor(Math.min(...bed().slice(0, 2)))),
     );
     dialog.showModal();
-    controls?.reset();
+    lastTurn = undefined;
   };
   $("photoClose").onclick = () => dialog.close();
   dialog.onclose = () => {
     revision++;
     clearTimeout(timer);
     clear();
-    image?.close();
-    image = null;
+    images = [];
+    $("photoFrames").replaceChildren();
     file.value = "";
     status.textContent = "Choose a PNG, JPEG or WebP picture.";
   };
   file.onchange = async () => {
     const id = ++revision;
-    const source = file.files[0];
+    const sources = Array.from(file.files).sort((a, b) =>
+      a.name.localeCompare(b.name, "en", { numeric: true }),
+    );
     clear();
-    image?.close();
-    image = null;
-    if (!source) return;
+    images = [];
+    $("photoFrames").replaceChildren();
+    if (!sources.length) return;
     try {
-      if (
-        !["image/png", "image/jpeg", "image/webp"].includes(source.type) ||
-        source.size > 24000000
-      )
-        throw Error("Choose a PNG, JPEG or WebP file up to 24 MB.");
-      status.textContent = "Reading picture…";
-      const bitmap = await createImageBitmap(source, {
-        imageOrientation: "from-image",
-      });
-      if (revision !== id) {
-        bitmap.close();
-        return;
+      if (sources.length > 24) throw Error("Select up to 24 pictures.");
+      if (sources.length > 1) {
+        $("photoMode").value = "turntable";
+        updateOptions();
       }
-      image = bitmap;
+      const frames = [];
+      for (const source of sources) {
+        if (
+          !["image/png", "image/jpeg", "image/webp"].includes(source.type) ||
+          source.size > 24000000
+        )
+          throw Error("Choose a PNG, JPEG or WebP file up to 24 MB.");
+        status.textContent = "Reading picture…";
+        const bitmap = await createImageBitmap(source, {
+          imageOrientation: "from-image",
+        });
+        if (revision !== id) {
+          bitmap.close();
+          return;
+        }
+        try {
+          const frame = document.createElement("canvas");
+          const scale = Math.min(
+            1,
+            432 / Math.max(bitmap.width, bitmap.height),
+          );
+          frame.width = Math.max(1, Math.round(bitmap.width * scale));
+          frame.height = Math.max(1, Math.round(bitmap.height * scale));
+          frame.ratio = bitmap.width / bitmap.height;
+          const ctx = frame.getContext("2d");
+          ctx.imageSmoothingQuality = "high";
+          ctx.drawImage(bitmap, 0, 0, frame.width, frame.height);
+          frame.title = String(frames.length + 1) + " · " + source.name;
+          frames.push(frame);
+        } finally {
+          bitmap.close();
+        }
+      }
+      images = frames;
+      $("photoFrames").replaceChildren(
+        ...frames.map((canvas, i) => {
+          const label = document.createElement("span");
+          label.append(canvas, String(i + 1));
+          return label;
+        }),
+      );
       rebuild();
     } catch (error) {
       if (revision === id) status.textContent = error.message;
     }
   };
+  function updateOptions() {
+    const turn = $("photoMode").value === "turntable";
+    $("photoFrames").hidden = !turn;
+    $("turnOptions").hidden = !turn;
+    $("flatHelp").hidden = turn;
+    for (const id of ["photoBase", "photoRise"])
+      $(id).closest("label").hidden = turn;
+    $("photoThresholdRow").hidden = !turn && $("photoMode").value !== "logo";
+  }
   dialog.oninput = (e) => {
     if (e.target === file) return;
-    $("photoThresholdRow").hidden = $("photoMode").value !== "logo";
+    updateOptions();
     apply.disabled = true;
     clearTimeout(timer);
     timer = setTimeout(rebuild, 120);

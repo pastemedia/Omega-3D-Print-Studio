@@ -988,3 +988,53 @@ test("photo smoothing reduces peaks and keeps transparent regions flat", () => {
   assert.equal(o.vertices[2], 1);
   assert.throws(() => pictureSolid(gradient, { ...options, smooth: 4 }));
 });
+
+import { turntableSolid } from "./turntable.mjs";
+function silhouette(span, offset = 0) {
+  const data = new Uint8ClampedArray(24 * 24 * 4);
+  for (let y = 2; y < 22; y++)
+    for (let x = 12 - span / 2 + offset; x < 12 + span / 2 + offset; x++)
+      data[4 * (24 * y + x) + 3] = 255;
+  return { width: 24, height: 24, data };
+}
+for (const count of [1, 2, 8, 24])
+  test(count + " view construction is oriented, sealed and sliceable", () => {
+    const frames = Array.from({ length: count }, (_, i) =>
+      silhouette(i === 0 || (i === count / 2 && count > 2) ? 16 : 10),
+    );
+    const o = turntableSolid(frames, { size: 60 });
+    assert.ok(valid(plate(o)));
+    assert.equal(o.h, 60);
+    if (count <= 2) assert.deepEqual([o.w, o.d], [48, count === 1 ? 48 : 30]);
+    const edges = new Set();
+    let volume = 0;
+    for (let i = 0; i < o.faces.length; i += 3) {
+      const ids = o.faces.slice(i, i + 3);
+      const [[a, b, c], [d, e, f], [g, h, j]] = ids.map((k) =>
+        o.vertices.slice(3 * k, 3 * k + 3),
+      );
+      volume +=
+        (a * (e * j - f * h) - b * (d * j - f * g) + c * (d * h - e * g)) / 6;
+      ids.forEach((id, k) => {
+        const key = id + ":" + ids[(k + 1) % 3];
+        assert.ok(!edges.has(key));
+        edges.add(key);
+      });
+    }
+    for (const edge of edges)
+      assert.ok(edges.has(edge.split(":").reverse().join(":")));
+    assert.ok(volume > 0);
+    if (count === 1)
+      assert.ok(Math.abs(volume / (Math.PI * 24 ** 2 * 60) - 1) < 0.001);
+    assert.ok(layer(prepare(plate(o), 0.2), 1).length);
+  });
+test("rejects empty, clipped and inconsistent silhouettes", () => {
+  for (const frames of [
+    [],
+    [silhouette(0)],
+    [silhouette(24)],
+    Array(4).fill(silhouette(4, 6)),
+    Array(25).fill(silhouette(6)),
+  ])
+    assert.throws(() => turntableSolid(frames, { size: 60 }));
+});

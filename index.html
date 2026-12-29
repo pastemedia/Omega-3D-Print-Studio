@@ -1256,7 +1256,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.60.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.61.0
     </footer>
     <script type="module" src="bundle.js"></script>
     <dialog id="photoDialog" aria-labelledby="photoTitle">
@@ -1268,6 +1268,11 @@
       <div class="layout">
         <div>
           <div id="photoStage"></div>
+          <div
+            id="photoFrames"
+            hidden
+            aria-label="Views in construction order"
+          ></div>
           <p id="photoStatus" role="status">
             Choose a PNG, JPEG or WebP picture.
           </p>
@@ -1276,18 +1281,40 @@
           <label
             >Picture · processed locally<input
               id="photoFile"
+              multiple
               type="file"
               accept="image/png,image/jpeg,image/webp"
           /></label>
           <label
-            >Surface<select id="photoMode">
-              <option value="relief">Relief · raise light areas</option>
+            >Construction<select id="photoMode">
+              <option value="turntable">360° · silhouette construction</option>
+              <option value="relief" selected>
+                Relief · raise light areas
+              </option>
               <option value="lithophane">Lithophane · thicken shadows</option>
               <option value="logo">Logo · raise dark areas</option>
             </select></label
           >
+          <div hidden id="turnOptions">
+            <label
+              >Foreground<select id="photoForeground">
+                <option value="dark">Dark on light</option>
+                <option value="light">Light on dark</option>
+              </select></label
+            >
+            <p>
+              Use one profile for a round solid, front and right for a box
+              section, or 8–12 numbered views evenly spaced around 360°. Start
+              at front, then move toward the right side. Skip the repeated end
+              frame.
+            </p>
+            <p>
+              Keep the axis centred, camera level and background clear on every
+              side. Holes and recesses fill in. Drag to orbit.
+            </p>
+          </div>
           <label hidden id="photoThresholdRow"
-            >Darkness cutoff<input
+            >Brightness cutoff<input
               id="photoThreshold"
               type="range"
               min="1"
@@ -1335,7 +1362,7 @@
               <option value="3">Strong · reduce grain</option>
             </select></label
           >
-          <p>
+          <p id="flatHelp">
             Drag to rotate. Scroll to zoom. Brightness sets height above a flat
             base. Transparent areas stay flat.
           </p>
