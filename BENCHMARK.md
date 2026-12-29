@@ -880,3 +880,11 @@ The photogrammetry workflow scored 7.4/10 before and 7.8/10 after this update in
 **Real photographs.** The [independent checkerboard test](docs/measurement-validation.md) used nine calibration pairs and four held-out pairs. Across twelve physical target spans, mean absolute error was 0.334 mm and maximum absolute error was 0.736 mm against nominal dimensions. This separate test evaluates calibrated stereo triangulation. No physical part was printed or measured in this run.
 
 The final opaque-image run recovered all 32 views and generated 42,468 triangles. The 75 mm synthetic cube exported with a reconstructed Z span of 72.81 mm, a signed difference of −2.19 mm from the nominal 75 mm height. This result illustrates why a measurement on a separate axis matters.
+
+## 1.67 scan workflow review
+
+Compared with the masking, texture cleanup and independent scale checks in Metashape and RealityCapture, my feature assessment increased from 7.8 to 8.0/10. This is a qualitative workflow review without a head-to-head accuracy trial. Clutter, moving glare and the absence of a stage-by-stage error record motivated the changes.
+
+The 32-view synthetic cube test in photogrammetry/reflective_test.py uses a fixed patterned background and moving simulated highlights. Local mean mask IoU was 0.99976. On the same mesh, enabling glare rejection affected 4,478 faces. JPEG atlas samples at face UV centroids with all channels above 225 fell from 134 to 34. Post-blending seam residual fell from 9.55 to 9.18 with slightly different sample sets. Coverage stayed at 83.54%. Bright samples are a proxy that can include white paint. Unseen areas, persistent reflections and moving backgrounds remain limitations.
+
+The [75 mm synthetic cube](docs/scan-path-accuracy.json) used the largest span for scale. Z was 73.148 mm before export, preserved within 0.000003 mm in binary STL and 73.20 mm in 366 PrusaSlicer layers using an XL 2T test profile. The 1.85 mm reconstruction shortfall needs further validation. No physical print, resin trial or real reflective sample was measured.

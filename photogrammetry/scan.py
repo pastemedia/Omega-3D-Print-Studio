@@ -81,7 +81,67 @@ def auto_mask(rgba):
     return keep
 
 
-def prepare(files, folder, background):
+def reference_mask(rgb, empty):
+    """Subtract a registered empty scene with robust border exposure correction."""
+    if rgb.shape != empty.shape:
+        raise ValueError("Match the reference and subject framing and resolution.")
+    h, w = rgb.shape[:2]
+    rim = np.ones((h, w), bool)
+    border = max(3, min(h, w) // 30)
+    rim[border:-border, border:-border] = False
+    # Reject framing changes rather than converting background edges to geometry.
+    a = rgb.astype(np.float32)
+    b = empty.astype(np.float32)
+    shift = np.median(a[rim] - b[rim], axis=0)
+    residual = np.abs(a - b - shift)
+    noise = np.percentile(residual[rim], 95)
+    if noise > 30 or np.max(np.abs(shift)) > 45:
+        raise ValueError("Background moved. Lock the camera, lighting and exposure.")
+    delta = residual.max(axis=2)
+    changed = delta > max(14, noise * 1.6)
+    # Close isolated colour coincidences, but preserve holes revealing the scene.
+    kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, (5, 5))
+    changed = cv.morphologyEx(changed.astype(np.uint8), cv.MORPH_CLOSE, kernel)
+    changed = cv.morphologyEx(changed, cv.MORPH_OPEN, kernel)
+    groups, count = ndi.label(changed)
+    if not count:
+        raise ValueError("No foreground found against the reference.")
+    keep = groups == np.argmax(np.bincount(groups.ravel())[1:]) + 1
+    if keep[rim].any() or keep.mean() < 0.02 or np.mean(changed[~keep]) > 0.1:
+        raise ValueError("Check the reference, margins and moving background objects.")
+    return keep
+
+
+def reject_glare(scores, brightness, gains):
+    """Reject moving highlights only where several cameras see the same face."""
+    seen = scores > 0.35
+    supported = np.flatnonzero(seen.sum(axis=0) >= 3)
+    if not len(supported):
+        return 0
+    samples = brightness[:, supported] * gains[:, None]
+    valid = seen[:, supported]
+    baseline = np.nanmedian(np.where(valid, samples, np.nan), axis=0)
+    spread = np.nanmedian(np.where(valid, np.abs(samples - baseline), np.nan), axis=0)
+    glare = (
+        valid & (samples > 190) & ((samples - baseline) > np.maximum(32, 3 * spread))
+    )
+    # Preserve a white surface when it is bright in every view.
+    affected = np.any(glare, axis=0)
+    if affected.any():
+        cam, face = np.nonzero(glare)
+        scores[cam, supported[face]] = -np.inf
+    return int(affected.sum())
+
+
+def prepare(files, folder, background, reference=None):
+    if reference is not None:
+        with Image.open(reference) as source:
+            if source.width * source.height > 50000000:
+                raise ValueError("Resize the reference to 50 MP or less.")
+            source = ImageOps.exif_transpose(source)
+            source.thumbnail((1024, 1024))
+            empty = np.asarray(source.convert("RGB"))
+
     shape = None
     for i, file in enumerate(files):
         with Image.open(file) as source:
@@ -97,7 +157,12 @@ def prepare(files, folder, background):
             rgba = np.asarray(source.convert("RGBA"))
         rgb = rgba[:, :, :3].copy()
         gray = cv.cvtColor(rgb, cv.COLOR_RGB2GRAY)
-        if background == "auto":
+        if background == "reference":
+            try:
+                mask = reference_mask(rgb, empty)
+            except ValueError as exc:
+                raise ValueError(f"View {i + 1} · {exc}") from exc
+        elif background == "auto":
             try:
                 mask = auto_mask(rgba)
             except ValueError as exc:
@@ -505,6 +570,7 @@ def texture(views, K, xyz, faces, output):
         gray = cv.GaussianBlur(cv.cvtColor(color, cv.COLOR_BGR2GRAY), (0, 0), 2)
         brightness[i] = gray[y, x]
     gains = exposure_gains(scores, brightness)
+    glare = reject_glare(scores, brightness, gains)
     labels, before, after = coherent_labels(scores, faces)
     best = scores[labels, np.arange(len(faces))]
     for i, (pose, color, _, _) in enumerate(views):
@@ -529,6 +595,7 @@ def texture(views, K, xyz, faces, output):
     return (
         uv,
         dict(
+            glareFaces=glare,
             residual=residual,
             rawSeams=before,
             seams=after,
@@ -551,17 +618,23 @@ def texture(views, K, xyz, faces, output):
 
 def run(files, output, background, detail="standard"):
     n = {"standard": 80, "fine": 128}[detail]
+    reference = None
+    if background == "reference":
+        if not files:
+            raise ValueError("Choose an empty scene first.")
+        reference, files = files[0], files[1:]
     if not 8 <= len(files) <= 48 or background not in (
         "alpha",
         "white",
         "black",
         "auto",
+        "reference",
     ):
         raise ValueError("Choose 8–48 photographs and a supported background.")
     folder = output / "images"
     folder.mkdir()
     print("Preparing masks", flush=True)
-    prepare(files, folder, background)
+    prepare(files, folder, background, reference)
     print("Matching features and solving camera positions", flush=True)
     views, K, points, k, error = calibrate(folder, len(files))
     print(f"{len(views)} cameras registered. Fusing stereo depth", flush=True)

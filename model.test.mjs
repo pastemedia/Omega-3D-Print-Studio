@@ -1151,3 +1151,11 @@ test("caliper comparison distinguishes scale axis and signed measurement error",
   for (const x of [0, NaN, -1, Infinity])
     assert.throws(() => dimensionCheck(dims, 1, x));
 });
+
+test("cooled readings remain distinct from scan and reference", () => {
+  const c = dimensionCheck([90, 88, 50], 1, 87, 86);
+  assert.equal(c.printMinusScanMm, -2);
+  assert.equal(c.printMinusOriginalMm, -1);
+  assert.equal(c.errorMm, 1);
+  assert.throws(() => dimensionCheck([90, 88, 50], 1, 87, 0));
+});

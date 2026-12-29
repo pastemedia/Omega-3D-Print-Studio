@@ -5,7 +5,14 @@ from pathlib import Path
 
 import cv2 as cv
 import numpy as np
-from scan import run, exposure_gains, coherent_labels, auto_mask
+from scan import (
+    run,
+    exposure_gains,
+    coherent_labels,
+    auto_mask,
+    reference_mask,
+    reject_glare,
+)
 
 
 def fixture(root):
@@ -134,7 +141,34 @@ def check_masks():
     raise AssertionError("Blank frame must fail")
 
 
+def check_reference():
+    rng = np.random.default_rng(101)
+    empty = rng.integers(25, 220, (360, 360, 3), dtype=np.uint8)
+    scene = empty + 5
+    cv.circle(scene, (180, 180), 110, (232, 142, 37), -1)
+    scene[145:215, 145:215] = empty[145:215, 145:215] + 5
+    scene[20:35, 30:50] = 0
+    mask = reference_mask(scene, empty)
+    assert mask[100, 180] and not mask[180, 180] and not mask[25, 40]
+    for frame, reference in (
+        (scene, np.roll(empty, 30, axis=1)),
+        (scene, empty[:200]),
+        (empty, empty + 5),
+    ):
+        try:
+            reference_mask(frame, reference)
+        except ValueError:
+            continue
+        raise AssertionError("Invalid reference accepted")
+
+
 def check_blending():
+    scores = np.ones((4, 3))
+    brightness = np.array(
+        [[251, 254, 241], [105, 253, 226], [110, 248, 40], [98, 245, 55]]
+    )
+    assert reject_glare(scores, brightness, np.ones(4)) == 1
+    assert scores[0, 0] == -np.inf and np.isfinite(scores[:, 1:]).all()
     brightness = np.tile(np.array([[80.0], [100.0], [120.0]]), (1, 300))
     gains = exposure_gains(np.ones_like(brightness), brightness)
     corrected = brightness[:, 0] * gains
@@ -149,6 +183,7 @@ def check_blending():
 
 
 if __name__ == "__main__":
+    check_reference()
     check_blending()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)

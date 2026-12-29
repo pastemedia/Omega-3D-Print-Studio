@@ -1257,7 +1257,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.66.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.67.0
     </footer>
     <script type="module" src="bundle.js"></script>
     <dialog id="scanDialog" aria-labelledby="scanTitle">
@@ -1291,6 +1291,15 @@
                 placeholder="Optional"
                 id="scanMeasured"
             /></label>
+            <label
+              >Cooled print · mm<input
+                type="number"
+                min=".01"
+                max="10000"
+                step="any"
+                placeholder="Optional"
+                id="scanPrinted"
+            /></label>
             <output id="scanDifference" role="status"></output>
           </div>
         </div>
@@ -1298,6 +1307,7 @@
           <label
             >Object background<select id="scanBackground">
               <option value="auto">Auto · remove background</option>
+              <option value="reference">Complex · empty scene</option>
               <option value="alpha">Transparent PNG</option>
               <option value="white">White</option>
               <option value="black">Black</option>
@@ -1310,7 +1320,11 @@
             </select></label
           >
           <button id="scanPick" class="primary">Choose 8–48 photos</button>
-          <p>
+          <p id="scanReferenceHelp" hidden>
+            Lock the camera and lighting. First choose the empty scene, then
+            photos of the object rotated in place. Keep the background still.
+          </p>
+          <p id="scanAutoHelp">
             Orbit a stationary, textured object. Use one lens, equal image sizes
             and 70–80% overlap. For Auto, leave a clear background border around
             one contrasting subject.

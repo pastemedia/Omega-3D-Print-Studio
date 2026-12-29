@@ -49,6 +49,18 @@ with sync_playwright() as p:
     assert page.is_disabled("#scanAdd")
     page.fill("#scanSize", "75")
     page.fill("#scanMeasured", "75")
+    page.fill("#scanPrinted", "74.5")
+    assert "Print − original -0.50" in page.inner_text("#scanDifference")
+    page.select_option("#scanAxis", "0")
+    assert not page.input_value("#scanPrinted")
+    page.fill("#scanMeasured", "75")
+    page.select_option("#scanAxis", "2")
+    assert page.input_value("#scanPrinted") == "74.5"
+    # Keep mocked print readings out of the exported sample.
+    page.fill("#scanPrinted", "")
+    page.select_option("#scanAxis", "1")
+    page.fill("#scanMeasured", "75")
+    page.select_option("#scanAxis", "2")
 
     def download(button):
         with page.expect_download() as result:
@@ -66,6 +78,8 @@ with sync_playwright() as p:
         report = json.loads(z.read("cameras.json"))
         assert report["units"] == "mm" and report["dimensionCheck"]["measuredMm"] == 75
         assert report["dimensionCheck"]["axis"] == "Z"
+        assert len(report["dimensionChecks"]) == 3
+        assert all("printedMm" not in row for row in report["dimensionChecks"])
     page.click("#scanAdd")
     data = download("#save")
     Path("dist/Scan.omega3d").write_bytes(data)

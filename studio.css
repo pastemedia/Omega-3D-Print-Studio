@@ -1432,3 +1432,7 @@ button {
 #scanCheck label {flex:0 0 142px}
 #scanCheck input,#scanCheck select {width:100%;margin-top:4px;display:block}
 #scanDifference {color:#b9d8e6;font-size:13px;line-height:1.45}
+#scanCheck:not([hidden]) {flex-wrap:wrap;gap:10px}
+#scanCheck label {flex:1 1 132px}
+#scanDifference {flex-basis:100%}
+#scanSettings p[hidden] {display:none}

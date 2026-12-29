@@ -951,3 +951,55 @@ test("reject non-finite coordinates during wipe tower tool changes", () => {
     /Malformed parameter in G1/,
   );
 });
+
+import { scanAccuracy } from "./scan-accuracy.mjs";
+test("scan trial separates STL, toolpath and operator readings and rejects mismatched jobs", () => {
+  const p = {
+    parts: [{ kind: "Solid", w: 3, d: 4, h: 0.2, faces: [0, 1, 2] }],
+  };
+  const stl = Buffer.alloc(134);
+  stl.writeUInt32LE(1, 80);
+  stl.writeFloatLE(3, 108);
+  stl.writeFloatLE(4, 124);
+  stl.writeFloatLE(0.2, 128);
+  const plan = {
+    source: "measured",
+    printer: "Prusa MK4S",
+    technology: "FDM",
+    nominalMm: [3, 4, 0.2],
+    repeats: 2,
+    toleranceMm: 0.2,
+    maxSpreadMm: 0.1,
+  };
+  const bytes = Buffer.from(
+    start + ";TYPE:External perimeter\n;WIDTH:0.4\nG1 X13 Y16 E1\n",
+  );
+  const pending = scanAccuracy(p, stl, bytes, plan);
+  assert.equal(pending.physical, null);
+  assert.ok(Math.abs(pending.pathMinusScan[0] - 0.4) < 1e-5);
+  const records = ["A", "B"].map((id) => ({
+    id,
+    operator: "fixture",
+    notes: "simulated",
+    jobSha256: pending.jobSha256,
+    completed: true,
+    heatersOff: true,
+    measuredMm: [3.01, 4.01, 0.2],
+  }));
+  const report = scanAccuracy(p, stl, bytes, plan, records);
+  assert.equal(report.physical.assessment.outcome, "within-criteria");
+  assert.ok(
+    Math.abs(report.physical.attempts[0].printMinusPath[0] + 0.39) < 1e-5,
+  );
+  assert.throws(
+    () => scanAccuracy(p, stl, Buffer.from(bytes + "\n"), plan, records),
+    /reference/,
+  );
+  assert.throws(
+    () =>
+      scanAccuracy(p, stl, bytes, { ...plan, source: "synthetic" }, records),
+    /physical/,
+  );
+  stl.writeFloatLE(5, 108);
+  assert.throws(() => scanAccuracy(p, stl, bytes, plan), /spans/);
+});

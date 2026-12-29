@@ -1,6 +1,14 @@
-# Omega 3D Print Studio Pro 1.66.0
+# Omega 3D Print Studio Pro 1.67.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.66.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.67.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Complex backgrounds and reflective objects in 1.67
+
+In Photogrammetry select **Complex · empty scene**. Photograph the empty background first. Keep the camera, lighting and background fixed and rotate the subject in place for 8–48 views. Leave clear margins. Moving shadows and objects that match the backdrop may still confuse the mask. With three or more usable views of a face, the blender discounts transient bright reflections before feathering. Capture extra angles for glossy areas.
+
+Use **Caliper check** to record the original and optionally the cooled print on each axis. Export the report before closing the panel. For later print comparisons see [measurement validation](docs/measurement-validation.md).
+
+[Example screen](docs/scan-reference.png) · [Textured example](examples/Scan-reference.zip) · [Synthetic FDM accuracy report](docs/scan-path-accuracy.json)
 
 ## Background removal, dimension checks and texture blending in 1.66
 

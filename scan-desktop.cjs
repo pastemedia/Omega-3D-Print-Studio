@@ -63,7 +63,9 @@ module.exports = function installScan(win) {
     try {
       if (
         !["standard", "fine"].includes(detail) ||
-        !["auto", "alpha", "white", "black", "install"].includes(mode)
+        !["reference", "auto", "alpha", "white", "black", "install"].includes(
+          mode,
+        )
       )
         throw Error("Invalid scan option.");
       root = await fs.mkdtemp(join(app.getPath("temp"), "omega-scan-"));
@@ -124,6 +126,18 @@ module.exports = function installScan(win) {
       await fs.access(python).catch(() => {
         throw Error("Install the scan engine first.");
       });
+      let reference;
+      if (mode === "reference") {
+        const pick = await dialog.showOpenDialog(win, {
+          title: "Choose one empty background photo",
+          properties: ["openFile"],
+          filters: [
+            { name: "Photographs", extensions: ["jpg", "jpeg", "png", "webp"] },
+          ],
+        });
+        if (!pick.filePaths.length) return {};
+        reference = pick.filePaths[0];
+      }
       const { filePaths } = await dialog.showOpenDialog(win, {
         title: "Choose 8–48 overlapping views",
         properties: ["openFile", "multiSelections"],
@@ -134,11 +148,16 @@ module.exports = function installScan(win) {
       if (!filePaths.length) return {};
       if (filePaths.length < 8 || filePaths.length > 48)
         throw Error("Choose 8–48 photographs.");
+      if (reference && filePaths.includes(reference))
+        throw Error("Exclude the empty background from the subject views.");
       await fs.writeFile(
         join(root, "input.json"),
-        JSON.stringify(
-          filePaths.sort((a, b) => a.localeCompare(b, "en", { numeric: true })),
-        ),
+        JSON.stringify([
+          ...(reference ? [reference] : []),
+          ...filePaths.sort((a, b) =>
+            a.localeCompare(b, "en", { numeric: true }),
+          ),
+        ]),
       );
       await execute(
         python,

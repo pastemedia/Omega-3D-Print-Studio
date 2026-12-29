@@ -21,3 +21,15 @@ python photogrammetry/check_dimensions.py /path/to/pairs --pitch-mm 25
 ```
 
 [Recorded measurements](dimension-check.json) include calibration files, skipped pairs, per-span signed errors and aggregate errors. The local run used OpenCV 4.12.0. No photographs are redistributed.
+
+## Follow one scan through FDM printing
+
+Measure X, Y and Z on the original with calipers. Align the same axes at every stage. Keep a record of which span set the scale, since that span cannot independently validate accuracy. Save a single upright solid at Z zero without rotation as `Scan.omega3d`, export binary `Scan.stl` and slice at 100% using the same orientation. Save annotated PrusaSlicer text as `Scan.gcode`. Keep these together with `runs.json` initially containing `[]` and a `plan.json` like this synthetic example.
+
+```json
+{"source":"synthetic","nominalMm":[75,75,75],"printer":"Prusa XL 2T","nozzleDiameter":"0.4,0.4"}
+```
+
+Run `node scan-accuracy.mjs <folder>` from the repository. The report compares project dimensions, STL triangle bounds and estimated model deposition spans including bead width and top Z. Inspect warnings and confirm all artifacts belong to the same part. Span and triangle checks cannot establish shape identity. The command sends nothing to a printer.
+
+For real trials use source `measured`, your original readings, matching machine and nozzle values and add `technology` set to `FDM`, integer `repeats`, `toleranceMm`, `maxSpreadMm` and instrument uncertainty `measurementBoundMm`. Set acceptance limits before testing. Follow the [trial procedure](trials/) and record each attempt in the runs array with id, operator, notes, completed, heatersOff and jobSha256 from the report. For completed trials measure the cooled part in the same orientation and include measuredMm as an XYZ array. Rerun the command for signed differences and repeatability assessment. An empty array leaves physical results pending. Job hashes link operator records to a file and cannot verify machine execution. This check does not replace printer qualification.

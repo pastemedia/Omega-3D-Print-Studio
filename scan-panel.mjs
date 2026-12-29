@@ -20,22 +20,39 @@ export function scanSolid(scan, size) {
   };
 }
 
-export function dimensionCheck(dims, axis, measured) {
+export function dimensionCheck(dims, axis, measured, printed) {
   if (!Number.isFinite(measured) || measured <= 0 || measured > 10000)
     throw Error("Enter a positive measurement up to 10,000 mm.");
+  if (
+    printed !== undefined &&
+    (!Number.isFinite(printed) || printed <= 0 || printed > 10000)
+  )
+    throw Error("Enter a positive cooled print reading up to 10,000 mm.");
   const span = dims[axis];
   if (!Number.isFinite(span) || span <= 0) throw Error("Choose an axis.");
   const error = span - measured;
   return {
     axis: "XYZ"[axis],
     measuredMm: measured,
+    ...(printed === undefined
+      ? {}
+      : {
+          printedMm: printed,
+          printMinusScanMm: printed - span,
+          printMinusOriginalMm: printed - measured,
+        }),
     scanMm: span,
     errorMm: error,
     errorPercent: (100 * error) / measured,
     scaleAxis: Math.abs(span - Math.max(...dims)) < 1e-6,
   };
 }
-export function scanArchive({ scan, atlas }, size, dimensionCheck) {
+export function scanArchive(
+  { scan, atlas },
+  size,
+  dimensionCheck,
+  dimensionChecks,
+) {
   const { vertices, faces } = scanSolid(scan, size);
   const lines = ["mtllib scan.mtl", "o Scan"];
   for (let i = 0; i < vertices.length; i += 3)
@@ -61,6 +78,7 @@ export function scanArchive({ scan, atlas }, size, dimensionCheck) {
           {
             ...scan.report,
             dimensionCheck,
+            dimensionChecks,
             units: "mm",
             cameras: scan.report.cameras.map((c) => ({
               ...c,
@@ -88,6 +106,7 @@ export function scanPanel(bed, commit) {
     renderer;
   const size = () => $("scanSize").valueAsNumber;
   let comparison;
+  const readings = new Map();
   function update() {
     comparison = undefined;
     $("scanCheck").hidden = busy || !result;
@@ -106,16 +125,25 @@ export function scanPanel(bed, commit) {
         dims.map((n) => n.toFixed(1)).join(" × ") +
         " mm" +
         (fits ? "" : " · Exceeds bed");
-      const input = $("scanMeasured");
+      const input = $("scanMeasured"),
+        printed = $("scanPrinted");
+      const axis = $("scanAxis").value;
+      readings.delete(axis);
       $("scanDifference").textContent =
         "Check a different axis from the one used for scale.";
+      if (printed.value && !input.value)
+        $("scanDifference").textContent = "Enter the original span first.";
       if (input.value || input.validity.badInput) {
         try {
           comparison = dimensionCheck(
             dims,
             Number($("scanAxis").value),
             input.valueAsNumber,
+            printed.value || printed.validity.badInput
+              ? printed.valueAsNumber
+              : undefined,
           );
+          readings.set(axis, comparison);
           const signed = (x) => (x > 0 ? "+" : "") + x.toFixed(2);
           $("scanDifference").textContent = comparison.scaleAxis
             ? "Scale axis · select a shorter span for an independent check."
@@ -123,6 +151,13 @@ export function scanPanel(bed, commit) {
               " mm (" +
               signed(comparison.errorPercent) +
               "%) · scan minus measured";
+          if (comparison.printedMm !== undefined)
+            $("scanDifference").textContent +=
+              " · Print − scan " +
+              signed(comparison.printMinusScanMm) +
+              " mm · Print − original " +
+              signed(comparison.printMinusOriginalMm) +
+              " mm";
         } catch (e) {
           $("scanDifference").textContent = e.message;
         }
@@ -234,7 +269,8 @@ export function scanPanel(bed, commit) {
   function clear() {
     preview?.();
     preview = result = null;
-    $("scanMeasured").value = "";
+    readings.clear();
+    $("scanPrinted").value = $("scanMeasured").value = "";
     $("scanDims").textContent = "";
   }
   async function run(mode) {
@@ -270,6 +306,14 @@ export function scanPanel(bed, commit) {
       : "Reconstruction requires the Windows desktop app.";
     update();
   };
+  $("scanBackground").onchange = () => {
+    const ref = $("scanBackground").value === "reference";
+    $("scanReferenceHelp").hidden = !ref;
+    $("scanAutoHelp").hidden = ref;
+    $("scanPick").textContent = ref
+      ? "Choose empty scene first"
+      : "Choose 8–48 photos";
+  };
   $("scanInstall").onclick = () => run("install");
   $("scanPick").onclick = () => run($("scanBackground").value);
   $("scanCancel").onclick = () => (busy ? bridge.cancel() : dialog.close());
@@ -280,19 +324,37 @@ export function scanPanel(bed, commit) {
     }
   };
   dialog.onclose = clear;
-  $("scanAxis").oninput =
-    $("scanMeasured").oninput =
-    $("scanSize").oninput =
-      update;
+  $("scanAxis").oninput = () => {
+    const last = readings.get($("scanAxis").value);
+    $("scanMeasured").value = last?.measuredMm ?? "";
+    $("scanPrinted").value = last?.printedMm ?? "";
+    update();
+  };
+  $("scanSize").oninput = () => {
+    readings.clear();
+    $("scanPrinted").value = "";
+    update();
+  };
+  $("scanPrinted").oninput = $("scanMeasured").oninput = update;
   $("scanAdd").onclick = () => {
     if (commit(scanSolid(result.scan, size()))) dialog.close();
   };
   $("scanExport").onclick = () => {
     const link = document.createElement("a");
     link.href = URL.createObjectURL(
-      new Blob([scanArchive(result, size(), comparison)], {
-        type: "application/zip",
-      }),
+      new Blob(
+        [
+          scanArchive(
+            result,
+            size(),
+            comparison,
+            Array.from(readings.values()),
+          ),
+        ],
+        {
+          type: "application/zip",
+        },
+      ),
     );
     link.download = "Omega-scan.zip";
     link.click();

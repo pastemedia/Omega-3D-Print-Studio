@@ -4,7 +4,7 @@ This test targets the local test-signed NSIS previews made by `sign-preview.sh`.
 
 ## GitHub-hosted Windows check
 
-The [workflow](../../.github/workflows/windows-preview.yml) runs on a disposable Windows Server 2025 runner after pushes to develop that change the version manifest, dependency lock, packaging tools or workflow. It uses a pinned 1.65.0 checkout as the upgrade source. The current checkout must have a higher version. When changing the upgrade baseline, choose a reviewed earlier commit compatible with the staging script.
+The [workflow](../../.github/workflows/windows-preview.yml) runs on a disposable Windows Server 2025 runner after pushes to develop that change the version manifest, dependency lock, packaging tools or workflow. It uses a pinned 1.66.0 checkout as the upgrade source. The current checkout must have a higher version. When changing the upgrade baseline, choose a reviewed earlier commit compatible with the staging script.
 
 The job builds both previews locally, generates a temporary test certificate, checks the current packaged slicer, and invokes the same lifecycle test as the manual procedure. It uses read-only repository permissions. It does not publish builds, install a trust root, use a production signing key or communicate with printers. The hosted check also launches the upgraded application with a temporary profile and software graphics, puts the renderer offline, opens the example, exports STL and generates a layer preview. It runs native slicing regressions against the installed application archive and slicer executable before removal.
 
@@ -18,12 +18,12 @@ Run `python verify_preview.py /path/to/7z` with Python 3.11 or later and a curre
 
 1. Copy the trusted script, package.json, examples/Rotation.omega3d, current dist/win-unpacked and both locally built test-signed installers into a dedicated staging folder. Keep the original relative paths. Map only that folder read-only into the sandbox. Exclude private keys, printer credentials and personal projects.
 2. Obtain both SHA-256 installer hashes independently from trusted build records. Confirm the filenames and versions. The script refuses a matching or older second version and checks the current version against package.json. Never add a test certificate to a trusted root store.
-3. In 64-bit PowerShell inside the sandbox, change to the staging directory. For the 1.65 to 1.66 test, use the following commands.
+3. In 64-bit PowerShell inside the sandbox, change to the staging directory. For the 1.66 to 1.67 test, use the following commands.
 
 ```powershell
-$oldHash = Read-Host 'Trusted 1.65.0 preview SHA-256'
-$newHash = Read-Host 'Trusted 1.66.0 preview SHA-256'
-./test-preview-lifecycle.ps1 -PreviousInstaller "$PWD/dist/Omega3D-1.65.0-TestSigned-Setup.exe" -PreviousSha256 $oldHash -CurrentInstaller "$PWD/dist/Omega3D-1.66.0-TestSigned-Setup.exe" -CurrentSha256 $newHash
+$oldHash = Read-Host 'Trusted 1.66.0 preview SHA-256'
+$newHash = Read-Host 'Trusted 1.67.0 preview SHA-256'
+./test-preview-lifecycle.ps1 -PreviousInstaller "$PWD/dist/Omega3D-1.66.0-TestSigned-Setup.exe" -PreviousSha256 $oldHash -CurrentInstaller "$PWD/dist/Omega3D-1.67.0-TestSigned-Setup.exe" -CurrentSha256 $newHash
 ```
 
 The script stops if the target folder, uninstall registry entry, sample project or shortcuts already exist. After installation it checks the current-user uninstall registration and both shortcut targets. It creates two copies of the rotation example, one in Documents and one alongside the installed application. After upgrade it checks both projects, compares the installed tree with the current staged application and checks for unexpected files. After removal it verifies that shortcuts, registration and application files are gone and both projects remain unchanged.
