@@ -826,3 +826,9 @@ Feature history still requires one connected result. The oriented plane uses exp
 [Windows Server 2025 run 52428157950](https://github.com/pastemedia/Omega-3D-Print-Studio/actions/runs/52428157950) passed 434 Node tests, nine Python tests and 47 negative release checks. The test-signed upgrade from 1.58 to 1.59 matched 1,193 files. The installed app opened the sample offline, exported STL, generated a layer preview and passed native slicing. Uninstall preserved both project copies. The separately built local installer matched all 1,195 files in its own staging tree.
 
 My CAD assessment rose from 8.3 to 9.0 out of 10 based on the new editable operations, geometry checks and timing results. Release readiness remains 9.0 out of 10. These are engineering judgments. A 9.5 rating for the product would require further evidence and broader geometry coverage.
+
+### Offline picture conversion in 1.60
+
+The browser test generates a mountain silhouette and a gradient on a 480 × 320 canvas, loads a PNG, checks all three conversion modes, rejects an oversized plate and commits a 90 × 60 mm relief. It saves, undoes, reopens the project and exports a binary STL. Run `npm run build` and `python picture_test.py` with Chromium and Playwright to recreate the fixture.
+
+The exported [mountain sample](examples/Mountain-relief.stl) had 28,598 triangles. Importing it again produced a 90 × 60 × 5.91 mm solid with no flipped, removed or patched triangles. Under Wine, the bundled slicer generated 30 nonempty layers with the synthetic XL profile. These checks cover software conversion and slicing only. The image provides brightness values, so shadows in a photograph can become unintended geometry.

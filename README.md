@@ -14,6 +14,8 @@ Set the longest side, base thickness and height variation in millimetres. Choose
 
 This makes a flat-backed height field. It cannot infer hidden surfaces or true depth from one photograph. The three detail levels sample 80, 144 or 216 points on the longest axis. Review the layer preview before printing.
 
+Try the [90 × 60 mm mountain sample STL](examples/Mountain-relief.stl) from the browser test.
+
 ![Picture to 3D with a mountain relief](docs/picture.png)
 
 ## Oriented CAD operations in 1.59

@@ -99,11 +99,20 @@ try {
   );
   await page.locator("#photoApply").click();
   assert.equal(await page.locator("#count").innerText(), "1");
-  console.log("Installed app converted PNG to a solid offline");
+  await page.locator('#versions:has-text("History · Saved")').waitFor();
+  console.log("Installed app converted PNG to a solid offline and autosaved it");
   assert.deepEqual(errors, []);
   console.log("Installed preview generated an offline layer preview");
 } finally {
-  if (app) await app.close();
+  if (app) {
+    // A modal dialog must not hang the disposable test profile on a failed save.
+    const watchdog = setTimeout(() => app.process().kill(), 30000);
+    try {
+      await app.close();
+    } finally {
+      clearTimeout(watchdog);
+    }
+  }
   await rm(profile, {
     recursive: true,
     force: true,
