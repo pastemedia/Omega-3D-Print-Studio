@@ -1257,7 +1257,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.64.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.65.0
     </footer>
     <script type="module" src="bundle.js"></script>
     <dialog id="scanDialog" aria-labelledby="scanTitle">
@@ -1281,6 +1281,12 @@
               <option value="alpha">Transparent PNG</option>
               <option value="white">White</option>
               <option value="black">Black</option>
+            </select></label
+          >
+          <label
+            >Reconstruction detail<select id="scanDetail">
+              <option value="standard">Standard · 80³</option>
+              <option value="fine">Fine · 128³ · slower</option>
             </select></label
           >
           <button id="scanPick" class="primary">Choose 8–48 photos</button>

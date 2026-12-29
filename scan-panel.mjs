@@ -72,6 +72,7 @@ export function scanPanel(bed, commit) {
     renderer;
   const size = () => $("scanSize").valueAsNumber;
   function update() {
+    $("scanDetail").disabled = $("scanBackground").disabled = busy;
     $("scanPick").disabled = $("scanInstall").disabled = busy || !bridge;
     $("scanExport").disabled = $("scanAdd").disabled = true;
     $("scanCancel").textContent = busy ? "Stop" : "Close";
@@ -182,7 +183,11 @@ export function scanPanel(bed, commit) {
       report.reprojectionPx.toFixed(2) +
       " px reprojection error · " +
       Math.round(100 * report.coverage) +
-      "% front-facing texture coverage";
+      "% texture coverage · " +
+      report.grid +
+      "³ · " +
+      (faces.length / 3).toLocaleString() +
+      " triangles";
     result = data;
   }
   function clear() {
@@ -197,7 +202,7 @@ export function scanPanel(bed, commit) {
     status.textContent =
       mode === "install" ? "Preparing installation…" : "Choose photographs…";
     try {
-      const data = await bridge.run(mode);
+      const data = await bridge.run(mode, $("scanDetail").value);
       if (data.error) throw Error(data.error);
       if (data.scan) {
         clear();

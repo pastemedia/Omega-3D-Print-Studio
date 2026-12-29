@@ -54,14 +54,17 @@ module.exports = function installScan(win) {
       });
     });
   }
-  ipcMain.handle("scan:run", async (e, mode) => {
+  ipcMain.handle("scan:run", async (e, mode, detail = "standard") => {
     if (e.sender !== win.webContents || busy)
       return { error: "Scan engine busy." };
     busy = true;
     cancelled = false;
     let root;
     try {
-      if (!["alpha", "white", "black", "install"].includes(mode))
+      if (
+        !["standard", "fine"].includes(detail) ||
+        !["alpha", "white", "black", "install"].includes(mode)
+      )
         throw Error("Invalid scan option.");
       root = await fs.mkdtemp(join(app.getPath("temp"), "omega-scan-"));
       if (mode === "install") {
@@ -137,7 +140,11 @@ module.exports = function installScan(win) {
           filePaths.sort((a, b) => a.localeCompare(b, "en", { numeric: true })),
         ),
       );
-      await execute(python, ["-I", join(assets, "scan.py"), root, mode], root);
+      await execute(
+        python,
+        ["-I", join(assets, "scan.py"), root, mode, detail],
+        root,
+      );
       return {
         scan: JSON.parse(await fs.readFile(join(root, "scan.json"), "utf8")),
         atlas: await fs.readFile(join(root, "atlas.jpg")),

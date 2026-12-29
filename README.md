@@ -1,8 +1,16 @@
-# Omega 3D Print Studio Pro 1.64.0
+# Omega 3D Print Studio Pro 1.65.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.64.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.65.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
 
-## Photogrammetry preview in 1.64
+## Photogrammetry detail and texture correction in 1.65
+
+Choose **Photogrammetry → Reconstruction detail** before picking photos. **Standard** uses an 80³ grid for quick checks. **Fine** uses 128³ and takes longer. Use Fine when you have sharp, overlapping photos and want a denser surface. If a complex scan reaches the project limit of 50,000 vertices or 100,000 triangles, retry Standard.
+
+Both modes balance exposure from overlapping views and favour the same camera across neighbouring triangles when the surface remains visible. This reduces patchwork on the model. Reflections, shadows and occlusions can still leave seams. The exported camera report includes grid size, per-view brightness gains and the count of visible mesh edges that switch cameras before and after correction.
+
+[Fine mode preview](docs/scan-fine.png) · [Download the textured sample](examples/Scan-fine.zip)
+
+## Photogrammetry setup
 
 Open **Photogrammetry → Install local engine** in the Windows app and select a trusted 64-bit Python 3.12 executable. The first setup downloads binary Python packages from PyPI into an isolated environment under the app profile. Scans use the CPU and stay local. The other modelling and silhouette tools work without Python.
 
@@ -11,7 +19,7 @@ Open **Photogrammetry → Install local engine** in the Windows app and select a
 3. Drag to inspect the textured mesh. Grey patches represent unobserved areas. Set **Longest side** from a known measurement in the reconstructed coordinate frame. Camera scale is relative until you do this.
 4. Save **Textured OBJ** before closing. Extract the ZIP together so the OBJ finds its MTL and JPEG. The camera report uses millimetres, corrected camera poses and intrinsics in working-image pixels. The archive includes source filenames and a texture atlas made from masked photographs. **Add solid to plate** transfers the geometry for editing and slicing. STL and the plate do not preserve the photographic texture.
 
-The engine combines COLMAP feature matching and bundle adjustment, single-coefficient radial undistortion, perspective projection, OpenCV rectified stereo and an 80³ volume. It retains the largest connected object and fills enclosed voids. Thin edges, undercuts, unseen surfaces and shiny or transparent subjects can reconstruct poorly. Avoid using a scan alone for precision fits. No general scene segmentation or automatic metric scale is provided.
+The engine combines COLMAP feature matching and bundle adjustment, single-coefficient radial undistortion, perspective projection, OpenCV rectified stereo and a selectable reconstruction grid. It retains the largest connected object and fills enclosed voids. Thin edges, undercuts, unseen surfaces and shiny or transparent subjects can reconstruct poorly. Avoid using a scan alone for precision fits. No general scene segmentation or automatic metric scale is provided.
 
 [Textured preview](docs/scan.png) · [Camera positions](docs/scan-cameras.png) · [Sample textured OBJ archive](examples/Scan.zip)
 

@@ -860,3 +860,11 @@ A first 24-view trial registered 19 cameras. A harder dataset split into disconn
 With the same solved cameras, changes to depth voting and limits on vertical extrapolation reduced reconstructed volume from 8.807 to 8.124 against a target of 8. The final 15,964-triangle mesh passed closed-edge and winding checks. About 84% of surface area received a front-facing photo projection. Grey areas are unobserved. The test aligns camera scale to the reference for evaluation only. Real photos still require a physical reference dimension.
 
 The browser regression supplies the recorded engine response to the renderer and checks the camera toggle, bed limits, OBJ, UV coordinates, MTL, atlas, camera report, project and STL. The Windows workflow exercises reconstruction separately from installation and application launch.
+
+### Detail and camera transitions in 1.65
+
+The local comparison reused the same 32 synthetic camera poses, masks and depth pipeline across both settings. Standard produced 15,964 triangles and 1.55% absolute volume error. Fine initially reached 43,496 triangles but overestimated volume by 2.54%. Removing the extra half-cell below the inferred base in Fine reduced its volume error to 0.89% with 42,992 triangles. At 100 mm maximum size the resulting box measured 99.1 × 100.0 × 97.1 mm. Volume alone cannot establish dimensional accuracy.
+
+The neighbour selection pass reduced visible edges crossing camera boundaries from 12,952 to 8,832 in Fine and from 4,015 to 3,040 in Standard. This counts camera transitions and does not measure perceptual seam quality. Fine covered 83.7% of surface area with front-facing texture. The brightness test uses three overlapping views and checks that disjoint views retain unit gain.
+
+Subjective photogrammetry review against Metashape and RealityCapture workflows rose from 7/10 to 7.4/10. Improved detail and brightness consistency help on controlled objects. Exposure matching cannot remove all shadows and the workflow still needs real-world accuracy testing, automatic foreground extraction and finer control over texture seams.

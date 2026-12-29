@@ -5,7 +5,7 @@ from pathlib import Path
 
 import cv2 as cv
 import numpy as np
-from scan import run
+from scan import run, exposure_gains, coherent_labels
 
 
 def fixture(root):
@@ -106,13 +106,31 @@ def verify(result, centers):
     )
 
 
+def check_blending():
+    brightness = np.tile(np.array([[80.0], [100.0], [120.0]]), (1, 300))
+    gains = exposure_gains(np.ones_like(brightness), brightness)
+    corrected = brightness[:, 0] * gains
+    assert np.ptp(corrected) < 2
+    assert np.allclose(exposure_gains(np.zeros_like(brightness), brightness), 1)
+    faces = np.array([[0, 1, 2], [0, 3, 1], [0, 2, 3], [1, 3, 2]])
+    scores = np.array([[0.9, 0.9, 0.9, 0.89], [0.1, 0.1, 0.1, 0.91]])
+    labels, before, after = coherent_labels(scores, faces)
+    assert before == 3 and after == 0
+    scores[0, 3] = -np.inf
+    assert coherent_labels(scores, faces)[0][3] == 1
+
+
 if __name__ == "__main__":
+    check_blending()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         centers = fixture(root)
         files = sorted(root.glob("*.png"))
         output = root / "reconstruction"
         output.mkdir()
-        result = run(files, output, "alpha")
+        result = run(files, output, "alpha", "fine")
+        assert result["report"]["grid"] == 128
+        stats = result["report"]["blending"]
+        assert stats["seams"] < stats["rawSeams"]
         assert cv.imread(str(output / "atlas.jpg")) is not None
         verify(result, centers)

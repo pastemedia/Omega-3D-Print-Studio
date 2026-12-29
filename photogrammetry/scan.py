@@ -188,7 +188,7 @@ def stereo(views, K, points):
             )
 
 
-def reconstruct(views, K, points):
+def reconstruct(views, K, points, n=80):
     center = np.median(points, axis=0)
     radius = np.percentile(np.linalg.norm(points - center, axis=1), 98) * 1.35
     # Align vertical to the mean camera up vector. First camera faces +Y.
@@ -201,25 +201,38 @@ def reconstruct(views, K, points):
     x = np.cross(views[0][0][2, :3], z)
     x /= np.linalg.norm(x)
     basis = np.array([x, np.cross(z, x), z])
-    n = 80
     step = 2 * radius / (n - 1)
-    grid = np.indices((n, n, n)).reshape(3, -1).T
-    xyz = (grid * step - radius) @ basis + center
-    misses = np.zeros(len(grid), np.uint8)
-    for pose, _, mask, _ in views:
-        uv, depth = project(xyz, K @ pose)
-        hits = cv.remap(
-            mask, uv.astype(np.float32).reshape(n * n, n, 2), None, cv.INTER_LINEAR
-        )
-        misses += (hits.ravel() < 128) | (depth <= 0)
-    field = misses <= len(views) // 20
+    # Project slabs so the high-detail grid does not multiply peak memory.
+    # Discard samples as soon as too many views exclude them.
+    field = np.zeros(n**3, bool)
+    allowed = len(views) // 20
+    for start in range(0, n**3, 131072):
+        indices = np.arange(start, min(n**3, start + 131072))
+        grid = np.column_stack(np.unravel_index(indices, (n, n, n)))
+        xyz = (grid * step - radius) @ basis + center
+        misses = np.zeros(len(grid), np.uint8)
+        for pose, _, mask, _ in views:
+            if not len(indices):
+                break
+            uv, depth = project(xyz, K @ pose)
+            # OpenCV remap requires each dimension below 32767.
+            padded = np.zeros(((len(uv) + 255) // 256, 256, 2), np.float32)
+            padded.reshape(-1, 2)[: len(uv)] = uv
+            hits = cv.remap(mask, padded, None, cv.INTER_LINEAR).ravel()[: len(uv)]
+            misses += (hits < 128) | (depth <= 0)
+            keep = misses <= allowed
+            if not keep.all():
+                indices, xyz, misses = indices[keep], xyz[keep], misses[keep]
+        field[indices] = True
     ids = np.flatnonzero(field)
+    grid = np.column_stack(np.unravel_index(ids, (n, n, n)))
+    xyz = (grid * step - radius) @ basis + center
     votes = np.zeros(len(ids), np.int16)
     measured = np.zeros(len(ids), np.int16)
     pairs = 0
     for M, depthmap in stereo(views, K, points):
         pairs += 1
-        uv, depth = project(xyz[ids], M)
+        uv, depth = project(xyz, M)
         u, v = np.rint(uv).astype(int).T
         ok = (u >= 0) & (v >= 0) & (u < depthmap.shape[1]) & (v < depthmap.shape[0])
         observed = np.zeros_like(depth)
@@ -237,7 +250,9 @@ def reconstruct(views, K, points):
     heights = (points - center) @ z
     lower, upper = np.percentile(heights, [0.1, 99.9])
     vertical = grid[:, 2] * step - radius
-    field &= (vertical >= lower - step * 0.5) & (vertical <= upper + step * 0.5)
+    field[ids] &= (vertical >= lower - (step * 0.5 if n == 80 else 0)) & (
+        vertical <= upper + step * 0.5
+    )
     labels, num = ndi.label(field.reshape(n, n, n))
     if not num:
         raise ValueError("No shared object. Check masks and camera coverage.")
@@ -264,6 +279,69 @@ def reconstruct(views, K, points):
     return vertices * step - radius, faces, basis, center, pairs
 
 
+def exposure_gains(scores, brightness):
+    # Solve relative log exposure from the same faces in overlapping views.
+    count = len(scores)
+    system = np.eye(count) * 0.05
+    rhs = np.zeros(count)
+    valid = (scores > 0.55) & (brightness > 20) & (brightness < 235)
+    for i in range(count):
+        for j in range(i):
+            common = valid[i] & valid[j]
+            overlap = common.sum()
+            if overlap < 40:
+                continue
+            weight = min(1.0, overlap / 300)
+            difference = np.median(
+                np.log(brightness[j, common] / brightness[i, common])
+            )
+            system[i, i] += weight
+            system[j, j] += weight
+            system[i, j] -= weight
+            system[j, i] -= weight
+            rhs[i] += difference * weight
+            rhs[j] -= difference * weight
+    return np.clip(np.exp(np.linalg.solve(system, rhs)), 0.8, 1.25)
+
+
+def coherent_labels(scores, faces):
+    # Pair edges of the already verified closed mesh. Prefer the neighbours'
+    # cameras only where they are visible and close to the best viewing angle.
+    edges = np.sort(faces[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1)
+    order = np.lexsort(edges.T)
+    paired = order // 3
+    a, b = paired[::2], paired[1::2]
+    neighbours = np.empty(len(paired), int)
+    neighbours[order] = paired.reshape(-1, 2)[:, ::-1].ravel()
+    neighbours = neighbours.reshape(-1, 3)
+    labels = scores.argmax(axis=0)
+    best = scores.max(axis=0)
+    visible = best > 0
+    rows = np.arange(len(faces))
+
+    def seams(ids):
+        return int(np.count_nonzero(visible[a] & visible[b] & (ids[a] != ids[b])))
+
+    before = after = seams(labels)
+    for _ in range(6):
+        votes = scores.copy()
+        for other in neighbours.T:
+            votes[labels[other], rows] += 0.085 * visible[other]
+            # Vote across two edges to reduce isolated camera patches.
+            for adjacent in neighbours[other].T:
+                votes[labels[adjacent], rows] += 0.035 * (
+                    visible[adjacent] & visible[other] & (adjacent != rows)
+                )
+        votes[(scores <= 0) | (scores < best - 0.12)] = -np.inf
+        candidate = votes.argmax(axis=0)
+        candidate[~visible] = labels[~visible]
+        cost = seams(candidate)
+        if cost >= after:
+            break
+        labels, after = candidate, cost
+    return labels, before, after
+
+
 def texture(views, K, xyz, faces, output):
     # Attribute each triangle to the best facing corrected camera.
     # A coarse depth buffer suppresses faces hidden by nearer surfaces.
@@ -276,7 +354,8 @@ def texture(views, K, xyz, faces, output):
     cols = int(np.ceil(np.sqrt(len(views) + 1)))
     tile = 640
     atlas = np.zeros((tile * cols, tile * cols, 3), np.uint8)
-    best = np.full(len(faces), -np.inf)
+    scores = np.empty((len(views), len(faces)), np.float32)
+    brightness = np.zeros_like(scores)
     uv = np.zeros((len(faces), 3, 2))
     for i, (pose, color, mask, name) in enumerate(views):
         row, col_idx = divmod(i, cols)
@@ -297,11 +376,24 @@ def texture(views, K, xyz, faces, output):
         score -= 2 * (depth > zbuf[y // 8, x // 8] + np.median(depth) * 0.025)
         score -= 3 * (mask[y, x] < 128)
         score[~inside] = -np.inf
-        use = score > best
+        scores[i] = score
+        # Sample broad luminance, avoiding local high-frequency texture.
+        gray = cv.GaussianBlur(cv.cvtColor(color, cv.COLOR_BGR2GRAY), (0, 0), 2)
+        brightness[i] = gray[y, x]
+    gains = exposure_gains(scores, brightness)
+    labels, before, after = coherent_labels(scores, faces)
+    best = scores[labels, np.arange(len(faces))]
+    for i, (pose, color, _, _) in enumerate(views):
+        row, col_idx = divmod(i, cols)
+        h, w = color.shape[:2]
+        patch = atlas[
+            row * tile : (row + 1) * tile, col_idx * tile : (col_idx + 1) * tile
+        ]
+        patch[:] = cv.convertScaleAbs(patch, alpha=float(gains[i]))
+        use = labels == i
         pixel, _ = project(triangles[use].reshape(-1, 3), K @ pose)
         tile_uv = np.clip((pixel + 0.5) / [w, h], 0.002, 0.998)
         uv[use] = (tile_uv.reshape(-1, 3, 2) + [col_idx, row]) / cols
-        best[use] = score[use]
     # Reserve a neutral swatch for unobserved triangles instead of copying
     # an unrelated image from the opposite side of the object.
     atlas[-tile:, -tile:] = [161, 154, 148]
@@ -309,20 +401,26 @@ def texture(views, K, xyz, faces, output):
     uv[:, :, 1] = 1 - uv[:, :, 1]
     if not cv.imwrite(str(output / "atlas.jpg"), atlas, [cv.IMWRITE_JPEG_QUALITY, 94]):
         raise IOError("Cannot write texture atlas.")
-    return uv, float(
-        np.average(
-            best > 0,
-            weights=np.linalg.norm(
-                np.cross(
-                    triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0]
+    return (
+        uv,
+        dict(rawSeams=before, seams=after, exposureGains=gains.tolist()),
+        float(
+            np.average(
+                best > 0,
+                weights=np.linalg.norm(
+                    np.cross(
+                        triangles[:, 1] - triangles[:, 0],
+                        triangles[:, 2] - triangles[:, 0],
+                    ),
+                    axis=1,
                 ),
-                axis=1,
-            ),
-        )
+            )
+        ),
     )
 
 
-def run(files, output, background):
+def run(files, output, background, detail="standard"):
+    n = {"standard": 80, "fine": 128}[detail]
     if not 8 <= len(files) <= 48 or background not in ("alpha", "white", "black"):
         raise ValueError("Choose 8–48 photographs and a supported background.")
     folder = output / "images"
@@ -332,7 +430,7 @@ def run(files, output, background):
     print("Matching features and solving camera positions", flush=True)
     views, K, points, k, error = calibrate(folder, len(files))
     print(f"{len(views)} cameras registered. Fusing stereo depth", flush=True)
-    v, f, basis, center, pairs = reconstruct(views, K, points)
+    v, f, basis, center, pairs = reconstruct(views, K, points, n)
     # Align the minimum footprint to the plate before setting physical size.
     # Apply the same yaw to camera coordinates and retain the original UVs.
     angle = cv.minAreaRect(v[:, :2].astype(np.float32))[2]
@@ -345,7 +443,7 @@ def run(files, output, background):
     if (a * np.cross(b, c)).sum() < 0:
         f = f[:, ::-1]
     print("Projecting corrected photographs onto the mesh", flush=True)
-    uv, coverage = texture(views, K, v @ basis + center, f, output)
+    uv, blending, coverage = texture(views, K, v @ basis + center, f, output)
     origin = (v.max(axis=0) + v.min(axis=0)) / 2
     scale = float(np.ptp(v, axis=0).max())
     cameras = []
@@ -361,6 +459,8 @@ def run(files, output, background):
             )
         )
     report = dict(
+        blending=blending,
+        grid=n,
         imageSize=list(views[0][1].shape[1::-1]),
         cameras=cameras,
         total=len(files),
@@ -391,6 +491,7 @@ if __name__ == "__main__":
             json.loads((root / "input.json").read_text(encoding="utf8")),
             root,
             sys.argv[2],
+            sys.argv[3] if len(sys.argv) > 3 else "standard",
         )
     except Exception as exc:
         (root / "error.txt").write_text(str(exc)[:400], encoding="utf8")

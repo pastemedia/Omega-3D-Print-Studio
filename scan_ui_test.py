@@ -27,15 +27,18 @@ with sync_playwright() as p:
     page.expose_function(
         "getScan", lambda: dict(scan=scan, jpg=base64.b64encode(texture).decode())
     )
-    page.add_init_script("""window.scanning={progress(){},cancel(){},async run(){
+    page.add_init_script("""window.scanning={progress(){},cancel(){},async run(mode,detail){
       const {scan,jpg}=await getScan();
+      if(scan.report.grid!==(detail==="fine"?128:80))throw Error("Detail mismatch");
       return {scan,atlas:Uint8Array.from(atob(jpg),s=>s.charCodeAt(0))};
     }}""")
     page.goto(f"http://127.0.0.1:{server.server_port}")
     page.click("#fresh")
     page.click("#scanOpen")
+    if scan["report"]["grid"] == 128:
+        page.select_option("#scanDetail", "fine")
     page.click("#scanPick")
-    page.wait_for_selector("#scanPick:enabled",timeout=90000)
+    page.wait_for_selector("#scanPick:enabled", timeout=90000)
     assert page.is_enabled("#scanAdd"), (page.inner_text("#scanStatus"), errors)
     page.screenshot(path="dist/Scan.png")
     page.check("#scanCameras")
