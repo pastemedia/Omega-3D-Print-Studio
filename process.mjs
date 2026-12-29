@@ -1,3 +1,46 @@
+export const materials = {
+  PLA: {
+    name: "PLA",
+    nozzle: 210,
+    bed: 60,
+    fan: 100,
+    retract: 0.8,
+    density: 1.24,
+    speedMmS: 35,
+    costPerKg: 22,
+  },
+  PETG: {
+    name: "PETG",
+    nozzle: 240,
+    bed: 80,
+    fan: 40,
+    retract: 1.0,
+    density: 1.27,
+    speedMmS: 30,
+    costPerKg: 25,
+  },
+  ABS: {
+    name: "ABS",
+    nozzle: 255,
+    bed: 100,
+    fan: 20,
+    retract: 0.8,
+    density: 1.04,
+    speedMmS: 32,
+    costPerKg: 24,
+  },
+  TPU: {
+    name: "TPU",
+    nozzle: 225,
+    bed: 50,
+    fan: 60,
+    retract: 0.4,
+    density: 1.21,
+    speedMmS: 18,
+    costPerKg: 35,
+  },
+};
+
 // Lowest vertical intersection at each grid point gives bed-accessible undersides.
 export function pillars(job) {
   const hits = new Map(),
@@ -36,30 +79,238 @@ export function pillars(job) {
             hits.set(key, { X, Y, h, steep });
         }
     }
-  return [...hits.values()].filter(
+  const gridPosts = [...hits.values()].filter(
     ({ X, Y, h, steep }) =>
       steep &&
       h > 2 * job.step &&
       Math.abs(X) + 1 < job.bed[0] / 2 &&
       Math.abs(Y) + 1 < job.bed[1] / 2,
   );
+  // Floating-island detection: find local Z-minima above bed not already covered by grid posts.
+  const islandPosts = [];
+  for (const { a } of job.triangles) {
+    const verts = new Map();
+    const keyOf = (x, y, z) =>
+      Math.round(x * 1000) +
+      "," +
+      Math.round(y * 1000) +
+      "," +
+      Math.round(z * 1000);
+    const getVert = (x, y, z) => {
+      const k = keyOf(x, y, z);
+      let v = verts.get(k);
+      if (!v) {
+        v = { x, y, z, minNeighborZ: Infinity, hasDown: false };
+        verts.set(k, v);
+      }
+      return v;
+    };
+    for (let i = 0; i < a.length; i += 9) {
+      const v0 = getVert(a[i], a[i + 1], a[i + 2]);
+      const v1 = getVert(a[i + 3], a[i + 4], a[i + 5]);
+      const v2 = getVert(a[i + 6], a[i + 7], a[i + 8]);
+      const nz =
+        (v1.x - v0.x) * (v2.y - v0.y) - (v1.y - v0.y) * (v2.x - v0.x);
+      if (nz < -1e-6) {
+        v0.hasDown = v1.hasDown = v2.hasDown = true;
+      }
+      v0.minNeighborZ = Math.min(v0.minNeighborZ, v1.z, v2.z);
+      v1.minNeighborZ = Math.min(v1.minNeighborZ, v0.z, v2.z);
+      v2.minNeighborZ = Math.min(v2.minNeighborZ, v0.z, v1.z);
+    }
+    const candidates = [];
+    for (const v of verts.values()) {
+      if (
+        v.hasDown &&
+        v.z > 2 * job.step &&
+        v.minNeighborZ >= v.z - 1e-4 &&
+        Math.abs(v.x) + 1 < job.bed[0] / 2 &&
+        Math.abs(v.y) + 1 < job.bed[1] / 2
+      ) {
+        candidates.push(v);
+      }
+    }
+    candidates.sort((p, q) => p.z - q.z);
+    const allExisting = [...gridPosts, ...islandPosts];
+    for (const v of candidates) {
+      const covered = allExisting.some(
+        (p) => Math.hypot(p.X - v.x, p.Y - v.y) < 3.5,
+      );
+      if (!covered) {
+        const post = {
+          X: Math.round(v.x * 100) / 100,
+          Y: Math.round(v.y * 100) / 100,
+          h: v.z,
+          steep: true,
+          island: true,
+        };
+        islandPosts.push(post);
+        allExisting.push(post);
+      }
+    }
+  }
+  return gridPosts.concat(islandPosts);
 }
-export function supportLayer(job, i, posts) {
+
+const treeCache = new WeakMap();
+export function buildTreeSupports(posts, bed) {
+  const clusters = [];
+  for (const p of posts) {
+    let best = null,
+      bestD = 16;
+    for (const c of clusters) {
+      const d = Math.hypot(c.cx - p.X, c.cy - p.Y);
+      if (d < bestD) {
+        bestD = d;
+        best = c;
+      }
+    }
+    if (best) {
+      best.members.push(p);
+      const n = best.members.length;
+      best.cx = (best.cx * (n - 1) + p.X) / n;
+      best.cy = (best.cy * (n - 1) + p.Y) / n;
+    } else {
+      clusters.push({ cx: p.X, cy: p.Y, members: [p] });
+    }
+  }
+  const halfW = bed[0] / 2 - 1.5,
+    halfD = bed[1] / 2 - 1.5;
+  return clusters.map((c) => {
+    const tx = Math.max(-halfW, Math.min(halfW, c.cx));
+    const ty = Math.max(-halfD, Math.min(halfD, c.cy));
+    const maxH = Math.max(...c.members.map((m) => m.h));
+    return {
+      tx,
+      ty,
+      maxH,
+      splitZ: maxH * 0.38,
+      branches: c.members,
+    };
+  });
+}
+
+function circlePath(cx, cy, r, segs = 12) {
+  const path = [];
+  for (let j = 0; j < segs; j++) {
+    const angle = (j * 2 * Math.PI) / segs;
+    path.push([cx + r * Math.cos(angle), cy + r * Math.sin(angle)]);
+  }
+  path.push(path[0]);
+  return path;
+}
+
+export function supportLayer(job, i, posts, style = "columns") {
+  const z = (i + 0.5) * job.step;
+  if (style === "tree" && posts.length) {
+    let trees = treeCache.get(posts);
+    if (!trees) {
+      trees = buildTreeSupports(posts, job.bed);
+      treeCache.set(posts, trees);
+    }
+    const paths = [];
+    for (const tr of trees) {
+      const active = tr.branches.filter(
+        (b) => b.h - z >= (job.resin ? 0 : job.step),
+      );
+      if (!active.length) continue;
+      if (z <= tr.splitZ) {
+        const r = Math.min(1.8, 0.9 + active.length * 0.08);
+        paths.push(circlePath(tr.tx, tr.ty, r));
+      } else {
+        for (const b of active) {
+          const span = Math.max(0.1, b.h - tr.splitZ);
+          const t = Math.max(0, Math.min(1, (z - tr.splitZ) / span));
+          const x = tr.tx + (b.X - tr.tx) * t;
+          const y = tr.ty + (b.Y - tr.ty) * t;
+          const remaining = b.h - z;
+          const r = job.resin
+            ? Math.min(0.65, 0.18 + remaining * 0.35)
+            : remaining <= 2 * job.step
+              ? 0.8
+              : 0.55 + (1 - t) * 0.3;
+          paths.push(circlePath(x, y, r));
+        }
+      }
+    }
+    return paths;
+  }
   const paths = [];
   for (const { X, Y, h } of posts) {
-    const remaining = h - (i + 0.5) * job.step;
+    const remaining = h - z;
     if (remaining < (job.resin ? 0 : job.step)) continue;
-    const r = job.resin ? Math.min(0.65, 0.18 + remaining * 0.5) : 0.6;
-    const path = [];
-    for (let j = 0; j < 12; j++) {
-      const angle = (j * Math.PI) / 6;
-      path.push([X + r * Math.cos(angle), Y + r * Math.sin(angle)]);
-    }
-    path.push(path[0]);
-    paths.push(path);
+    const r = job.resin
+      ? Math.min(0.65, 0.18 + remaining * 0.5)
+      : remaining <= 2 * job.step
+        ? 0.85
+        : 0.6;
+    paths.push(circlePath(X, Y, r));
   }
   return paths;
 }
+
+function pointInPoly(px, py, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0],
+      yi = poly[i][1];
+    const xj = poly[j][0],
+      yj = poly[j][1];
+    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi)
+      inside = !inside;
+  }
+  return inside;
+}
+
+export function detectSuctionCups(job, getContoursFn) {
+  if (!job?.resin) return { count: 0, layers: [] };
+  function hasInteriorHole(contours) {
+    if (!contours || contours.length < 2) return false;
+    for (let a = 0; a < contours.length; a++) {
+      const p = contours[a][0];
+      if (!p) continue;
+      let depth = 0;
+      for (let b = 0; b < contours.length; b++) {
+        if (a !== b && pointInPoly(p[0], p[1], contours[b])) depth++;
+      }
+      if (depth % 2 === 1) return true;
+    }
+    return false;
+  }
+  const stride = Math.max(1, Math.ceil(job.count / 60));
+  let prevHadHole = false;
+  try {
+    prevHadHole = hasInteriorHole(getContoursFn(job, 0));
+  } catch {}
+  let inSealedCavity = false;
+  let sealedStreak = 0;
+  const cupLayers = [];
+  let cups = 0;
+  for (let i = 1; i < job.count - 1; i += stride) {
+    let contours;
+    try {
+      contours = getContoursFn(job, i);
+    } catch {
+      continue;
+    }
+    const hole = hasInteriorHole(contours);
+    if (hole && !prevHadHole) {
+      // Cavity opened on top of a closed solid layer -> suction cup!
+      inSealedCavity = true;
+      sealedStreak = 1;
+    } else if (hole && inSealedCavity) {
+      sealedStreak++;
+      if (sealedStreak === 3) cups++;
+      if (sealedStreak >= 3) cupLayers.push(i + 1);
+    } else if (!hole) {
+      inSealedCavity = false;
+      sealedStreak = 0;
+    }
+    prevHadHole = hole;
+  }
+  return { count: cups, layers: cupLayers };
+}
+
 export function exposure(settings, count) {
   const { normal, bottom, base } = settings;
   if (
@@ -84,21 +335,47 @@ export function exposure(settings, count) {
       Math.min(base, count) * bottom + Math.max(0, count - base) * normal,
   };
 }
+export function resinEstimate(settings, count) {
+  const timing = exposure(settings, count);
+  const liftMm = Number.isFinite(settings.liftMm)
+    ? Math.max(0, Math.min(25, settings.liftMm))
+    : 5;
+  const liftSpeed = Number.isFinite(settings.liftSpeed)
+    ? Math.max(10, Math.min(300, settings.liftSpeed))
+    : 60;
+  const restSec = Number.isFinite(settings.restSec)
+    ? Math.max(0, Math.min(30, settings.restSec))
+    : 1;
+  const perLayerCycle = (liftMm * 2) / (liftSpeed / 60) + restSec;
+  const liftSeconds = count * perLayerCycle;
+  return {
+    exposureSeconds: timing.totalSeconds,
+    liftSeconds,
+    totalMinutes: (timing.totalSeconds + liftSeconds) / 60,
+  };
+}
 const startup = {
   "Prusa MK4S":
-    'M862.3 P "MK4S"\nM862.1 P0.4\nM140 S60\nM104 S170\nM190 S60\nM109 S170\nG28\nG29 P1\nG29 P3.2\nG29 P3.13\nG29 A\nM109 S210',
+    'M862.3 P "MK4S"\nM862.1 P0.4\nM140 S{BED}\nM104 S170\nM190 S{BED}\nM109 S170\nG28\nG29 P1\nG29 P3.2\nG29 P3.13\nG29 A\nM109 S{NOZZLE}',
   "Ender-3 V3 SE":
-    "M220 S100\nM221 S100\nM140 S60\nM104 S150\nM190 S60\nG28\nM420 S1\nM109 S205",
-  "Kobra S1": "G9111 bedTemp=60 extruderTemp=210",
+    "M220 S100\nM221 S100\nM140 S{BED}\nM104 S150\nM190 S{BED}\nG28\nM420 S1\nM109 S{NOZZLE_E}",
+  "Kobra S1": "G9111 bedTemp={BED} extruderTemp={NOZZLE}",
 };
-export function header(name) {
+export function header(name, mat = materials.PLA) {
   if (!Object.hasOwn(startup, name))
     throw Error("No validated G-code mapping for this selection");
+  const m = typeof mat === "string" ? materials[mat] || materials.PLA : mat;
+  const body = startup[name]
+    .replaceAll("{BED}", String(m.bed))
+    .replaceAll("{NOZZLE}", String(m.nozzle))
+    .replaceAll("{NOZZLE_E}", String(m.name === "PLA" ? 205 : m.nozzle));
   return (
     "; Omega simulation only | " +
     name +
-    " | PLA 0.4 mm / 1.75 mm\nG90\n" +
-    startup[name] +
+    " | " +
+    m.name +
+    " 0.4 mm / 1.75 mm\nG90\n" +
+    body +
     "\nG90\nM83\nG92 E0\n"
   );
 }

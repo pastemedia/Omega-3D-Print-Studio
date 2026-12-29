@@ -1,4 +1,76 @@
 import * as T from "three";
+import { deflateSync, inflateSync } from "fflate";
+const meshCache = new WeakMap();
+function toBase64(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+function fromBase64(str) {
+  const bin = atob(str);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+export function packMesh(vertices, faces) {
+  const v =
+    vertices instanceof Float32Array ? vertices : new Float32Array(vertices);
+  const vertCount = v.length / 3;
+  const faceCount = faces.length / 3;
+  const indexBytes = vertCount < 65536 ? 2 : 4;
+  const vBytes = v.byteLength;
+  const fBytes = faces.length * indexBytes;
+  const buf = new ArrayBuffer(12 + vBytes + fBytes);
+  const view = new DataView(buf);
+  view.setUint32(0, vertCount, true);
+  view.setUint32(4, faceCount, true);
+  view.setUint32(8, indexBytes, true);
+  new Uint8Array(buf, 12, vBytes).set(
+    new Uint8Array(v.buffer, v.byteOffset, vBytes),
+  );
+  if (indexBytes === 2) new Uint16Array(buf, 12 + vBytes, faces.length).set(faces);
+  else new Uint32Array(buf, 12 + vBytes, faces.length).set(faces);
+  return toBase64(deflateSync(new Uint8Array(buf), { level: 6 }));
+}
+export function unpackMesh(o) {
+  if (meshCache.has(o)) return meshCache.get(o);
+  let res;
+  if (typeof o?.mesh64 === "string") {
+    const raw = inflateSync(fromBase64(o.mesh64));
+    if (raw.byteLength < 12) throw Error("Corrupt mesh data");
+    const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+    const vertCount = view.getUint32(0, true);
+    const faceCount = view.getUint32(4, true);
+    const indexBytes = view.getUint32(8, true);
+    if (
+      (indexBytes !== 2 && indexBytes !== 4) ||
+      vertCount > 100000 ||
+      faceCount > 200000
+    )
+      throw Error("Unsupported mesh dimensions");
+    const vBytes = vertCount * 12;
+    const fBytes = faceCount * 3 * indexBytes;
+    if (raw.byteLength !== 12 + vBytes + fBytes) throw Error("Truncated mesh");
+    const vSlice = raw.slice(12, 12 + vBytes);
+    const fSlice = raw.slice(12 + vBytes, 12 + vBytes + fBytes);
+    const vertices = new Float32Array(vSlice.buffer);
+    const faces =
+      indexBytes === 2
+        ? Uint32Array.from(new Uint16Array(fSlice.buffer))
+        : new Uint32Array(fSlice.buffer);
+    res = { vertices, faces };
+  } else if (Array.isArray(o?.vertices) && Array.isArray(o?.faces)) {
+    res = {
+      vertices: new Float32Array(o.vertices),
+      faces: Uint32Array.from(o.faces),
+    };
+  } else {
+    throw Error("Missing solid mesh data");
+  }
+  meshCache.set(o, res);
+  return res;
+}
 export const beds = {
   "Prusa MK4S": [250, 210, 220, "FDM"],
   "Ender-3 V3 SE": [220, 220, 250, "FDM"],
@@ -16,6 +88,9 @@ export const shapes = [
   "Plate",
   "Bushing",
   "Flange",
+  "Gear",
+  "HexNut",
+  "Bracket",
 ];
 export function part(kind) {
   return {
@@ -32,11 +107,46 @@ export function part(kind) {
         ? { w: 70, d: 45, h: 5, bore: 4, inset: 7, radius: 4 }
         : kind === "Bushing"
           ? { bore: 14, h: 20 }
-          : {}),
+          : kind === "Gear"
+            ? { w: 50, d: 50, h: 8, bore: 8, teeth: 16 }
+            : kind === "HexNut"
+              ? { w: 24, d: 24, h: 10, bore: 10 }
+              : kind === "Bracket"
+                ? { w: 50, d: 40, h: 40, wall: 6 }
+                : {}),
     angle: 0,
     twist: 75,
     color: "#47cdb6",
   };
+}
+function validPart(o, depth = 0) {
+  if (!o || depth > 8) return false;
+  if (typeof o.color !== "string" || !/^#[0-9a-f]{6}$/i.test(o.color))
+    return false;
+  if (!(shapes.includes(o.kind) || validSolid(o, depth))) return false;
+  if (!fits(o)) return false;
+  if (
+    !["w", "d", "h", "x", "y", "z", "angle", "twist"].every(
+      (k) =>
+        Number.isFinite(o[k]) &&
+        Math.abs(o[k]) <= 1000 &&
+        (!["w", "d", "h"].includes(k) || o[k] >= 1),
+    )
+  )
+    return false;
+  if (
+    !["rx", "ry"].every(
+      (k) =>
+        o[k] === undefined || (Number.isFinite(o[k]) && Math.abs(o[k]) <= 1000),
+    )
+  )
+    return false;
+  if (
+    o.name !== undefined &&
+    (typeof o.name !== "string" || o.name.length > 80)
+  )
+    return false;
+  return true;
 }
 export function valid(p) {
   return (
@@ -45,20 +155,7 @@ export function valid(p) {
     Object.hasOwn(beds, p.bed) &&
     Array.isArray(p.parts) &&
     p.parts.length <= 50 &&
-    p.parts.every(
-      (o) =>
-        o &&
-        typeof o.color === "string" &&
-        (shapes.includes(o.kind) || validSolid(o)) &&
-        fits(o) &&
-        /^#[0-9a-f]{6}$/i.test(o.color) &&
-        ["w", "d", "h", "x", "y", "z", "angle", "twist"].every(
-          (k) =>
-            Number.isFinite(o[k]) &&
-            Math.abs(o[k]) <= 1000 &&
-            (!["w", "d", "h"].includes(k) || o[k] >= 1),
-        ),
-    )
+    p.parts.every((o) => validPart(o, 0))
   );
 }
 function vase(twist) {
@@ -108,9 +205,10 @@ function vase(twist) {
 export function mesh(o) {
   const g = {
     Solid: () => {
+      const { vertices, faces } = unpackMesh(o);
       const g = new T.BufferGeometry();
-      g.setAttribute("position", new T.Float32BufferAttribute(o.vertices, 3));
-      g.setIndex(o.faces);
+      g.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+      g.setIndex(new T.BufferAttribute(faces, 1));
       const flat = g.toNonIndexed();
       flat.computeVertexNormals();
       return flat;
@@ -118,6 +216,9 @@ export function mesh(o) {
     Flange: () => extrude(o),
     Plate: () => extrude(o),
     Bushing: () => extrude(o),
+    Gear: () => extrude(o),
+    HexNut: () => extrude(o),
+    Bracket: () => extrude(o),
     Box: () => new T.BoxGeometry(),
     Cylinder: () =>
       new T.CylinderGeometry(0.5, 0.5, 1, 80).rotateX(Math.PI / 2),
@@ -133,8 +234,16 @@ export function mesh(o) {
     g,
     new T.MeshStandardMaterial({ color: o.color, roughness: 0.48 }),
   );
-  obj.position.set(o.x, o.y, o.z + o.h / 2);
-  obj.rotation.z = (o.angle * Math.PI) / 180;
+  obj.rotation.set(
+    ((o.rx || 0) * Math.PI) / 180,
+    ((o.ry || 0) * Math.PI) / 180,
+    (o.angle * Math.PI) / 180,
+    "XYZ",
+  );
+  obj.position.set(o.x, o.y, 0);
+  obj.updateMatrixWorld();
+  const box = new T.Box3().setFromObject(obj, true);
+  obj.position.z = o.z - box.min.z;
   obj.updateMatrixWorld();
   return obj;
 }
@@ -161,6 +270,29 @@ export function check(objects, [w, d, h]) {
 
 function fits(o) {
   const min = Math.min(o.w, o.d);
+  const bev = o.bevel ?? 0;
+  if (!Number.isFinite(bev) || bev < 0 || bev > 5) return false;
+  if (
+    ["Plate", "Bushing", "Flange", "Gear", "HexNut"].includes(o.kind) &&
+    bev > o.h * 0.35
+  )
+    return false;
+  if (o.kind === "Bracket") {
+    if (!Number.isFinite(o.wall) || o.wall < 1 || o.wall >= Math.min(o.w, o.h) * 0.8)
+      return false;
+    return bev <= Math.min(o.wall, o.d) * 0.35;
+  }
+  if (o.kind === "Gear") {
+    if (!Number.isInteger(o.teeth) || o.teeth < 6 || o.teeth > 48) return false;
+    if (!Number.isFinite(o.bore) || o.bore < 0.2 || o.bore >= min * 0.68)
+      return false;
+    return bev <= (min * 0.8 - o.bore) * 0.2;
+  }
+  if (o.kind === "HexNut") {
+    if (!Number.isFinite(o.bore) || o.bore < 0.2 || o.bore >= min * 0.8)
+      return false;
+    return bev <= (min * 0.86 - o.bore) * 0.25;
+  }
   if (o.kind === "Flange")
     return (
       [o.bore, o.bolt, o.pcd].every((v) => Number.isFinite(v) && v >= 0.2) &&
@@ -188,12 +320,68 @@ function extrude(o) {
     a = o.w / 2,
     b = o.d / 2,
     r = o.radius;
+  const bev = o.bevel || 0;
   function drill(x, y, diameter = o.bore) {
     const path = new T.Path();
     path.absarc(x, y, diameter / 2, 0, Math.PI * 2, true);
     shape.holes.push(path);
   }
-  if (o.kind === "Bushing" || o.kind === "Flange") {
+  if (o.kind === "Bracket") {
+    const w = o.w,
+      h = o.h,
+      t = o.wall;
+    shape.moveTo(0, 0);
+    shape.lineTo(w, 0);
+    shape.lineTo(w, t);
+    shape.lineTo(t, t);
+    shape.lineTo(t, h);
+    shape.lineTo(0, h);
+    shape.closePath();
+    const g = new T.ExtrudeGeometry(shape, {
+      depth: Math.max(0.2, o.d - 2 * bev),
+      curveSegments: 16,
+      bevelEnabled: bev > 0,
+      bevelThickness: bev,
+      bevelSize: bev,
+      bevelSegments: 2,
+    });
+    // Rotate so L-profile lies in XZ plane and upright rises along +Z.
+    g.rotateX(Math.PI / 2);
+    return g;
+  }
+  if (o.kind === "Gear") {
+    const n = o.teeth;
+    const rOut = 1,
+      rRoot = 0.8;
+    const step = (Math.PI * 2) / n;
+    for (let i = 0; i < n; i++) {
+      const ang = i * step;
+      const pts = [
+        [rRoot, ang - step * 0.28],
+        [rOut, ang - step * 0.14],
+        [rOut, ang + step * 0.14],
+        [rRoot, ang + step * 0.28],
+      ];
+      pts.forEach(([rad, th], j) => {
+        const px = rad * a * Math.cos(th);
+        const py = rad * b * Math.sin(th);
+        if (i === 0 && j === 0) shape.moveTo(px, py);
+        else shape.lineTo(px, py);
+      });
+    }
+    shape.closePath();
+    drill(0, 0);
+  } else if (o.kind === "HexNut") {
+    for (let i = 0; i < 6; i++) {
+      const th = (i * Math.PI) / 3;
+      const px = a * Math.cos(th);
+      const py = b * Math.sin(th);
+      if (i === 0) shape.moveTo(px, py);
+      else shape.lineTo(px, py);
+    }
+    shape.closePath();
+    drill(0, 0);
+  } else if (o.kind === "Bushing" || o.kind === "Flange") {
     shape.absellipse(0, 0, a, b, 0, Math.PI * 2, false, 0);
     drill(0, 0);
     if (o.kind === "Flange")
@@ -219,29 +407,169 @@ function extrude(o) {
       for (const j of [-1, 1]) drill(i * (a - o.inset), j * (b - o.inset));
   }
   return new T.ExtrudeGeometry(shape, {
-    depth: o.h,
+    depth: Math.max(0.2, o.h - 2 * bev),
     curveSegments: 32,
-    bevelEnabled: false,
+    bevelEnabled: bev > 0,
+    bevelThickness: bev,
+    bevelSize: bev,
+    bevelSegments: 2,
   });
 }
-function validSolid({ kind, vertices: v, faces: f }) {
+function validSolid(o, depth = 0) {
+  if (o.kind !== "Solid") return false;
+  if (typeof o.mesh64 === "string") {
+    if (o.mesh64.length === 0 || o.mesh64.length > 8000000) return false;
+  } else if (!Array.isArray(o.vertices) || !Array.isArray(o.faces)) {
+    return false;
+  }
+  if (o.recipe !== undefined) {
+    const r = o.recipe;
+    if (
+      !r ||
+      !["add", "subtract", "intersect"].includes(r.op) ||
+      !validPart(r.left, depth + 1) ||
+      !validPart(r.right, depth + 1)
+    )
+      return false;
+  }
+  let v, f;
+  try {
+    ({ vertices: v, faces: f } = unpackMesh(o));
+  } catch {
+    return false;
+  }
   if (
-    kind !== "Solid" ||
-    !Array.isArray(v) ||
-    !Array.isArray(f) ||
     v.length < 12 ||
     f.length < 12 ||
     v.length % 3 ||
     f.length % 3 ||
-    v.length > 150000 ||
-    f.length > 300000
+    v.length > 300000 ||
+    f.length > 600000
   )
     return false;
-  if (
-    !v.every((x) => Number.isFinite(x) && Math.abs(x) <= 3000) ||
-    !f.every((i) => Number.isInteger(i) && i >= 0 && i < v.length / 3)
-  )
-    return false;
+  const vertCount = v.length / 3;
+  for (let i = 0; i < v.length; i++)
+    if (!Number.isFinite(v[i]) || Math.abs(v[i]) > 3000) return false;
+  for (let i = 0; i < f.length; i++)
+    if (!Number.isInteger(f[i]) || f[i] < 0 || f[i] >= vertCount) return false;
   const size = new T.Box3().setFromArray(v).getSize(new T.Vector3());
   return Math.min(size.x, size.y, size.z) > 0.0001;
+}
+export function analyzePart(o) {
+  const m = mesh(o);
+  m.updateMatrixWorld();
+  const g = m.geometry;
+  const pos = g.attributes.position;
+  const idx = g.index;
+  const triCount = Math.round((idx ? idx.count : pos.count) / 3);
+  const v0 = new T.Vector3(),
+    v1 = new T.Vector3(),
+    v2 = new T.Vector3();
+  const e1 = new T.Vector3(),
+    e2 = new T.Vector3(),
+    n = new T.Vector3();
+  const edges = new Map();
+  const vid = (p) =>
+    Math.round(p.x * 1000) +
+    "," +
+    Math.round(p.y * 1000) +
+    "," +
+    Math.round(p.z * 1000);
+  let vol = 0,
+    totalArea = 0,
+    overhangArea = 0,
+    bedContactMm2 = 0,
+    maxOverhangDeg = 0;
+  let minZ = Infinity;
+  for (let i = 0; i < triCount; i++) {
+    const a = idx ? idx.getX(i * 3) : i * 3;
+    const b = idx ? idx.getX(i * 3 + 1) : i * 3 + 1;
+    const c = idx ? idx.getX(i * 3 + 2) : i * 3 + 2;
+    v0.fromBufferAttribute(pos, a).applyMatrix4(m.matrixWorld);
+    v1.fromBufferAttribute(pos, b).applyMatrix4(m.matrixWorld);
+    v2.fromBufferAttribute(pos, c).applyMatrix4(m.matrixWorld);
+    minZ = Math.min(minZ, v0.z, v1.z, v2.z);
+    vol +=
+      (v0.x * (v1.y * v2.z - v1.z * v2.y) +
+        v0.y * (v1.z * v2.x - v1.x * v2.z) +
+        v0.z * (v1.x * v2.y - v1.y * v2.x)) /
+      6;
+    e1.subVectors(v1, v0);
+    e2.subVectors(v2, v0);
+    n.crossVectors(e1, e2);
+    const len = n.length();
+    if (len > 1e-10) {
+      const area = len * 0.5;
+      totalArea += area;
+      const nz = n.z / len;
+      if (v0.z <= o.z + 0.05 && v1.z <= o.z + 0.05 && v2.z <= o.z + 0.05 && nz < -0.9) {
+        bedContactMm2 += area;
+      } else if (nz < -0.05 && (v0.z + v1.z + v2.z) / 3 > o.z + 0.25) {
+        // Angle from vertical: 0° = vertical wall, 90° = horizontal overhang facing down.
+        const overhangDeg = (Math.asin(Math.min(1, -nz)) * 180) / Math.PI;
+        if (overhangDeg > maxOverhangDeg) maxOverhangDeg = overhangDeg;
+        if (overhangDeg > 45) overhangArea += area;
+      }
+    }
+    const ids = [vid(v0), vid(v1), vid(v2)];
+    for (let j = 0; j < 3; j++) {
+      const ia = ids[j],
+        ib = ids[(j + 1) % 3];
+      if (ia === ib) continue;
+      const key = ia < ib ? ia + "|" + ib : ib + "|" + ia;
+      const cur = edges.get(key) || { sum: 0, count: 0 };
+      cur.sum += ia < ib ? 1 : -1;
+      cur.count += 1;
+      edges.set(key, cur);
+    }
+  }
+  let openEdges = 0,
+    nonManifoldEdges = 0;
+  for (const e of edges.values()) {
+    if (e.count > 2) nonManifoldEdges++;
+    else if (e.sum !== 0) openEdges++;
+  }
+  g.dispose();
+  m.material.dispose();
+  return {
+    triangles: triCount,
+    volumeCm3: Math.abs(vol) / 1000,
+    watertight: openEdges === 0 && nonManifoldEdges === 0,
+    openEdges,
+    nonManifoldEdges,
+    bedContactMm2: Math.round(bedContactMm2 * 10) / 10,
+    overhangPct:
+      totalArea > 0 ? Math.round((overhangArea / totalArea) * 1000) / 10 : 0,
+    maxOverhangDeg: Math.round(maxOverhangDeg),
+  };
+}
+export function meshStats(o) {
+  const { triangles, volumeCm3 } = analyzePart(o);
+  return { triangles, volumeCm3 };
+}
+export function bestOrientation(o) {
+  const candidates = [
+    [0, 0],
+    [90, 0],
+    [-90, 0],
+    [180, 0],
+    [0, 90],
+    [0, -90],
+  ];
+  let best = null;
+  let bestScore = Infinity;
+  for (const [rx, ry] of candidates) {
+    const a = analyzePart({ ...o, rx, ry, x: 0, y: 0, z: 0 });
+    const score = a.overhangPct * 100 - Math.min(30, a.bedContactMm2 / 40);
+    if (score < bestScore) {
+      bestScore = score;
+      best = {
+        rx,
+        ry,
+        overhangPct: a.overhangPct,
+        bedContactMm2: a.bedContactMm2,
+      };
+    }
+  }
+  return best;
 }

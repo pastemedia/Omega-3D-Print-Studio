@@ -1,6 +1,6 @@
 import init from "manifold-3d";
 import wasmBinary from "manifold-3d/manifold.wasm";
-import { combine } from "./boolean.mjs";
+import { combine, recombine, hollow, repairMesh } from "./boolean.mjs";
 let kernel;
 init({ wasmBinary })
   .then((m) => {
@@ -10,8 +10,21 @@ init({ wasmBinary })
   .catch(console.error);
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
-import { beds, shapes, part, valid, mesh, check } from "./model.mjs";
+import {
+  beds,
+  shapes,
+  part,
+  valid,
+  mesh,
+  check,
+  analyzePart,
+  bestOrientation,
+} from "./model.mjs";
+import { materials } from "./process.mjs";
+import { importMesh, export3MF } from "./io.mjs";
+
 const $ = (id: string) => document.getElementById(id) as any;
 const main = document.querySelector("main")!;
 const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
@@ -36,16 +49,25 @@ scene.add(
   rim,
   new T.HemisphereLight(0xffffff, 0x9ab7db, 1.3),
 );
+
+const gizmo = new TransformControls(camera, renderer.domElement);
+gizmo.setSpace("world");
+const gizmoHelper = gizmo.getHelper();
+scene.add(gizmoHelper);
+let gizmoMode: "select" | "translate" | "rotate" | "scale" = "select";
+
 function draw() {
   renderer.render(scene, camera);
 }
 control.addEventListener("change", draw);
+gizmo.addEventListener("change", draw);
 new ResizeObserver(() => {
   renderer.setSize(main.clientWidth, main.clientHeight);
   camera.aspect = main.clientWidth / main.clientHeight;
   camera.updateProjectionMatrix();
   draw();
 }).observe(main);
+
 let project = { version: 1, bed: "Prusa MK4S", parts: [part("Vase")] },
   projectName = "Plate",
   selected = 0;
@@ -57,15 +79,111 @@ try {
   const saved = JSON.parse(localStorage.getItem(recovery) || "null");
   if (valid(saved)) project = saved;
 } catch {}
+
+const round2 = (n: number) => Math.round(n * 100) / 100 || 0;
+function wrapDeg(d: number) {
+  let a = ((d + 180) % 360 + 360) % 360 - 180;
+  if (Math.abs(a) < 0.005) a = 0;
+  return round2(a);
+}
+
+let dragBefore: string | null = null;
+let dragChanged = false;
+let dragStartDims: { w: number; d: number; h: number } | null = null;
+let suppressClick = false;
+gizmo.addEventListener("dragging-changed", (e: any) => {
+  control.enabled = !e.value;
+  if (e.value) suppressClick = true;
+  else setTimeout(() => (suppressClick = false), 50);
+});
+gizmo.addEventListener("mouseDown", () => {
+  dragBefore = snapshot();
+  dragChanged = false;
+  const o = project.parts[selected];
+  dragStartDims = o ? { w: o.w, d: o.d, h: o.h } : null;
+});
+gizmo.addEventListener("objectChange", () => {
+  const obj = gizmo.object;
+  const o = project.parts[selected];
+  if (!obj || !o) return;
+  if (gizmoMode === "translate") {
+    const box = new T.Box3().setFromObject(obj, true);
+    o.x = round2(Math.max(-1000, Math.min(1000, obj.position.x)));
+    o.y = round2(Math.max(-1000, Math.min(1000, obj.position.y)));
+    o.z = round2(Math.max(-1000, Math.min(1000, box.min.z)));
+    dragChanged = true;
+  } else if (gizmoMode === "rotate") {
+    o.rx = wrapDeg((obj.rotation.x * 180) / Math.PI);
+    o.ry = wrapDeg((obj.rotation.y * 180) / Math.PI);
+    o.angle = wrapDeg((obj.rotation.z * 180) / Math.PI);
+    dragChanged = true;
+  } else if (gizmoMode === "scale" && dragStartDims) {
+    const nw = round2(Math.max(1, Math.min(1000, dragStartDims.w * Math.abs(obj.scale.x))));
+    const nd = round2(Math.max(1, Math.min(1000, dragStartDims.d * Math.abs(obj.scale.y))));
+    const nh = round2(Math.max(1, Math.min(1000, dragStartDims.h * Math.abs(obj.scale.z))));
+    const test = structuredClone(project);
+    Object.assign(test.parts[selected], { w: nw, d: nd, h: nh });
+    if (valid(test)) {
+      o.w = nw;
+      o.d = nd;
+      o.h = nh;
+      dragChanged = true;
+    }
+  }
+  const status = check(objects.children, beds[project.bed]);
+  $("status").textContent = "●　" + status;
+  $("status").style.color =
+    status === "Within build volume" ? "#65e2bf" : "#ffc573";
+});
+gizmo.addEventListener("mouseUp", () => {
+  if (dragBefore && dragChanged && snapshot() !== dragBefore) {
+    past.push(dragBefore);
+    while (past.length > 80 || past.reduce((n, x) => n + x.length, 0) > 48000000)
+      past.shift();
+    future = [];
+  }
+  dragBefore = null;
+  dragStartDims = null;
+  if (dragChanged) refresh();
+});
+
+function setGizmoMode(mode: "select" | "translate" | "rotate" | "scale") {
+  gizmoMode = mode;
+  for (const [m, id] of [
+    ["select", "modeSelect"],
+    ["translate", "modeTranslate"],
+    ["rotate", "modeRotate"],
+    ["scale", "modeScale"],
+  ] as const) {
+    $(id).classList.toggle("active", m === mode);
+  }
+  syncGizmo();
+  draw();
+}
+function syncGizmo() {
+  const target = objects.children[selected];
+  if (gizmoMode === "select" || !target) {
+    gizmo.detach();
+  } else {
+    gizmo.setMode(gizmoMode);
+    gizmo.attach(target);
+  }
+}
+$("modeSelect").onclick = () => setGizmoMode("select");
+$("modeTranslate").onclick = () => setGizmoMode("translate");
+$("modeRotate").onclick = () => setGizmoMode("rotate");
+$("modeScale").onclick = () => setGizmoMode("scale");
+
 function view(direction = [0.72, -1, 0.76], focus = false) {
   const [w, d, h] = beds[project.bed],
     o = project.parts[selected];
   const target = control.target;
-  target.set(0, 0, 20);
+  target.set(0, 0, Math.min(28, h * 0.14));
   let distance = Math.max(w, d) * 1.78;
   if (focus && o) {
+    const [hx, hy] = halfExtent(o);
     target.set(o.x, o.y, o.z + o.h / 2);
-    distance = Math.max(o.w, o.d, o.h) * 2.6;
+    distance = Math.max(hx * 2, hy * 2, o.h) * 2.6;
   }
   camera.position
     .fromArray(direction)
@@ -81,6 +199,7 @@ $("home").onclick = () => view();
 $("topView").onclick = () => view([0, -0.00001, 1]);
 $("front").onclick = () => view([0, -1, 0]);
 $("fit").onclick = () => view(undefined, true);
+
 function edit(fn: () => void) {
   const before = snapshot();
   past.push(before);
@@ -105,11 +224,20 @@ function historyStep(from: string[], to: string[]) {
 }
 $("undo").onclick = () => historyStep(past, future);
 $("redo").onclick = () => historyStep(future, past);
+
 function halfExtent(p) {
-  const r = (p.angle * Math.PI) / 180,
-    c = Math.abs(Math.cos(r)),
-    s = Math.abs(Math.sin(r));
-  return [(p.w * c + p.d * s) / 2, (p.w * s + p.d * c) / 2];
+  if (!p.rx && !p.ry) {
+    const r = (p.angle * Math.PI) / 180,
+      c = Math.abs(Math.cos(r)),
+      s = Math.abs(Math.sin(r));
+    return [(p.w * c + p.d * s) / 2, (p.w * s + p.d * c) / 2];
+  }
+  const m = mesh({ ...p, x: 0, y: 0, z: 0 });
+  const box = new T.Box3().setFromObject(m, true);
+  const size = box.getSize(new T.Vector3());
+  m.geometry.dispose();
+  m.material.dispose();
+  return [size.x / 2, size.y / 2];
 }
 function add(o) {
   if (project.parts.length >= 50)
@@ -147,8 +275,8 @@ function add(o) {
         }
       }
       if (best) {
-        o.x = Math.round(best[0] * 100) / 100;
-        o.y = Math.round(best[1] * 100) / 100;
+        o.x = round2(best[0]);
+        o.y = round2(best[1]);
       } else if (project.parts.length === 1) {
         const a = project.parts[0];
         const [ahx, ahy] = halfExtent(a);
@@ -156,9 +284,9 @@ function add(o) {
         const spanY = 2 * ahy + 2 * hy + pad;
         if (spanX <= w - 2 * margin && Math.max(hy, ahy) <= d / 2 - margin) {
           const left = -spanX / 2;
-          a.x = Math.round((left + ahx) * 100) / 100;
+          a.x = round2(left + ahx);
           a.y = 0;
-          o.x = Math.round((left + 2 * ahx + pad + hx) * 100) / 100;
+          o.x = round2(left + 2 * ahx + pad + hx);
           o.y = 0;
         } else if (
           spanY <= d - 2 * margin &&
@@ -166,21 +294,123 @@ function add(o) {
         ) {
           const bottom = -spanY / 2;
           a.x = 0;
-          a.y = Math.round((bottom + ahy) * 100) / 100;
+          a.y = round2(bottom + ahy);
           o.x = 0;
-          o.y = Math.round((bottom + 2 * ahy + pad + hy) * 100) / 100;
+          o.y = round2(bottom + 2 * ahy + pad + hy);
         } else {
-          o.x = Math.min(maxX, Math.max(minX, o.x + 10));
-          o.y = Math.min(maxY, Math.max(minY, o.y + 10));
+          o.x = round2(Math.min(maxX, Math.max(minX, o.x + 10)));
+          o.y = round2(Math.min(maxY, Math.max(minY, o.y + 10)));
         }
       } else {
-        o.x = Math.min(maxX, Math.max(minX, o.x + 10));
-        o.y = Math.min(maxY, Math.max(minY, o.y + 10));
+        o.x = round2(Math.min(maxX, Math.max(minX, o.x + 10)));
+        o.y = round2(Math.min(maxY, Math.max(minY, o.y + 10)));
       }
     }
     selected = project.parts.push(o) - 1;
   });
 }
+
+function arrangePlate() {
+  if (!project.parts.length) return;
+  edit(() => {
+    const [w, d] = beds[project.bed];
+    const entries = project.parts.map((p) => {
+      const [hx, hy] = halfExtent(p);
+      return { p, bw: hx * 2, bh: hy * 2 };
+    });
+    entries.sort((a, b) => Math.max(b.bw, b.bh) - Math.max(a.bw, a.bh));
+
+    function tryPack(pad: number) {
+      const free: { x: number; y: number; w: number; h: number }[] = [
+        { x: 0, y: 0, w: w - 1, h: d - 1 },
+      ];
+      const placed: { e: (typeof entries)[0]; x: number; y: number }[] = [];
+      for (const e of entries) {
+        const rw = e.bw + pad,
+          rh = e.bh + pad;
+        let bestIdx = -1,
+          bestScore = Infinity;
+        for (let i = 0; i < free.length; i++) {
+          const f = free[i];
+          if (e.bw <= f.w + 1e-6 && e.bh <= f.h + 1e-6) {
+            const score = Math.min(f.w - e.bw, f.h - e.bh) * 1000 + f.y + f.x;
+            if (score < bestScore) {
+              bestScore = score;
+              bestIdx = i;
+            }
+          }
+        }
+        if (bestIdx === -1) return null;
+        const f = free.splice(bestIdx, 1)[0];
+        placed.push({ e, x: f.x + e.bw / 2, y: f.y + e.bh / 2 });
+        const remW = f.w - rw,
+          remH = f.h - rh;
+        if (remW > 0 && remH > 0) {
+          if (remW < remH) {
+            free.push({ x: f.x + rw, y: f.y, w: remW, h: e.bh });
+            free.push({ x: f.x, y: f.y + rh, w: f.w, h: remH });
+          } else {
+            free.push({ x: f.x + rw, y: f.y, w: remW, h: f.h });
+            free.push({ x: f.x, y: f.y + rh, w: e.bw, h: remH });
+          }
+        } else if (remW > 0) {
+          free.push({ x: f.x + rw, y: f.y, w: remW, h: f.h });
+        } else if (remH > 0) {
+          free.push({ x: f.x, y: f.y + rh, w: f.w, h: remH });
+        }
+      }
+      return placed;
+    }
+
+    let placed = tryPack(3) || tryPack(2) || tryPack(1);
+    if (placed) {
+      let minX = Infinity,
+        minY = Infinity,
+        maxX = -Infinity,
+        maxY = -Infinity;
+      for (const { e, x, y } of placed) {
+        minX = Math.min(minX, x - e.bw / 2);
+        maxX = Math.max(maxX, x + e.bw / 2);
+        minY = Math.min(minY, y - e.bh / 2);
+        maxY = Math.max(maxY, y + e.bh / 2);
+      }
+      const cx = (minX + maxX) / 2,
+        cy = (minY + maxY) / 2;
+      for (const { e, x, y } of placed) {
+        e.p.x = round2(x - cx);
+        e.p.y = round2(y - cy);
+        e.p.z = 0;
+      }
+      return;
+    }
+    // Fallback unbounded shelf pack
+    const pad = 3;
+    let curX = 0,
+      curY = 0,
+      rowH = 0,
+      maxW = 0;
+    const shelf = [];
+    for (const e of entries) {
+      if (curX > 0 && curX + e.bw > w - 4) {
+        curX = 0;
+        curY += rowH + pad;
+        rowH = 0;
+      }
+      shelf.push({ e, x: curX + e.bw / 2, y: curY + e.bh / 2 });
+      curX += e.bw + pad;
+      maxW = Math.max(maxW, curX - pad);
+      rowH = Math.max(rowH, e.bh);
+    }
+    const totalH = curY + rowH;
+    for (const { e, x, y } of shelf) {
+      e.p.x = round2(x - maxW / 2);
+      e.p.y = round2(y - totalH / 2);
+      e.p.z = 0;
+    }
+  });
+}
+$("arrange").onclick = arrangePlate;
+
 const paths = [
   "M8 3Q12 10 6 16Q4 21 9 26H21Q26 21 24 16Q18 10 22 3ZM11 26Q8 21 12 15T12 3M17 26Q20 21 17 15T18 3",
   "M3 8L15 2L27 8V22L15 28L3 22ZM3 8L15 14L27 8M15 14V28",
@@ -191,6 +421,9 @@ const paths = [
   "M2 5H28V25H2ZM5 8H9V12H5ZM21 8H25V12H21ZM5 18H9V22H5ZM21 18H25V22H21Z",
   "M3 9C3 0 27 0 27 9V21C27 30 3 30 3 21ZM3 9C3 18 27 18 27 9M10 9A5 3 0 1 0 20 9A5 3 0 1 0 10 9",
   "M2 15A13 13 0 1 0 28 15A13 13 0 1 0 2 15M10 15A5 5 0 1 0 20 15A5 5 0 1 0 10 15M14 5H16V7H14ZM14 23H16V25H14ZM5 14H7V16H5ZM23 14H25V16H23Z",
+  "M13 2H17V5.5L19.5 6.5L22 4L25 7L22.5 9.5L23.5 12H27V16H23.5L22.5 18.5L25 21L22 24L19.5 21.5L17 22.5V26H13V22.5L10.5 21.5L8 24L5 21L7.5 18.5L6.5 16H3V12H6.5L7.5 9.5L5 7L8 4L10.5 6.5L13 5.5ZM10 14A5 5 0 1 0 20 14A5 5 0 1 0 10 14Z",
+  "M15 2L26 8.5V21.5L15 28L4 21.5V8.5ZM10 15A5 5 0 1 0 20 15A5 5 0 1 0 10 15Z",
+  "M5 3H11V21H26V27H5Z",
 ];
 shapes.forEach((kind, i) => {
   const b = document.createElement("button");
@@ -207,21 +440,25 @@ $("printer").onchange = (e) => {
   edit(() => (project.bed = e.target.value));
   view();
 };
+
 function clear(group) {
   for (const item of group.children) {
-    item.geometry.dispose();
-    item.material.dispose();
+    item.geometry?.dispose();
+    if (Array.isArray(item.material))
+      item.material.forEach((m) => m.dispose());
+    else item.material?.dispose();
   }
   group.clear();
 }
 function explainInvalid(o, k, v) {
+  if (k === "name") return "Name must be 80 characters or fewer.";
   if (k === "color") return "Enter a valid 6-digit hex colour (e.g. #47cdb6).";
   if (!Number.isFinite(v)) return "Enter a valid number.";
   if (["w", "d", "h"].includes(k))
     return "Width, Depth and Height must be between 1 and 1000 mm.";
   if (["x", "y", "z"].includes(k))
     return "Position values must be between -1000 and 1000 mm.";
-  if (k === "angle" || k === "twist")
+  if (k === "rx" || k === "ry" || k === "angle" || k === "twist")
     return "Rotation and twist must be between -1000 and 1000 degrees.";
   if (k === "holes")
     return "Hole count must be a whole number from 2 to 24 and holes must not touch.";
@@ -237,6 +474,12 @@ function explainInvalid(o, k, v) {
     return "Pitch Ø must be larger than Bore Ø + Hole Ø and keep bolt holes inside the flange without touching.";
   if (k === "bolt")
     return "Bolt hole Ø must be at least 0.2 mm and fit around the pitch circle without touching.";
+  if (k === "teeth")
+    return "Teeth count must be a whole number from 6 to 48.";
+  if (k === "wall")
+    return "Wall thickness must be at least 1 mm and leave space inside the bracket.";
+  if (k === "bevel")
+    return "Bevel must be between 0 and 5 mm (at most 35% of part thickness and clear of holes).";
   return "Value is out of range for this shape.";
 }
 let toolHighlight: T.BoxHelper | null = null;
@@ -257,20 +500,10 @@ function updateToolHighlight() {
   }
   draw();
 }
-function refresh() {
-  const editor = $("editor");
-  const editorAside = editor.closest("aside");
-  const savedScroll = editorAside ? editorAside.scrollTop : 0;
-  const active = document.activeElement as HTMLElement | null;
-  const activeField =
-    active && editor.contains(active) ? active.dataset.field || active.id : "";
-  selected = Math.max(0, Math.min(selected, project.parts.length - 1));
-  toolHighlight = null;
-  clear(objects);
-  clear(plate);
-  clear(overlay);
-  const bed = beds[project.bed],
-    [w, d, h, type] = bed;
+function displayName(o, i) {
+  return o.name || o.kind + " " + (i + 1);
+}
+function buildPlateCage(w: number, d: number, h: number) {
   const base = new T.Mesh(
     new T.BoxGeometry(w, d, 3),
     new T.MeshStandardMaterial({ color: 0x252f3b }),
@@ -287,6 +520,71 @@ function refresh() {
   plate.add(
     new T.LineSegments(lines, new T.LineBasicMaterial({ color: 0x465563 })),
   );
+  // Subtle Z build-volume envelope cage
+  const hx = w / 2,
+    hy = d / 2;
+  const cagePts = [
+    -hx, -hy, 0, -hx, -hy, h,
+    hx, -hy, 0, hx, -hy, h,
+    hx, hy, 0, hx, hy, h,
+    -hx, hy, 0, -hx, hy, h,
+    -hx, -hy, h, hx, -hy, h,
+    hx, -hy, h, hx, hy, h,
+    hx, hy, h, -hx, hy, h,
+    -hx, hy, h, -hx, -hy, h,
+  ];
+  const cageGeo = new T.BufferGeometry();
+  cageGeo.setAttribute("position", new T.Float32BufferAttribute(cagePts, 3));
+  plate.add(
+    new T.LineSegments(
+      cageGeo,
+      new T.LineBasicMaterial({ color: 0x3b4d61, transparent: true, opacity: 0.45 }),
+    ),
+  );
+  // Front edge indicator bar
+  const frontGeo = new T.BufferGeometry();
+  frontGeo.setAttribute(
+    "position",
+    new T.Float32BufferAttribute([-22, -hy - 0.5, 0.2, 22, -hy - 0.5, 0.2], 3),
+  );
+  plate.add(
+    new T.LineSegments(frontGeo, new T.LineBasicMaterial({ color: 0x54dfc2 })),
+  );
+  // Origin X (red) and Y (green) axes
+  const xGeo = new T.BufferGeometry();
+  xGeo.setAttribute(
+    "position",
+    new T.Float32BufferAttribute([0, 0, 0.25, 25, 0, 0.25], 3),
+  );
+  plate.add(
+    new T.LineSegments(xGeo, new T.LineBasicMaterial({ color: 0xe06c75 })),
+  );
+  const yGeo = new T.BufferGeometry();
+  yGeo.setAttribute(
+    "position",
+    new T.Float32BufferAttribute([0, 0, 0.25, 0, 25, 0.25], 3),
+  );
+  plate.add(
+    new T.LineSegments(yGeo, new T.LineBasicMaterial({ color: 0x65e2a0 })),
+  );
+}
+
+function refresh() {
+  const editor = $("editor");
+  const editorAside = editor.closest("aside");
+  const savedScroll = editorAside ? editorAside.scrollTop : 0;
+  const active = document.activeElement as HTMLElement | null;
+  const activeField =
+    active && editor.contains(active) ? active.dataset.field || active.id : "";
+  selected = Math.max(0, Math.min(selected, project.parts.length - 1));
+  gizmo.detach();
+  toolHighlight = null;
+  clear(objects);
+  clear(plate);
+  clear(overlay);
+  const bed = beds[project.bed],
+    [w, d, h, type] = bed;
+  buildPlateCage(w, d, h);
   $("parts").replaceChildren();
   project.parts.forEach((o, i) => {
     const item = mesh(o);
@@ -306,8 +604,9 @@ function refresh() {
       overlay.add(new T.BoxHelper(item, 0xff6b6b));
     }
     const b = document.createElement("button");
-    b.innerHTML = "<i></i>" + o.kind + " " + (i + 1);
-    b.firstChild!.style.background = o.color;
+    const swatch = document.createElement("i");
+    swatch.style.background = o.color;
+    b.append(swatch, displayName(o, i));
     b.className = i === selected ? "active" : "";
     b.onclick = () => {
       selected = i;
@@ -315,6 +614,7 @@ function refresh() {
     };
     $("parts").append(b);
   });
+  syncGizmo();
   $("count").textContent = project.parts.length;
   $("printer").value = project.bed;
   $("size").textContent = type + "   •   " + [w, d, h].join(" × ") + " mm";
@@ -326,22 +626,55 @@ function refresh() {
     !objects.children.length || status === "Outside build volume";
   $("exportBtn").disabled = exportBlocked;
   $("exportBtn").title = exportBlocked ? status : "";
+  $("export3mf").disabled = exportBlocked;
+  $("export3mf").title = exportBlocked ? status : "";
   const sliceBlocked = status !== "Within build volume";
   $("slice").disabled = sliceBlocked;
   $("slice").title = sliceBlocked
     ? status + " — resolve before slicing"
     : "";
+  $("arrange").disabled = project.parts.length < 2;
   $("undo").disabled = !past.length;
   $("redo").disabled = !future.length;
   const o = project.parts[selected];
   editor.replaceChildren();
   if (o) {
-    editor.innerHTML =
-      "<h2>" +
-      o.kind +
-      " " +
-      (selected + 1) +
-      '</h2><p id="fieldError" role="alert"></p>';
+    const titleEl = document.createElement("h2");
+    titleEl.textContent = displayName(o, selected);
+    const metaEl = document.createElement("p");
+    metaEl.className = "meta-chip";
+    const printChip = document.createElement("div");
+    printChip.className = "print-chip";
+    try {
+      const a = analyzePart(o);
+      metaEl.textContent = `${a.triangles.toLocaleString()} tris · ${a.volumeCm3.toFixed(2)} cm³`;
+      if (a.watertight) {
+        printChip.textContent = `✓ Watertight · ${a.overhangPct}% overhang · ${a.bedContactMm2} mm² bed`;
+        if (a.overhangPct > 20) printChip.classList.add("warn");
+      } else {
+        printChip.classList.add("warn");
+        printChip.textContent = `⚠ ${a.openEdges} open / ${a.nonManifoldEdges} non-manifold `;
+        const repBtn = document.createElement("button");
+        repBtn.id = "repairBtn";
+        repBtn.textContent = "Repair";
+        repBtn.onclick = () => {
+          try {
+            if (!kernel)
+              throw Error("Geometry engine unavailable. Try again after loading.");
+            const fixed = repairMesh(kernel, o);
+            edit(() => (project.parts[selected] = fixed));
+          } catch (e) {
+            $("fieldError").textContent = e.message || "Repair failed.";
+          }
+        };
+        printChip.append(repBtn);
+      }
+    } catch {}
+    const errEl = document.createElement("p");
+    errEl.id = "fieldError";
+    errEl.setAttribute("role", "alert");
+    editor.append(titleEl, metaEl, printChip, errEl);
+
     function fields(title, keys, labels) {
       const row = document.createElement("section");
       editor.insertAdjacentHTML("beforeend", "<h3>" + title + "</h3>");
@@ -350,76 +683,191 @@ function refresh() {
         const label = document.createElement("label");
         label.textContent = labels[i];
         const input = document.createElement("input");
-        input.type = k === "color" ? "color" : "number";
+        input.type =
+          k === "color" ? "color" : k === "name" ? "text" : "number";
         input.dataset.field = k;
-        input.value = o[k];
+        if (k === "name") {
+          input.value = o.name || "";
+          input.placeholder = o.kind + " " + (selected + 1);
+          input.maxLength = 80;
+        } else {
+          input.value = String(o[k] ?? 0);
+        }
         if (k === "holes") {
           input.step = "1";
           input.min = "2";
           input.max = "24";
+        } else if (k === "teeth") {
+          input.step = "1";
+          input.min = "6";
+          input.max = "48";
         } else if (["w", "d", "h"].includes(k)) {
           input.step = "any";
           input.min = "1";
           input.max = "1000";
-        } else if (["x", "y", "z", "angle", "twist"].includes(k)) {
+        } else if (["x", "y", "z", "rx", "ry", "angle", "twist"].includes(k)) {
           input.step = "any";
           input.min = "-1000";
           input.max = "1000";
         } else if (["bore", "pcd", "bolt", "inset"].includes(k)) {
           input.step = "any";
           input.min = "0.2";
+        } else if (k === "wall") {
+          input.step = "any";
+          input.min = "1";
+        } else if (k === "bevel") {
+          input.step = "0.1";
+          input.min = "0";
+          input.max = "5";
         } else if (k === "radius") {
           input.step = "any";
           input.min = "0";
-        } else if (k !== "color") {
+        } else if (k !== "color" && k !== "name") {
           input.step = "any";
         }
         input.onchange = () => {
-          const v = k === "color" ? input.value : input.valueAsNumber;
+          const v =
+            k === "color"
+              ? input.value
+              : k === "name"
+                ? input.value.trim() || undefined
+                : input.valueAsNumber;
           const test = structuredClone(project);
-          test.parts[selected][k] = v;
+          if (v === undefined) delete test.parts[selected][k];
+          else test.parts[selected][k] = v;
           if (!valid(test)) {
-            input.value = o[k];
+            input.value = k === "name" ? o.name || "" : String(o[k] ?? 0);
             $("fieldError").textContent = explainInvalid(o, k, v);
             input.focus();
             return;
           }
           $("fieldError").textContent = "";
-          edit(() => (o[k] = v));
+          edit(() => {
+            if (v === undefined) delete o[k];
+            else o[k] = v;
+          });
         };
         label.append(input);
         row.append(label);
       });
     }
+    fields("Identity", ["name", "color"], ["Label", "Colour"]);
     fields("Dimensions · mm", ["w", "d", "h"], ["Width", "Depth", "Height"]);
     if (o.kind === "Plate")
       fields(
-        "Drilling · mm",
-        ["bore", "inset", "radius"],
-        ["Hole Ø", "Inset", "Corner R"],
+        "Drilling & edge · mm",
+        ["bore", "inset", "radius", "bevel"],
+        ["Hole Ø", "Inset", "Corner R", "Bevel"],
       );
-    if (o.kind === "Bushing") fields("Through hole · mm", ["bore"], ["Bore Ø"]);
+    if (o.kind === "Bushing")
+      fields("Bore & edge · mm", ["bore", "bevel"], ["Bore Ø", "Bevel"]);
     if (o.kind === "Flange") {
       fields(
         "Bolt circle · mm",
         ["bore", "pcd", "bolt"],
         ["Bore Ø", "Pitch Ø", "Hole Ø"],
       );
-      fields("Circular pattern", ["holes"], ["Holes (2–24)"]);
+      fields(
+        "Pattern & edge",
+        ["holes", "bevel"],
+        ["Holes (2–24)", "Bevel mm"],
+      );
     }
+    if (o.kind === "Gear")
+      fields(
+        "Gear teeth & bore",
+        ["bore", "teeth", "bevel"],
+        ["Bore Ø", "Teeth (6–48)", "Bevel"],
+      );
+    if (o.kind === "HexNut")
+      fields("Hex bore & edge", ["bore", "bevel"], ["Bore Ø", "Bevel"]);
+    if (o.kind === "Bracket")
+      fields("Profile & edge · mm", ["wall", "bevel"], ["Wall", "Bevel"]);
     fields("Position · mm", ["x", "y", "z"], ["X", "Y", "Base Z"]);
-    fields(
-      "Rotation · degrees",
-      o.kind === "Vase" ? ["angle", "twist"] : ["angle"],
-      ["Z axis", "Twist"],
-    );
-    fields("Appearance", ["color"], ["Preview colour"]);
+    fields("Rotation · degrees", ["rx", "ry", "angle"], ["Rot X", "Rot Y", "Z axis"]);
+    if (o.kind === "Vase") fields("Vase twist · degrees", ["twist"], ["Twist"]);
     editor.insertAdjacentHTML(
       "beforeend",
-      '<hr><section><button id="copy">Duplicate</button><button id="drop">Drop to bed</button><button id="remove">Delete</button></section>',
+      '<section class="quick-row"><button id="rotX90">+90° X</button><button id="rotY90">+90° Y</button><button id="flip180">Flip 180°</button><button id="autoOrient" title="Pick cardinal orientation with lowest overhangs and best bed contact">Auto-orient</button></section>',
     );
+    $("rotX90").onclick = () => edit(() => (o.rx = wrapDeg((o.rx || 0) + 90)));
+    $("rotY90").onclick = () => edit(() => (o.ry = wrapDeg((o.ry || 0) + 90)));
+    $("flip180").onclick = () =>
+      edit(() => (o.rx = wrapDeg((o.rx || 0) + 180)));
+    $("autoOrient").onclick = () => {
+      const best = bestOrientation(o);
+      if (best)
+        edit(() => {
+          o.rx = best.rx;
+          o.ry = best.ry;
+          o.z = 0;
+        });
+    };
+    editor.insertAdjacentHTML(
+      "beforeend",
+      '<hr><section class="actions"><button id="copy">Duplicate</button><button id="center">Center</button><button id="drop">Drop to bed</button><button id="remove">Delete</button></section>',
+    );
+    $("center").disabled = Math.abs(o.x) < 0.005 && Math.abs(o.y) < 0.005;
+    $("center").onclick = () =>
+      edit(() => {
+        o.x = 0;
+        o.y = 0;
+      });
     $("drop").disabled = Math.abs(o.z) < 0.0005;
     $("drop").onclick = () => edit(() => (o.z = 0));
+
+    // Collapsible Hollow & drain tool
+    editor.insertAdjacentHTML(
+      "beforeend",
+      '<details class="tool-box" id="hollowBox"><summary>Hollow &amp; drain</summary><section><label>Wall (mm)<input type="number" id="hollowWall" value="2" step="0.2" min="0.8" max="20"/></label><label>Drain Ø (mm)<input type="number" id="drainDia" value="4" step="0.5" min="0" max="30"/></label></section><button id="hollowBtn">Hollow part</button></details>',
+    );
+    $("hollowBtn").onclick = () => {
+      try {
+        if (!kernel)
+          throw Error("Geometry engine unavailable. Try again after loading.");
+        const wallMm = $("hollowWall").valueAsNumber;
+        const drainMm = $("drainDia").valueAsNumber;
+        const res = hollow(kernel, o, wallMm, drainMm);
+        edit(() => (project.parts[selected] = res));
+      } catch (e) {
+        $("fieldError").textContent = e.message || "Could not hollow part.";
+      }
+    };
+
+    // Collapsible non-destructive Boolean history when present
+    if (o.recipe) {
+      editor.insertAdjacentHTML(
+        "beforeend",
+        '<details class="tool-box" id="historyBox"><summary>Boolean history</summary>' +
+          '<select id="recipeOp" aria-label="Recipe operation"><option value="add">Union</option><option value="subtract">Subtract tool</option><option value="intersect">Intersection</option></select>' +
+          '<section><label>ΔX<input type="number" id="recDx" value="0" step="1"/></label><label>ΔY<input type="number" id="recDy" value="0" step="1"/></label><label>ΔZ<input type="number" id="recDz" value="0" step="1"/></label></section>' +
+          '<button id="recomputeBtn">Recompute</button><button id="unpackBtn">Unpack operands</button></details>',
+      );
+      $("recipeOp").value = o.recipe.op;
+      $("recomputeBtn").onclick = () => {
+        try {
+          if (!kernel)
+            throw Error("Geometry engine unavailable. Try again after loading.");
+          const updated = recombine(kernel, o, {
+            op: $("recipeOp").value,
+            dx: $("recDx").valueAsNumber || 0,
+            dy: $("recDy").valueAsNumber || 0,
+            dz: $("recDz").valueAsNumber || 0,
+          });
+          edit(() => (project.parts[selected] = updated));
+        } catch (e) {
+          $("fieldError").textContent = e.message || "Could not recompute Boolean.";
+        }
+      };
+      $("unpackBtn").onclick = () => {
+        edit(() => {
+          const left = structuredClone(o.recipe.left);
+          const right = structuredClone(o.recipe.right);
+          project.parts.splice(selected, 1, left, right);
+        });
+      };
+    }
+
     if (project.parts.length > 1) {
       editor.insertAdjacentHTML(
         "beforeend",
@@ -427,7 +875,7 @@ function refresh() {
       );
       project.parts.forEach((p, i) => {
         if (i !== selected)
-          $("tool").add(new Option(p.kind + " " + (i + 1), String(i)));
+          $("tool").add(new Option(displayName(p, i), String(i)));
       });
       $("tool").onchange = updateToolHighlight;
       updateToolHighlight();
@@ -456,8 +904,7 @@ function refresh() {
   if (editorAside) editorAside.scrollTop = savedScroll;
   if (activeField) {
     const restore =
-      editor.querySelector(`[data-field="${activeField}"]`) ||
-      $(activeField);
+      editor.querySelector(`[data-field="${activeField}"]`) || $(activeField);
     if (restore && !restore.disabled) restore.focus({ preventScroll: true });
   }
   draw();
@@ -467,9 +914,11 @@ function refresh() {
     $("status").textContent += " · Autosave unavailable";
   }
 }
+
 let down = [0, 0];
 renderer.domElement.onpointerdown = (e) => (down = [e.clientX, e.clientY]);
 renderer.domElement.onclick = (e) => {
+  if (suppressClick || gizmo.dragging) return;
   if (Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
   const ray = new T.Raycaster();
   ray.setFromCamera(
@@ -494,17 +943,7 @@ function download(ext, data) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
-$("fresh").onclick = () => {
-  projectName = "Plate";
-  edit(() => (project.parts = []));
-  view();
-};
-$("save").onclick = () => download("omega3d", snapshot());
-$("open").onclick = () => $("file").click();
-$("file").onchange = async (e) => {
-  const f = e.target.files[0];
-  e.target.value = "";
-  if (!f) return;
+async function handleProjectFile(f: File) {
   try {
     if (f.size > 32000000) throw Error();
     const data = JSON.parse(await f.text());
@@ -518,7 +957,65 @@ $("file").onchange = async (e) => {
   } catch {
     alert("Invalid or unsupported Omega 3D project.");
   }
+}
+async function handleMeshFile(f: File) {
+  try {
+    if (f.size > 40000000)
+      throw Error("File exceeds the 40 MB import limit.");
+    const parts = importMesh(f.name, await f.arrayBuffer());
+    for (const p of parts) add(p);
+    view(undefined, true);
+  } catch (e) {
+    alert(e.message || "Could not import 3D mesh file.");
+  }
+}
+$("fresh").onclick = () => {
+  projectName = "Plate";
+  edit(() => (project.parts = []));
+  view();
 };
+$("save").onclick = () => download("omega3d", snapshot());
+$("open").onclick = () => $("file").click();
+$("file").onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (f) await handleProjectFile(f);
+};
+$("importBtn").onclick = () => $("importFile").click();
+$("importFile").onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (f) await handleMeshFile(f);
+};
+
+// Drag-and-drop import for .stl, .obj, .3mf, and .omega3d
+let dragDepth = 0;
+window.addEventListener("dragenter", (e) => {
+  if (!e.dataTransfer?.types?.includes("Files")) return;
+  e.preventDefault();
+  dragDepth++;
+  $("dropOverlay").hidden = false;
+});
+window.addEventListener("dragover", (e) => {
+  if (!e.dataTransfer?.types?.includes("Files")) return;
+  e.preventDefault();
+});
+window.addEventListener("dragleave", () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) $("dropOverlay").hidden = true;
+});
+window.addEventListener("drop", async (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  $("dropOverlay").hidden = true;
+  const files = Array.from(e.dataTransfer?.files || []);
+  for (const f of files) {
+    if (/\.omega3d$/i.test(f.name)) await handleProjectFile(f);
+    else if (/\.(stl|obj|3mf)$/i.test(f.name)) await handleMeshFile(f);
+    else alert("Unsupported file: " + f.name + ". Use .stl, .obj, .3mf or .omega3d.");
+  }
+});
+
 $("exportBtn").onclick = () => {
   const status = check(objects.children, beds[project.bed]);
   if (
@@ -528,18 +1025,61 @@ $("exportBtn").onclick = () => {
     return;
   download("stl", new STLExporter().parse(objects, { binary: true }));
 };
+$("export3mf").onclick = () => {
+  try {
+    const status = check(objects.children, beds[project.bed]);
+    if (
+      status !== "Within build volume" &&
+      !confirm(status + ". Export 3MF anyway?")
+    )
+      return;
+    const printMeta = {
+      Printer: project.bed,
+      Material: $("material")?.value || "PLA",
+      LayerHeightMm: $("height")?.value || "",
+      InfillPercent: $("infill")?.value || "",
+      Walls: $("walls")?.value || "",
+      Adhesion: $("adhesion")?.value || "",
+    };
+    download("3mf", export3MF(project, objects.children, printMeta));
+  } catch (e) {
+    alert(e.message || "Could not export 3MF.");
+  }
+};
+
 refresh();
 view();
+
 window.addEventListener("keydown", (e) => {
-  if ($("slicing").open) return;
-  if (
+  const dialogOpen = $("slicing").open;
+  const inForm =
     e.target instanceof HTMLInputElement ||
     e.target instanceof HTMLSelectElement ||
-    e.target instanceof HTMLTextAreaElement
-  )
+    e.target instanceof HTMLTextAreaElement;
+  if (dialogOpen) {
+    if (!inForm && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      e.preventDefault();
+      const s = $("layer");
+      const next = Math.max(
+        1,
+        Math.min(Number(s.max), Number(s.value) + (e.key === "ArrowRight" ? 1 : -1)),
+      );
+      if (next !== Number(s.value)) {
+        s.value = String(next);
+        s.dispatchEvent(new Event("input"));
+      }
+    }
     return;
+  }
+  if (inForm) return;
   const mod = e.ctrlKey || e.metaKey;
   const key = e.key.toLowerCase();
+  if (!mod) {
+    if (key === "g") return setGizmoMode("translate");
+    if (key === "r") return setGizmoMode("rotate");
+    if (key === "s") return setGizmoMode("scale");
+    if (key === "escape") return setGizmoMode("select");
+  }
   const action = mod
     ? key === "z" && e.shiftKey
       ? "redo"
@@ -552,6 +1092,7 @@ window.addEventListener("keydown", (e) => {
     $(action)?.click();
   }
 });
+
 let worker: Worker | null = null,
   reqId = 0,
   lastStep = 0,
@@ -571,6 +1112,7 @@ $("slice").onclick = () => {
   $("machine").textContent = project.bed;
   $("fdm").hidden = resin;
   $("resin").hidden = !resin;
+  $("gcodeBox").hidden = resin || !$("showGcode").checked;
   $("height").replaceChildren(
     ...(resin ? [0.05, 0.025, 0.1] : [0.2, 0.1, 0.15, 0.25, 0.3]).map(
       (n) => new Option(String(n)),
@@ -578,7 +1120,7 @@ $("slice").onclick = () => {
   );
   $("warning").textContent = resin
     ? "Exposure metadata only. Masks are 0.1 mm inspection images without machine encoding."
-    : "Simulation only. Includes heating and motion. Unverified firmware, PLA, 0.4 mm nozzle. Do not run on hardware.";
+    : "Simulation only. Includes heating, fan, retraction and motion. Unverified firmware. Do not run on hardware.";
   $("generate").textContent = resin
     ? "Export PNG stack"
     : "Export simulation G-code";
@@ -587,12 +1129,29 @@ $("slice").onclick = () => {
   const slider = $("layer");
   const controlIds = [
     "height",
+    "material",
     "infill",
+    "pattern",
+    "walls",
+    "adhesion",
+    "seam",
+    "retract",
+    "zhop",
+    "cooling",
+    "showTravel",
+    "showGcode",
     "layer",
+    "prevLayer",
+    "nextLayer",
     "normal",
     "bottom",
     "base",
+    "liftMm",
+    "liftSpeed",
+    "restSec",
+    "aa",
     "supports",
+    "supportStyle",
     "fitPreview",
   ];
   let lastData = null;
@@ -613,11 +1172,11 @@ $("slice").onclick = () => {
         bh = Math.max(2, by1 - by0);
       cx = (bx0 + bx1) / 2;
       cy = (by0 + by1) / 2;
-      scale = Math.min(cw / bw, ch / bh) * 0.92;
+      scale = Math.min(cw / bw, ch / bh) * 0.9;
     }
     const tx = (x) => canvas.width / 2 + (x - cx) * scale;
     const ty = (y) => canvas.height / 2 - (y - cy) * scale;
-    // Draw build plate outline and subtle 10 mm grid reference
+    // Build plate grid and outline
     ctx.save();
     ctx.strokeStyle = "#222c38";
     ctx.lineWidth = 1;
@@ -641,22 +1200,69 @@ $("slice").onclick = () => {
     );
     ctx.fillStyle = "#8a9bb0";
     ctx.font = '11px "Segoe UI", Arial, sans-serif';
-    ctx.fillText(
-      bed[0] + " × " + bed[1] + " mm",
-      12,
-      canvas.height - 10,
-    );
-    ctx.restore();
-    ctx.beginPath();
-    for (const path of data.paths) {
-      path.forEach(([x, y], i) => ctx[i ? "lineTo" : "moveTo"](tx(x), ty(y)));
-      if (resin) ctx.closePath();
+    ctx.fillText(bed[0] + " × " + bed[1] + " mm", 12, canvas.height - 10);
+    // Compact legend
+    if (!resin) {
+      const items = [
+        ["#54dfc2", "Walls"],
+        ["#74b9ff", "Infill"],
+        ["#f472b6", "Bridges"],
+        ["#3b82f6", "Brim/Skirt"],
+        ["#ffb458", "Supports"],
+      ];
+      let lx = 12;
+      items.forEach(([col, name]) => {
+        ctx.fillStyle = col;
+        ctx.fillRect(lx, 11, 10, 4);
+        ctx.fillStyle = "#9db0c4";
+        ctx.fillText(name, lx + 14, 17);
+        lx += 14 + ctx.measureText(name).width + 12;
+      });
     }
-    ctx.fillStyle = "white";
-    ctx.strokeStyle = "#54dfc2";
-    ctx.lineWidth = Math.max(0.75, 0.38 * scale);
-    if (resin) ctx.fill("evenodd");
-    else ctx.stroke();
+    ctx.restore();
+
+    if (resin) {
+      ctx.beginPath();
+      for (const path of data.paths) {
+        path.forEach(([x, y], i) => ctx[i ? "lineTo" : "moveTo"](tx(x), ty(y)));
+        ctx.closePath();
+      }
+      ctx.fillStyle = "white";
+      ctx.fill("evenodd");
+    } else {
+      const drawStroke = (list, color, width = Math.max(0.75, 0.36 * scale)) => {
+        if (!list?.length) return;
+        ctx.beginPath();
+        for (const path of list)
+          path.forEach(([x, y], i) =>
+            ctx[i ? "lineTo" : "moveTo"](tx(x), ty(y)),
+          );
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.stroke();
+      };
+      drawStroke(data.brim, "#3b82f6");
+      drawStroke(data.infillPaths, "#74b9ff", Math.max(0.6, 0.32 * scale));
+      drawStroke(data.bridges, "#f472b6", Math.max(0.8, 0.36 * scale));
+      drawStroke(data.walls || data.paths, "#54dfc2");
+      if ($("showTravel").checked && data.paths?.length > 1) {
+        ctx.save();
+        ctx.strokeStyle = "#b388ff88";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        for (let i = 1; i < data.paths.length; i++) {
+          const prev = data.paths[i - 1].at(-1);
+          const next = data.paths[i][0];
+          if (prev && next) {
+            ctx.moveTo(tx(prev[0]), ty(prev[1]));
+            ctx.lineTo(tx(next[0]), ty(next[1]));
+          }
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
     ctx.beginPath();
     for (const path of data.supports)
       path.forEach(([x, y], i) => ctx[i ? "lineTo" : "moveTo"](tx(x), ty(y)));
@@ -679,7 +1285,9 @@ $("slice").onclick = () => {
         lastStep = 0;
         setControlsDisabled(false);
         $("summary").textContent = "";
+        $("preflight").hidden = true;
         $("layerInfo").textContent = "";
+        $("gcodeBox").hidden = true;
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         $("progress").textContent = data.error;
         return;
@@ -697,18 +1305,62 @@ $("slice").onclick = () => {
         download(
           resin
             ? "masks.zip"
-            : project.bed.replaceAll(" ", "-") + ".simulation.gcode",
+            : project.bed.replaceAll(" ", "-") +
+                "." +
+                $("material").value +
+                ".simulation.gcode",
           data.result,
         );
         return;
       }
       lastData = data;
-      $("summary").textContent =
-        data.posts +
-        " support posts" +
-        (resin
-          ? " · " + data.timing.totalSeconds.toFixed(1) + " s total exposure"
-          : " · 1.75 mm filament");
+      const islandText = data.islands
+        ? ` (${data.islands} island${data.islands === 1 ? "" : "s"})`
+        : "";
+      if (resin) {
+        const estMin = data.resinEst
+          ? ` · ~${Math.ceil(data.resinEst.totalMinutes)} min est.`
+          : "";
+        $("summary").textContent =
+          `${data.posts} support posts${islandText} · ${data.timing.totalSeconds.toFixed(1)} s total exposure${estMin}`;
+        const sc = data.suctionCups?.count || 0;
+        $("preflight").hidden = false;
+        if (sc > 0) {
+          $("preflight").className = "";
+          $("preflight").textContent =
+            `⚠ ${sc} sealed suction cup${sc === 1 ? "" : "s"} detected (first ~layer ${data.suctionCups.layers[0]}). Try Hollow & drain or Auto-orient.`;
+        } else {
+          $("preflight").className = "ok";
+          $("preflight").textContent =
+            "✓ No sealed suction cups detected.";
+        }
+      } else {
+        const est = data.fdmEst
+          ? ` · ${data.fdmEst.filamentMeters.toFixed(2)} m / ${data.fdmEst.weightGrams.toFixed(1)} g ($${data.fdmEst.costUsd.toFixed(2)}) · ~${Math.max(1, Math.ceil(data.fdmEst.minutes))} min`
+          : " · 1.75 mm filament";
+        $("summary").textContent = `${data.posts} support posts${islandText}${est}`;
+        const br = data.bridges?.length || 0;
+        if (br > 0 || data.islands > 0) {
+          $("preflight").hidden = false;
+          $("preflight").className = "";
+          const msgs = [];
+          if (br > 0)
+            msgs.push(`${br} bridge path${br === 1 ? "" : "s"} on this layer`);
+          if (data.islands > 0)
+            msgs.push(`${data.islands} floating island${data.islands === 1 ? "" : "s"}`);
+          $("preflight").textContent = "⚠ " + msgs.join(" · ");
+        } else {
+          $("preflight").hidden = false;
+          $("preflight").className = "ok";
+          $("preflight").textContent = "✓ Layer pre-flight clean.";
+        }
+      }
+      if (!resin && $("showGcode").checked && data.gcodePreview) {
+        $("gcodeBox").hidden = false;
+        $("gcodeBox").textContent = data.gcodePreview;
+      } else {
+        $("gcodeBox").hidden = true;
+      }
       slider.max = data.count;
       slider.value = data.index + 1;
       $("layerInfo").textContent =
@@ -742,6 +1394,9 @@ $("slice").onclick = () => {
     $("generate").disabled = true;
     $("progress").textContent = exportAll ? "Generating…" : "Calculating…";
     if (exportAll) setControlsDisabled(true);
+    const adhVal = $("adhesion").value;
+    const adhesion = adhVal.startsWith("brim") ? "brim" : adhVal;
+    const brim = adhVal === "brim8" ? 8 : adhVal === "brim4" ? 4 : 0;
     worker!.postMessage({
       reqId: id,
       project: needProject ? project : undefined,
@@ -750,18 +1405,74 @@ $("slice").onclick = () => {
       infill: +$("infill").value,
       settings: {
         supports: $("supports").checked,
+        supportStyle: $("supportStyle").value,
+        material: $("material").value,
+        walls: +$("walls").value,
+        pattern: $("pattern").value,
+        adhesion,
+        brim,
+        seam: $("seam").value,
+        bridges: true,
+        retract: $("retract").valueAsNumber,
+        zhop: $("zhop").valueAsNumber,
+        cooling: $("cooling").checked,
+        includeGcode: !resin && $("showGcode").checked,
         normal: $("normal").valueAsNumber,
         bottom: $("bottom").valueAsNumber,
         base: $("base").valueAsNumber,
+        liftMm: $("liftMm").valueAsNumber,
+        liftSpeed: $("liftSpeed").valueAsNumber,
+        restSec: $("restSec").valueAsNumber,
+        aa: $("aa").checked,
       },
       exportAll,
     });
   }
+  $("material").onchange = () => {
+    const m = materials[$("material").value];
+    if (m) $("retract").value = String(m.retract);
+    request();
+  };
   $("fitPreview").checked = false;
   $("fitPreview").onchange = () => {
     if (lastData) renderPreview(lastData);
   };
-  for (const id of ["supports", "normal", "bottom", "base"])
+  $("showTravel").onchange = () => {
+    if (lastData) renderPreview(lastData);
+  };
+  $("showGcode").onchange = () => request();
+  $("prevLayer").onclick = () => {
+    const next = Math.max(1, Number(slider.value) - 1);
+    if (next !== Number(slider.value)) {
+      slider.value = String(next);
+      request();
+    }
+  };
+  $("nextLayer").onclick = () => {
+    const next = Math.min(Number(slider.max), Number(slider.value) + 1);
+    if (next !== Number(slider.value)) {
+      slider.value = String(next);
+      request();
+    }
+  };
+  for (const id of [
+    "supports",
+    "supportStyle",
+    "normal",
+    "bottom",
+    "base",
+    "liftMm",
+    "liftSpeed",
+    "restSec",
+    "aa",
+    "pattern",
+    "walls",
+    "adhesion",
+    "seam",
+    "retract",
+    "zhop",
+    "cooling",
+  ])
     $(id).onchange = () => request();
   slider.value = 1;
   slider.oninput =

@@ -12,14 +12,19 @@
   </head>
   <body>
     <header>
-      <b><strong>◈</strong> Omega 3D <small>PRINT STUDIO PRO</small></b
+      <b><strong>◈</strong> Omega 3D <small>PRO</small></b
       ><button id="fresh">New</button><button id="open">Open</button
       ><input hidden type="file" id="file" accept=".omega3d" /><button
+        id="importBtn"
+      >
+        Import 3D</button
+      ><input hidden type="file" id="importFile" accept=".stl,.obj,.3mf" /><button
         id="save"
       >
-        Save project</button
+        Save</button
       ><span></span><button id="undo">↶ Undo</button
       ><button id="redo">↷ Redo</button
+      ><button id="export3mf">Export 3MF</button
       ><button class="primary" id="exportBtn">Export STL ↗</button>
     </header>
     <aside>
@@ -31,11 +36,23 @@
     </aside>
     <main>
       <div id="tools">
-        <button id="home">Isometric</button><button id="topView">Top</button
-        ><button id="front">Front</button><button id="fit">Fit part</button>
+        <button id="modeSelect" class="active" title="Select (Esc)">
+          Select</button
+        ><button id="modeTranslate" title="Move gizmo (G)">Move</button
+        ><button id="modeRotate" title="Rotate gizmo (R)">Rotate</button
+        ><button id="modeScale" title="Scale gizmo (S)">Scale</button
+        ><em class="sep"></em
+        ><button id="home">Isometric</button><button id="topView">Top</button
+        ><button id="front">Front</button><button id="fit">Fit part</button
+        ><button id="arrange" title="Pack all parts cleanly on the plate">
+          Auto-arrange
+        </button>
+      </div>
+      <div id="dropOverlay" hidden>
+        Drop .stl, .obj, .3mf or .omega3d to import
       </div>
       <div id="hint">
-        Drag to orbit　 ·　 Right drag to pan　 ·　 Scroll to zoom
+        Drag to orbit · Right drag to pan · G/R/S gizmos · Drop files to import
       </div>
     </main>
     <aside>
@@ -53,21 +70,101 @@
       </section>
       <div class="layout">
         <div>
-          <canvas id="preview" width="720" height="600"></canvas
-          ><input type="range" min="1" id="layer" aria-label="Layer number" />
+          <canvas id="preview" width="720" height="600"></canvas>
+          <div class="layer-nav">
+            <button id="prevLayer" type="button" aria-label="Previous layer">
+              ‹</button
+            ><input
+              type="range"
+              min="1"
+              id="layer"
+              aria-label="Layer number"
+            /><button id="nextLayer" type="button" aria-label="Next layer">
+              ›
+            </button>
+          </div>
           <p id="layerInfo"></p>
+          <pre id="gcodeBox" hidden></pre>
         </div>
-        <div>
+        <div class="slice-controls">
           <h3 id="machine"></h3>
           <label>Layer height (mm)<select id="height"></select></label>
           <div id="fdm">
+            <section>
+              <label
+                >Material<select id="material">
+                  <option value="PLA" selected>PLA</option>
+                  <option value="PETG">PETG</option>
+                  <option value="ABS">ABS</option>
+                  <option value="TPU">TPU</option>
+                </select></label
+              ><label
+                >Infill (%)<select id="infill">
+                  <option>0</option>
+                  <option selected>20</option>
+                  <option>50</option>
+                  <option>100</option>
+                </select></label
+              >
+            </section>
+            <section>
+              <label
+                >Pattern<select id="pattern">
+                  <option value="rectilinear" selected>Rectilinear</option>
+                  <option value="grid">Grid</option>
+                  <option value="concentric">Concentric</option>
+                  <option value="gyroid">Gyroid</option>
+                </select></label
+              ><label
+                >Walls<select id="walls">
+                  <option selected>2</option>
+                  <option>3</option>
+                  <option>4</option>
+                </select></label
+              >
+            </section>
+            <section>
+              <label
+                >Adhesion<select id="adhesion">
+                  <option value="none" selected>None</option>
+                  <option value="skirt">Skirt</option>
+                  <option value="brim4">Brim 4 mm</option>
+                  <option value="brim8">Brim 8 mm</option>
+                </select></label
+              ><label
+                >Seam<select id="seam">
+                  <option value="aligned" selected>Aligned</option>
+                  <option value="nearest">Nearest</option>
+                  <option value="random">Random</option>
+                </select></label
+              >
+            </section>
+            <section>
+              <label
+                >Retract (mm)<input
+                  type="number"
+                  id="retract"
+                  value="0.8"
+                  step=".1"
+                  min="0"
+                  max="5"
+              /></label>
+              <label
+                >Z-hop (mm)<input
+                  type="number"
+                  id="zhop"
+                  value="0"
+                  step=".1"
+                  min="0"
+                  max="2"
+              /></label>
+            </section>
             <label
-              >Infill (%)<select id="infill">
-                <option>0</option>
-                <option selected>20</option>
-                <option>50</option>
-                <option>100</option>
-              </select></label
+              ><input type="checkbox" id="cooling" checked /> Cooling fan</label
+            >
+            <label><input type="checkbox" id="showTravel" /> Show travel</label>
+            <label
+              ><input type="checkbox" id="showGcode" /> Inspect G-code</label
             >
           </div>
           <div id="resin">
@@ -98,15 +195,55 @@
                   max="100"
               /></label>
             </section>
+            <section>
+              <label
+                >Lift (mm)<input
+                  type="number"
+                  id="liftMm"
+                  value="5"
+                  step=".5"
+                  min="0"
+                  max="25" /></label
+              ><label
+                >Lift mm/m<input
+                  type="number"
+                  id="liftSpeed"
+                  value="60"
+                  step="5"
+                  min="10"
+                  max="300"
+              /></label>
+            </section>
+            <section>
+              <label
+                >Rest (s)<input
+                  type="number"
+                  id="restSec"
+                  value="1"
+                  step=".5"
+                  min="0"
+                  max="30"
+              /></label>
+            </section>
+            <label><input type="checkbox" id="aa" /> Anti-aliasing</label>
           </div>
-          <label
-            ><input type="checkbox" id="supports" checked /> Auto
-            supports</label
-          >
+          <section>
+            <label
+              ><input type="checkbox" id="supports" checked /> Auto
+              supports</label
+            >
+            <label
+              >Style<select id="supportStyle">
+                <option value="columns" selected>Columns</option>
+                <option value="tree">Tree</option>
+              </select></label
+            >
+          </section>
           <label
             ><input type="checkbox" id="fitPreview" /> Zoom to parts</label
           >
           <p id="summary"></p>
+          <p id="preflight" hidden></p>
           <p id="warning"></p>
           <button id="generate" class="primary"></button>
           <p id="progress" role="status"></p>
@@ -115,7 +252,7 @@
     </dialog>
     <footer>
       <div id="status" role="status" aria-live="polite"></div>
-      <span></span>Millimetres　 /　 Offline　 /　 v0.3.0
+      <span></span>Millimetres　 /　 Offline　 /　 v0.5.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>
