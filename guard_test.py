@@ -96,6 +96,7 @@ with sync_playwright() as p:
     blocked("Parts 1 + 3 · Increased overlap")
     assert parts() == initial
     page.set_input_files("#file", "examples/Coupled-clearances.omega3d")
+    expect(page.locator("#parts button:nth-child(4)")).to_contain_text("Box 4 · A3")
     page.click("#parts button:nth-child(4)")
     initial = parts()
     width = page.get_by_label("Width", exact=True)

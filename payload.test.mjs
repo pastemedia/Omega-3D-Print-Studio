@@ -100,3 +100,10 @@ test("unpacked source cannot masquerade as an installation", async (t) => {
   const { release, root } = await fixture(t);
   await assert.rejects(payload("verify", release, root), /separate/);
 });
+
+test("workspace footer matches the application version before packaging", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const version = JSON.parse(await readFile("package.json", "utf8")).version;
+  const html = await readFile("index.html", "utf8");
+  assert.ok(html.replaceAll("\r\n", "\n").includes("v" + version + "\n"));
+});

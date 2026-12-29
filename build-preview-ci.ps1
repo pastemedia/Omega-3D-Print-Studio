@@ -43,6 +43,7 @@ foreach ($checkout in 'previous','current') {
             $engine = (Get-Item 'dist/win-unpacked/resources/PrusaSlicer/prusa-slicer-console.exe').FullName
             Invoke-Checked 'node' @('verify-package.mjs','dist/win-unpacked/resources')
             Invoke-Checked 'node' @('compatibility.mjs',$engine,'--report','dist/printer-checks.json')
+            Invoke-Checked 'node' @('support-check.mjs',$engine)
             Invoke-Checked 'node' @('verify-fixtures.mjs','dist/printer-checks.json')
         }
         Invoke-Checked 'python' @('setup.py')

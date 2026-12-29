@@ -75,6 +75,21 @@ export async function sliceNative(
   if (activeTools.length > plan.tools.length)
     plan = planPlate(project, slots, width, cubeReadings, activeTools);
   checkLayerHeights(conf, plan.tools);
+  if (
+    plan.tower &&
+    conf.support_material === "1" &&
+    [
+      +conf.support_material_extruder,
+      +conf.support_material_interface_extruder,
+    ].some((tool) => tool > 0) &&
+    !(
+      Number(conf.support_material_contact_distance) === 0 &&
+      conf.support_material_synchronize_layers === "1"
+    )
+  )
+    throw Error(
+      "With a wipe tower, set both support tools to 0 (current tool) or load a compatible soluble-support profile with zero contact distance and synchronized layers.",
+    );
   const factors =
     cubeReadings === undefined ? undefined : calibration(cubeReadings);
   if (
@@ -127,7 +142,15 @@ export async function sliceNative(
     if (warnings.some((line) => /collision|outside|invalid|error/i.test(line)))
       throw Error(warnings.join("\n").slice(0, 600));
     const path = join(dir, "plate.gcode");
-    if ((await stat(path)).size > 192e6) throw Error("Output exceeds 192 MB.");
+    const output = await stat(path).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      const message = (stderr.trim() || stdout.trim()).slice(-500);
+      throw Error(
+        "PrusaSlicer did not create G-code. " +
+          (message || "Review printer and support settings."),
+      );
+    });
+    if (output.size > 192e6) throw Error("Output exceeds 192 MB.");
     let bytes = await readFile(path);
     let text = bytes.toString();
     if (trial?.kind === "pressure") {
