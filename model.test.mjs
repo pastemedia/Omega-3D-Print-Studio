@@ -816,3 +816,173 @@ test("v0.6.0: custom printer profile validates, slices, and allows custom simula
   assert.ok(h.includes("M109 S210"));
 });
 
+import fs from "node:fs";
+import { parseTTF } from "./fonts.mjs";
+import { createReliefSolid } from "./relief.mjs";
+
+test("v0.7.0: vector/TTF 3D text supports sans, serif, mono, block, custom .ttf, multiline, and bevels", async () => {
+  const kernel = await Module();
+  kernel.setup();
+  for (const font of ["sans", "serif", "mono", "block"]) {
+    const s = createTextSolid(kernel, "Hi", 14, 3, 2, "#47cdb6", { font });
+    assert.ok(valid(plate(s)), `${font} text should be valid`);
+    assert.equal(analyzePart(s).watertight, true, `${font} text should be watertight`);
+  }
+  const ml = createTextSolid(kernel, "Hi\n3D", 12, 3, 1.5, "#47cdb6", {
+    font: "serif",
+    bevelMm: 0.3,
+  });
+  assert.ok(valid(plate(ml)));
+  assert.equal(analyzePart(ml).watertight, true);
+  assert.ok(ml.d > 24, `Expected multiline depth > 24, got ${ml.d}`);
+
+  const ttfBuf = fs.readFileSync("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf");
+  const parsed = parseTTF(ttfBuf);
+  assert.ok(parsed.name.includes("DejaVu"));
+  const custom = createTextSolid(kernel, "Go!", 14, 3, 1.5, "#47cdb6", {
+    font: parsed,
+    bevelMm: 0.25,
+  });
+  assert.ok(valid(plate(custom)));
+  assert.equal(analyzePart(custom).watertight, true);
+});
+
+test("v0.7.0: image-to-relief and lithophane solids are watertight with correct thickness polarity", () => {
+  const w = 32,
+    h = 24;
+  // Left half dark (0), right half bright (255)
+  const gray = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      gray[y * w + x] = x < w / 2 ? 0 : 255;
+    }
+  }
+  const lithoFlat = createReliefSolid({
+    gray,
+    imgW: w,
+    imgH: h,
+    widthMm: 60,
+    baseMm: 0.8,
+    reliefMm: 2.6,
+    mode: "lithophane",
+    shape: "flat",
+    borderMm: 0,
+    resolution: 40,
+  });
+  const reliefFlat = createReliefSolid({
+    gray,
+    imgW: w,
+    imgH: h,
+    widthMm: 60,
+    baseMm: 0.8,
+    reliefMm: 2.6,
+    mode: "relief",
+    shape: "flat",
+    borderMm: 0,
+    resolution: 40,
+  });
+  const avgZSide = (solid, rightHalf) => {
+    const { vertices } = unpackMesh(solid);
+    let sum = 0,
+      cnt = 0;
+    for (let i = 0; i < vertices.length; i += 3) {
+      if (vertices[i + 2] > 0.1 && (rightHalf ? vertices[i] > 10 : vertices[i] < -10)) {
+        sum += vertices[i + 2];
+        cnt++;
+      }
+    }
+    return sum / cnt;
+  };
+  assert.ok(
+    avgZSide(lithoFlat, false) > avgZSide(lithoFlat, true) + 1.5,
+    "Lithophane must be thicker where image is dark",
+  );
+  assert.ok(
+    avgZSide(reliefFlat, true) > avgZSide(reliefFlat, false) + 1.5,
+    "Bas-relief must be thicker where image is bright",
+  );
+
+  for (const [label, opts] of [
+    ["flat litho", { mode: "lithophane", shape: "flat" }],
+    ["flat relief", { mode: "relief", shape: "flat" }],
+    ["curved litho", { mode: "lithophane", shape: "curved" }],
+    ["medallion relief", { mode: "relief", shape: "medallion" }],
+  ]) {
+    const s = createReliefSolid({
+      gray,
+      imgW: w,
+      imgH: h,
+      widthMm: 50,
+      baseMm: 0.8,
+      reliefMm: 2.2,
+      borderMm: 2,
+      resolution: 40,
+      ...opts,
+    });
+    assert.ok(valid(plate(s)), `${label} should be valid`);
+    const a = analyzePart(s);
+    assert.equal(a.watertight, true, `${label} must be watertight`);
+    assert.equal(a.openEdges, 0, `${label} openEdges`);
+    assert.equal(a.nonManifoldEdges, 0, `${label} nonManifoldEdges`);
+  }
+});
+
+test("v0.7.0: involute and helical Gear profiles are watertight and FDM sliceable", () => {
+  for (const patch of [
+    {},
+    { pressureAngle: 14.5 },
+    { helix: 20, h: 12 },
+  ]) {
+    const g = { ...part("Gear"), ...patch };
+    assert.ok(valid(plate(g)));
+    const a = analyzePart(g);
+    assert.equal(a.watertight, true);
+    assert.equal(a.openEdges, 0);
+    assert.equal(a.nonManifoldEdges, 0);
+    const job = prepare(plate(g), 0.2);
+    assert.ok(layerDetail(job, 5, 20).paths.length > 0);
+  }
+  assert.equal(valid(plate({ ...part("Gear"), pressureAngle: 30 })), false);
+  assert.equal(valid(plate({ ...part("Gear"), helix: 60 })), false);
+});
+
+test("v0.7.0: ISO metric Bolt, headless stud, and threaded HexNut are watertight and sliceable", () => {
+  const m10Bolt = {
+    ...part("Bolt"),
+    w: 19.6,
+    d: 17,
+    h: 20,
+    shaft: 10,
+    pitch: 1.5,
+    headH: 6.4,
+  };
+  const stud = { ...m10Bolt, w: 10, d: 10, h: 16, headH: 0 };
+  const m10Nut = {
+    ...part("HexNut"),
+    w: 19.6,
+    d: 17,
+    h: 8,
+    bore: 10,
+    pitch: 1.5,
+    clearance: 0.25,
+  };
+  for (const [label, o] of [
+    ["M10 Bolt", m10Bolt],
+    ["Headless stud", stud],
+    ["M10 threaded HexNut", m10Nut],
+  ]) {
+    assert.ok(valid(plate(o)), `${label} should be valid`);
+    const a = analyzePart(o);
+    assert.equal(a.watertight, true, `${label} must be watertight`);
+    assert.equal(a.openEdges, 0, `${label} openEdges`);
+    assert.equal(a.nonManifoldEdges, 0, `${label} nonManifoldEdges`);
+    const fdmJob = prepare(plate(o), 0.2);
+    assert.ok(layerDetail(fdmJob, 10, 20).paths.length > 0);
+    const resJob = prepare({ ...plate(o), bed: "Mars 5 Ultra" }, 0.1);
+    assert.ok(layerContours(resJob, 10).length > 0);
+  }
+  assert.equal(valid(plate({ ...m10Bolt, pitch: 8 })), false);
+  assert.equal(valid(plate({ ...m10Nut, pitch: 5 })), false);
+});
+
+

@@ -90,6 +90,7 @@ export const shapes = [
   "Flange",
   "Gear",
   "HexNut",
+  "Bolt",
   "Bracket",
 ];
 export function part(kind) {
@@ -108,12 +109,14 @@ export function part(kind) {
         : kind === "Bushing"
           ? { bore: 14, h: 20 }
           : kind === "Gear"
-            ? { w: 50, d: 50, h: 8, bore: 8, teeth: 16 }
+            ? { w: 50, d: 50, h: 8, bore: 8, teeth: 16, pressureAngle: 20, helix: 0 }
             : kind === "HexNut"
-              ? { w: 24, d: 24, h: 10, bore: 10 }
-              : kind === "Bracket"
-                ? { w: 50, d: 40, h: 40, wall: 6 }
-                : {}),
+              ? { w: 24, d: 24, h: 10, bore: 10, pitch: 0, clearance: 0.25 }
+              : kind === "Bolt"
+                ? { w: 18, d: 15.6, h: 30, shaft: 10, pitch: 1.5, headH: 6 }
+                : kind === "Bracket"
+                  ? { w: 50, d: 40, h: 40, wall: 6 }
+                  : {}),
     angle: 0,
     twist: 75,
     color: "#47cdb6",
@@ -241,7 +244,8 @@ export function mesh(o) {
     Plate: () => extrude(o),
     Bushing: () => extrude(o),
     Gear: () => extrude(o),
-    HexNut: () => extrude(o),
+    HexNut: () => ((o.pitch || 0) > 0 ? buildThreadedHexNut(o) : extrude(o)),
+    Bolt: () => buildBolt(o),
     Bracket: () => extrude(o),
     Box: () => new T.BoxGeometry(),
     Cylinder: () =>
@@ -310,12 +314,43 @@ function fits(o) {
     if (!Number.isInteger(o.teeth) || o.teeth < 6 || o.teeth > 48) return false;
     if (!Number.isFinite(o.bore) || o.bore < 0.2 || o.bore >= min * 0.68)
       return false;
-    return bev <= (min * 0.8 - o.bore) * 0.2;
+    const pa = o.pressureAngle ?? 20;
+    if (!Number.isFinite(pa) || pa < 14.5 || pa > 25) return false;
+    const hx = o.helix ?? 0;
+    if (!Number.isFinite(hx) || Math.abs(hx) > 45) return false;
+    return bev <= (min * 0.72 - o.bore) * 0.2;
   }
   if (o.kind === "HexNut") {
     if (!Number.isFinite(o.bore) || o.bore < 0.2 || o.bore >= min * 0.8)
       return false;
+    const pitch = o.pitch ?? 0;
+    const clr = o.clearance ?? 0.25;
+    if (!Number.isFinite(pitch) || (pitch !== 0 && (pitch < 0.5 || pitch > 6)))
+      return false;
+    if (!Number.isFinite(clr) || clr < 0 || clr > 1) return false;
+    if (pitch > 0) {
+      if (pitch > o.h * 0.5) return false;
+      if (o.bore + 2 * clr + 0.4 >= min * 0.86) return false;
+    }
     return bev <= (min * 0.86 - o.bore) * 0.25;
+  }
+  if (o.kind === "Bolt") {
+    const maxShaft = o.headH > 0 ? min * 0.92 : min;
+    if (!Number.isFinite(o.shaft) || o.shaft < 2 || o.shaft > maxShaft)
+      return false;
+    if (
+      !Number.isFinite(o.pitch) ||
+      o.pitch < 0.5 ||
+      o.pitch > Math.min(6, o.shaft * 0.5)
+    )
+      return false;
+    if (
+      !Number.isFinite(o.headH) ||
+      o.headH < 0 ||
+      o.headH > o.h - Math.max(2, o.pitch * 2)
+    )
+      return false;
+    return true;
   }
   if (o.kind === "Flange")
     return (
@@ -339,6 +374,217 @@ function fits(o) {
       2 * o.inset + o.bore < min)
   );
 }
+
+// ISO 68-1 60-degree trapezoidal thread profile radial interpolation (phase in [0, 1)).
+function isoProfileRadius(phase, rMin, rMaj) {
+  const p = ((phase % 1) + 1) % 1;
+  if (p < 0.125) return rMaj; // crest flat
+  if (p < 0.4375) return rMaj - ((p - 0.125) / 0.3125) * (rMaj - rMin); // falling flank
+  if (p < 0.6875) return rMin; // root flat
+  return rMin + ((p - 0.6875) / 0.3125) * (rMaj - rMin); // rising flank
+}
+
+// 48-point CCW hex perimeter (8 subdivisions/edge) scaled to exact W x D bounding box.
+function hexPerimeter48(w, d) {
+  const pts = [];
+  const yScale = d / (2 * Math.sin(Math.PI / 3));
+  const xScale = w / 2;
+  const corners = [];
+  for (let i = 0; i < 6; i++) {
+    const th = (i * Math.PI) / 3;
+    corners.push([xScale * Math.cos(th), yScale * Math.sin(th)]);
+  }
+  const segs = 8;
+  for (let i = 0; i < 6; i++) {
+    const [x0, y0] = corners[i];
+    const [x1, y1] = corners[(i + 1) % 6];
+    for (let s = 0; s < segs; s++) {
+      const t = s / segs;
+      pts.push([x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]);
+    }
+  }
+  return pts;
+}
+
+function buildBolt(o) {
+  const N = 48;
+  const pitch = o.pitch || 1.5;
+  const headH = o.headH || 0;
+  const h = o.h;
+  const threadLen = h - headH;
+  const nz = Math.max(8, Math.min(240, Math.ceil((threadLen / pitch) * 8)));
+  const fade = Math.min(threadLen * 0.2, pitch * 0.4);
+  const verts = [];
+  const faces = [];
+  const pushV = (x, y, z) => {
+    verts.push(x, y, z);
+    return verts.length / 3 - 1;
+  };
+  const tri = (a, b, c) => faces.push(a, b, c);
+  const addRing = (pts, z) => pts.map(([x, y]) => pushV(x, y, z));
+  const stitchOuter = (rA, rB) => {
+    for (let i = 0; i < N; i++) {
+      const j = (i + 1) % N;
+      tri(rA[i], rA[j], rB[j]);
+      tri(rA[i], rB[j], rB[i]);
+    }
+  };
+
+  if (headH > 0) {
+    const hex = hexPerimeter48(o.w, o.d);
+    const cBot = pushV(0, 0, 0);
+    const rHexBot = addRing(hex, 0);
+    for (let i = 0; i < N; i++) {
+      const j = (i + 1) % N;
+      tri(cBot, rHexBot[j], rHexBot[i]);
+    }
+    const rHexTop = addRing(hex, headH);
+    stitchOuter(rHexBot, rHexTop);
+
+    const rMaj = o.shaft * 0.5;
+    const rMin = Math.max(0.4, rMaj - 0.6134 * pitch);
+    let prevRing = rHexTop;
+    for (let k = 0; k <= nz; k++) {
+      const dz = (k / nz) * threadLen;
+      const z = headH + dz;
+      const fadeBot = fade > 0 ? Math.min(1, dz / fade) : 1;
+      const fadeTop = fade > 0 ? Math.min(1, (threadLen - dz) / fade) : 1;
+      const amp = Math.min(fadeBot, fadeTop);
+      const rEffMin = rMaj - (rMaj - rMin) * amp;
+      const ring = [];
+      for (let i = 0; i < N; i++) {
+        const theta = (i * 2 * Math.PI) / N;
+        const r = isoProfileRadius(dz / pitch - theta / (2 * Math.PI), rEffMin, rMaj);
+        ring.push(pushV(r * Math.cos(theta), r * Math.sin(theta), z));
+      }
+      stitchOuter(prevRing, ring);
+      prevRing = ring;
+    }
+    const cTop = pushV(0, 0, h);
+    for (let i = 0; i < N; i++) {
+      const j = (i + 1) % N;
+      tri(cTop, prevRing[i], prevRing[j]);
+    }
+  } else {
+    // Headless threaded rod/stud occupying full w x d x h bounds
+    const rMajX = o.w * 0.5;
+    const rMajY = o.d * 0.5;
+    const rMajRef = Math.min(rMajX, rMajY);
+    const rMinScale = Math.max(0.4, rMajRef - 0.6134 * pitch) / rMajRef;
+    const cBot = pushV(0, 0, 0);
+    let prevRing = null;
+    for (let k = 0; k <= nz; k++) {
+      const dz = (k / nz) * h;
+      const fadeBot = fade > 0 ? Math.min(1, dz / fade) : 1;
+      const fadeTop = fade > 0 ? Math.min(1, (h - dz) / fade) : 1;
+      const amp = Math.min(fadeBot, fadeTop);
+      const sMin = 1 - (1 - rMinScale) * amp;
+      const ring = [];
+      for (let i = 0; i < N; i++) {
+        const theta = (i * 2 * Math.PI) / N;
+        const kRad = isoProfileRadius(dz / pitch - theta / (2 * Math.PI), sMin, 1);
+        ring.push(
+          pushV(rMajX * kRad * Math.cos(theta), rMajY * kRad * Math.sin(theta), dz),
+        );
+      }
+      if (prevRing === null) {
+        for (let i = 0; i < N; i++) {
+          const j = (i + 1) % N;
+          tri(cBot, ring[j], ring[i]);
+        }
+      } else {
+        stitchOuter(prevRing, ring);
+      }
+      prevRing = ring;
+    }
+    const cTop = pushV(0, 0, h);
+    for (let i = 0; i < N; i++) {
+      const j = (i + 1) % N;
+      tri(cTop, prevRing[i], prevRing[j]);
+    }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(verts, 3));
+  g.setIndex(faces);
+  g.computeVertexNormals();
+  return g;
+}
+
+function buildThreadedHexNut(o) {
+  const N = 48;
+  const pitch = o.pitch || 1.5;
+  const clr = o.clearance ?? 0.25;
+  const h = o.h;
+  const nz = Math.max(8, Math.min(200, Math.ceil((h / pitch) * 8)));
+  const fade = Math.min(h * 0.2, pitch * 0.4);
+  const rMaj = o.bore * 0.5 + clr;
+  const rMin = Math.max(0.3, rMaj - 0.6134 * pitch);
+  const hex = hexPerimeter48(o.w, o.d);
+
+  const verts = [];
+  const faces = [];
+  const pushV = (x, y, z) => {
+    verts.push(x, y, z);
+    return verts.length / 3 - 1;
+  };
+  const tri = (a, b, c) => faces.push(a, b, c);
+  const addRing = (pts, z) => pts.map(([x, y]) => pushV(x, y, z));
+
+  const rOutBot = addRing(hex, 0);
+  const rOutTop = addRing(hex, h);
+  for (let i = 0; i < N; i++) {
+    const j = (i + 1) % N;
+    tri(rOutBot[i], rOutBot[j], rOutTop[j]);
+    tri(rOutBot[i], rOutTop[j], rOutTop[i]);
+  }
+
+  let rInBot = null;
+  let prevIn = null;
+  for (let k = 0; k <= nz; k++) {
+    const dz = (k / nz) * h;
+    const fadeBot = fade > 0 ? Math.min(1, dz / fade) : 1;
+    const fadeTop = fade > 0 ? Math.min(1, (h - dz) / fade) : 1;
+    const amp = Math.min(fadeBot, fadeTop);
+    // Open slightly to rMaj at ends for clean chamfered thread lead-in.
+    const rEffMin = rMaj - (rMaj - rMin) * amp;
+    const ring = [];
+    for (let i = 0; i < N; i++) {
+      const theta = (i * 2 * Math.PI) / N;
+      const r = isoProfileRadius(dz / pitch - theta / (2 * Math.PI), rEffMin, rMaj);
+      ring.push(pushV(r * Math.cos(theta), r * Math.sin(theta), dz));
+    }
+    if (prevIn === null) {
+      rInBot = ring;
+    } else {
+      // Inward-facing internal thread wall
+      for (let i = 0; i < N; i++) {
+        const j = (i + 1) % N;
+        tri(prevIn[i], ring[j], prevIn[j]);
+        tri(prevIn[i], ring[i], ring[j]);
+      }
+    }
+    prevIn = ring;
+  }
+  const rInTop = prevIn;
+  // Bottom annular cap (-Z normal)
+  for (let i = 0; i < N; i++) {
+    const j = (i + 1) % N;
+    tri(rOutBot[i], rInBot[j], rOutBot[j]);
+    tri(rOutBot[i], rInBot[i], rInBot[j]);
+  }
+  // Top annular cap (+Z normal)
+  for (let i = 0; i < N; i++) {
+    const j = (i + 1) % N;
+    tri(rOutTop[i], rOutTop[j], rInTop[j]);
+    tri(rOutTop[i], rInTop[j], rInTop[i]);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(verts, 3));
+  g.setIndex(faces);
+  g.computeVertexNormals();
+  return g;
+}
+
 function extrude(o) {
   const shape = new T.Shape(),
     a = o.w / 2,
@@ -374,24 +620,48 @@ function extrude(o) {
     return g;
   }
   if (o.kind === "Gear") {
+    // True involute spur/helical gear tooth geometry.
     const n = o.teeth;
-    const rOut = 1,
-      rRoot = 0.8;
+    const paRad = ((o.pressureAngle ?? 20) * Math.PI) / 180;
+    const inv = (phi) => Math.tan(phi) - phi;
+    const rAdd = 1.0;
+    const rPitch = n / (n + 2);
+    const rBase = rPitch * Math.cos(paRad);
+    const minDim = Math.min(o.w, o.d);
+    const rRoot = Math.max(o.bore / minDim + 0.08, (n - 2.5) / (n + 2));
+    const halfToothBase = (Math.PI / (2 * n)) * 0.97 + inv(paRad);
+    const rStart = Math.max(rRoot, rBase);
     const step = (Math.PI * 2) / n;
+    const flankSteps = 5;
+    let firstPt = true;
+    const emit = (rad, th) => {
+      const px = rad * a * Math.cos(th);
+      const py = rad * b * Math.sin(th);
+      if (firstPt) {
+        shape.moveTo(px, py);
+        firstPt = false;
+      } else {
+        shape.lineTo(px, py);
+      }
+    };
     for (let i = 0; i < n; i++) {
       const ang = i * step;
-      const pts = [
-        [rRoot, ang - step * 0.28],
-        [rOut, ang - step * 0.14],
-        [rOut, ang + step * 0.14],
-        [rRoot, ang + step * 0.28],
-      ];
-      pts.forEach(([rad, th], j) => {
-        const px = rad * a * Math.cos(th);
-        const py = rad * b * Math.sin(th);
-        if (i === 0 && j === 0) shape.moveTo(px, py);
-        else shape.lineTo(px, py);
-      });
+      // Leading root point
+      emit(rRoot, ang - step * 0.5 + 0.002);
+      if (rRoot < rStart) emit(rRoot, ang - halfToothBase);
+      // Rising involute flank (root -> addendum)
+      for (let s = 0; s <= flankSteps; s++) {
+        const rad = rStart + (rAdd - rStart) * (s / flankSteps);
+        const phi = Math.acos(Math.min(1, rBase / rad));
+        emit(rad, ang - (halfToothBase - inv(phi)));
+      }
+      // Falling involute flank (addendum -> root)
+      for (let s = flankSteps; s >= 0; s--) {
+        const rad = rStart + (rAdd - rStart) * (s / flankSteps);
+        const phi = Math.acos(Math.min(1, rBase / rad));
+        emit(rad, ang + (halfToothBase - inv(phi)));
+      }
+      if (rRoot < rStart) emit(rRoot, ang + halfToothBase);
     }
     shape.closePath();
     drill(0, 0);
@@ -430,14 +700,34 @@ function extrude(o) {
     for (const i of [-1, 1])
       for (const j of [-1, 1]) drill(i * (a - o.inset), j * (b - o.inset));
   }
-  return new T.ExtrudeGeometry(shape, {
-    depth: Math.max(0.2, o.h - 2 * bev),
+  const helix = o.kind === "Gear" ? o.helix || 0 : 0;
+  const depth = Math.max(0.2, o.h - 2 * bev);
+  const g = new T.ExtrudeGeometry(shape, {
+    depth,
+    steps: Math.abs(helix) > 0.01 ? 16 : 1,
     curveSegments: 32,
     bevelEnabled: bev > 0,
     bevelThickness: bev,
     bevelSize: bev,
     bevelSegments: 2,
   });
+  if (Math.abs(helix) > 0.01) {
+    const pos = g.attributes.position;
+    const totalRad = (helix * Math.PI) / 180;
+    for (let i = 0; i < pos.count; i++) {
+      const z = pos.getZ(i);
+      const t = Math.max(0, Math.min(1, z / depth));
+      const ang = t * totalRad;
+      const c = Math.cos(ang),
+        s = Math.sin(ang);
+      const x = pos.getX(i),
+        y = pos.getY(i);
+      pos.setXY(i, x * c - y * s, x * s + y * c);
+    }
+    pos.needsUpdate = true;
+    g.computeVertexNormals();
+  }
+  return g;
 }
 function validSolid(o, depth = 0) {
   if (o.kind !== "Solid") return false;
@@ -484,6 +774,8 @@ function analysisSig(o) {
   return [
     o.kind, o.w, o.d, o.h, o.x, o.y, o.z, o.rx || 0, o.ry || 0, o.angle,
     o.twist, o.bore, o.inset, o.radius, o.pcd, o.bolt, o.holes, o.teeth,
+    o.pressureAngle || 20, o.helix || 0, o.pitch || 0, o.shaft || 0,
+    o.headH ?? 0, o.clearance ?? 0.25,
     o.wall, o.bevel || 0, o.mesh64?.length || 0,
   ].join("|");
 }

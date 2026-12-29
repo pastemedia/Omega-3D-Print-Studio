@@ -31,7 +31,10 @@
     <aside>
       <h3>Add shape</h3>
       <section id="palette"></section>
-      <button id="addTextBtn" class="wide-btn">+ 3D Text</button>
+      <div class="action-pair">
+        <button id="addTextBtn" class="wide-btn">+ 3D Text</button>
+        <button id="addReliefBtn" class="wide-btn">+ Relief</button>
+      </div>
       <hr />
       <div id="plateTabs" aria-label="Plates"></div>
       <h3>Objects <output id="count"></output></h3>
@@ -58,7 +61,7 @@
       </div>
       <div id="measurePill" hidden></div>
       <div id="dropOverlay" hidden>
-        Drop .stl, .obj, .3mf, .svg or .omega3d to import
+        Drop .stl, .obj, .3mf, .svg, .png/.jpg or .omega3d
       </div>
       <div id="hint">
         Orbit · Right-pan · G/R/S gizmos · F lay flat · M measure · Drop files
@@ -279,12 +282,25 @@
     <dialog id="textDialog" class="mini-dialog">
       <h2>Add 3D Text</h2>
       <label
-        >Text (A–Z, 0–9, - . _ !)<input
-          type="text"
-          id="txtValue"
-          value="OMEGA"
-          maxlength="16"
-      /></label>
+        >Font
+        <div class="font-row">
+          <select id="txtFont" aria-label="Font">
+            <option value="sans" selected>Sans Bold</option>
+            <option value="serif">Serif Bold</option>
+            <option value="mono">Mono Bold</option>
+            <option value="block">Block 5×7</option>
+          </select>
+          <button id="loadFontBtn" type="button" title="Load a local .ttf font offline">
+            .ttf…
+          </button>
+          <input type="file" id="txtFontFile" accept=".ttf" hidden />
+        </div>
+        <small id="customFontName"></small>
+      </label>
+      <label
+        >Text (multi-line)
+        <textarea id="txtValue" rows="2" maxlength="48">Omega</textarea>
+      </label>
       <section>
         <label
           >Height (mm)<input
@@ -312,10 +328,98 @@
             max="10"
             step="0.5"
         /></label>
+        <label
+          >Bevel (mm)<input
+            type="number"
+            id="txtBevel"
+            value="0"
+            min="0"
+            max="2"
+            step="0.1"
+        /></label>
       </section>
       <section class="dialog-actions">
         <button id="cancelText" type="button">Cancel</button>
         <button id="confirmText" type="button" class="primary">Create</button>
+      </section>
+    </dialog>
+    <dialog id="reliefDialog" class="mini-dialog relief-dialog">
+      <h2>Image to Relief / Lithophane</h2>
+      <div class="relief-pick-row">
+        <canvas id="reliefPreview" width="180" height="110"></canvas>
+        <div class="relief-meta">
+          <button id="pickReliefBtn" type="button">Choose Image…</button>
+          <input
+            type="file"
+            id="reliefFile"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+          />
+          <small id="reliefInfo">PNG, JPG or WebP photo / motif</small>
+        </div>
+      </div>
+      <section>
+        <label
+          >Mode<select id="reliefMode">
+            <option value="lithophane" selected>Lithophane (dark = thick)</option>
+            <option value="relief">Bas-Relief / Motif (light = raised)</option>
+          </select></label
+        >
+        <label
+          >Shape<select id="reliefShape">
+            <option value="flat" selected>Flat plaque</option>
+            <option value="curved">Curved stand (110°)</option>
+            <option value="medallion">Round medallion</option>
+          </select></label
+        >
+      </section>
+      <section>
+        <label
+          >Span (mm)<input
+            type="number"
+            id="relW"
+            value="80"
+            min="15"
+            max="240"
+        /></label>
+        <label
+          >Min wall<input
+            type="number"
+            id="relBase"
+            value="0.8"
+            min="0.4"
+            max="10"
+            step="0.1"
+        /></label>
+        <label
+          >Depth<input
+            type="number"
+            id="relDepth"
+            value="2.6"
+            min="0.2"
+            max="15"
+            step="0.2"
+        /></label>
+        <label
+          >Border<input
+            type="number"
+            id="relBorder"
+            value="2"
+            min="0"
+            max="10"
+            step="0.5"
+        /></label>
+      </section>
+      <label
+        >Detail<select id="relRes">
+          <option value="70">Fast (70)</option>
+          <option value="100" selected>Standard (100)</option>
+          <option value="130">High (130)</option>
+        </select></label
+      >
+      <section class="dialog-actions">
+        <button id="cancelRelief" type="button">Cancel</button>
+        <button id="confirmRelief" type="button" class="primary">Create</button>
       </section>
     </dialog>
     <dialog id="printerDialog" class="mini-dialog">
@@ -351,7 +455,7 @@
     </dialog>
     <footer>
       <div id="status" role="status" aria-live="polite"></div>
-      <span></span>Millimetres　 /　 Offline　 /　 v0.6.0
+      <span></span>Millimetres　 /　 Offline　 /　 v0.7.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

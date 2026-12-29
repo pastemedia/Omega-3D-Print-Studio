@@ -32,6 +32,8 @@ import {
 } from "./model.mjs";
 import { materials } from "./process.mjs";
 import { importMesh, export3MF } from "./io.mjs";
+import { parseTTF } from "./fonts.mjs";
+import { createReliefSolid } from "./relief.mjs";
 
 const $ = (id: string) => document.getElementById(id) as any;
 const builtInBeds = new Set(Object.keys(beds));
@@ -642,6 +644,7 @@ const paths = [
   "M2 15A13 13 0 1 0 28 15A13 13 0 1 0 2 15M10 15A5 5 0 1 0 20 15A5 5 0 1 0 10 15M14 5H16V7H14ZM14 23H16V25H14ZM5 14H7V16H5ZM23 14H25V16H23Z",
   "M13 2H17V5.5L19.5 6.5L22 4L25 7L22.5 9.5L23.5 12H27V16H23.5L22.5 18.5L25 21L22 24L19.5 21.5L17 22.5V26H13V22.5L10.5 21.5L8 24L5 21L7.5 18.5L6.5 16H3V12H6.5L7.5 9.5L5 7L8 4L10.5 6.5L13 5.5ZM10 14A5 5 0 1 0 20 14A5 5 0 1 0 10 14Z",
   "M15 2L26 8.5V21.5L15 28L4 21.5V8.5ZM10 15A5 5 0 1 0 20 15A5 5 0 1 0 10 15Z",
+  "M11 3H19L22 8H8ZM12 8H18V27H12ZM10 12H20M10 16H20M10 20H20M10 24H20",
   "M5 3H11V21H26V27H5Z",
 ];
 shapes.forEach((kind, i) => {
@@ -661,11 +664,31 @@ $("printer").onchange = (e) => {
   view();
 };
 
-// 3D Text dialog
+// 3D Text dialog (offline vector fonts + custom .ttf upload)
 const textDialog = $("textDialog");
+let customFont: any = null;
 $("addTextBtn").onclick = () => {
   textDialog.showModal();
   $("txtValue").focus();
+};
+$("txtFont").onchange = () => {
+  customFont = null;
+  $("customFontName").textContent = "";
+};
+$("loadFontBtn").onclick = () => $("txtFontFile").click();
+$("txtFontFile").onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  try {
+    if (f.size > 20_000_000) throw Error("Font exceeds 20 MB limit.");
+    customFont = parseTTF(await f.arrayBuffer());
+    $("customFontName").textContent = "Custom TTF: " + customFont.name;
+  } catch (err) {
+    customFont = null;
+    $("customFontName").textContent = "";
+    alert(err.message || "Could not load .ttf font.");
+  }
 };
 $("cancelText").onclick = () => textDialog.close();
 $("confirmText").onclick = () => {
@@ -678,12 +701,111 @@ $("confirmText").onclick = () => {
     const baseMm = Number.isFinite($("txtBase").valueAsNumber)
       ? $("txtBase").valueAsNumber
       : 2;
-    const solid = createTextSolid(kernel, txt, sizeMm, depthMm, baseMm, "#47cdb6");
+    const bevelMm = Number.isFinite($("txtBevel").valueAsNumber)
+      ? $("txtBevel").valueAsNumber
+      : 0;
+    const font = customFont || $("txtFont").value || "sans";
+    const solid = createTextSolid(kernel, txt, sizeMm, depthMm, baseMm, "#47cdb6", {
+      font,
+      bevelMm,
+    });
     textDialog.close();
     add(solid);
     view(undefined, true);
   } catch (e) {
     alert(e.message || "Could not create 3D text.");
+  }
+};
+
+// Image-to-Relief / Lithophane dialog
+const reliefDialog = $("reliefDialog");
+let loadedRelief: { gray: Uint8Array; imgW: number; imgH: number; name: string } | null =
+  null;
+async function loadReliefImage(f: File) {
+  if (f.size > 25_000_000) {
+    alert("Image exceeds 25 MB limit.");
+    return;
+  }
+  const bmp = await createImageBitmap(f);
+  const maxDim = 256;
+  const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+  const w = Math.max(16, Math.round(bmp.width * scale));
+  const h = Math.max(16, Math.round(bmp.height * scale));
+  const off = document.createElement("canvas");
+  off.width = w;
+  off.height = h;
+  const octx = off.getContext("2d")!;
+  octx.fillStyle = "#ffffff";
+  octx.fillRect(0, 0, w, h);
+  octx.drawImage(bmp, 0, 0, w, h);
+  bmp.close?.();
+  const rgba = octx.getImageData(0, 0, w, h).data;
+  const gray = new Uint8Array(w * h);
+  for (let i = 0; i < gray.length; i++) {
+    const r = rgba[i * 4];
+    const g = rgba[i * 4 + 1];
+    const b = rgba[i * 4 + 2];
+    const a = rgba[i * 4 + 3] / 255;
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    gray[i] = Math.round(lum * a + 255 * (1 - a));
+  }
+  loadedRelief = {
+    gray,
+    imgW: w,
+    imgH: h,
+    name: f.name.replace(/\.[^.]+$/, "") || "Relief",
+  };
+  const pv = $("reliefPreview") as HTMLCanvasElement;
+  const pctx = pv.getContext("2d")!;
+  pctx.fillStyle = "#10151c";
+  pctx.fillRect(0, 0, pv.width, pv.height);
+  const ps = Math.min(pv.width / w, pv.height / h);
+  const dw = w * ps,
+    dh = h * ps;
+  pctx.drawImage(off, (pv.width - dw) / 2, (pv.height - dh) / 2, dw, dh);
+  $("reliefInfo").textContent = `${f.name} (${w}×${h} px sampled)`;
+  if (!reliefDialog.open) reliefDialog.showModal();
+}
+$("addReliefBtn").onclick = () => reliefDialog.showModal();
+$("pickReliefBtn").onclick = () => $("reliefFile").click();
+$("reliefFile").onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (f) {
+    try {
+      await loadReliefImage(f);
+    } catch (err) {
+      alert(err.message || "Could not read image file.");
+    }
+  }
+};
+$("cancelRelief").onclick = () => reliefDialog.close();
+$("confirmRelief").onclick = () => {
+  try {
+    if (!loadedRelief) throw Error("Choose a PNG, JPG, or WebP image first.");
+    const mode = $("reliefMode").value;
+    const shape = $("reliefShape").value;
+    const solid = createReliefSolid({
+      gray: loadedRelief.gray,
+      imgW: loadedRelief.imgW,
+      imgH: loadedRelief.imgH,
+      widthMm: $("relW").valueAsNumber || 80,
+      baseMm: $("relBase").valueAsNumber || 0.8,
+      reliefMm: $("relDepth").valueAsNumber || 2.6,
+      borderMm: Number.isFinite($("relBorder").valueAsNumber)
+        ? $("relBorder").valueAsNumber
+        : 2,
+      resolution: Number($("relRes").value) || 100,
+      mode,
+      shape,
+      color: mode === "lithophane" ? "#ebe7dc" : "#d8c48c",
+      name: (mode === "lithophane" ? "Litho: " : "Relief: ") + loadedRelief.name,
+    });
+    reliefDialog.close();
+    add(solid);
+    view(undefined, true);
+  } catch (e) {
+    alert(e.message || "Could not generate relief solid.");
   }
 };
 
@@ -786,6 +908,20 @@ function explainInvalid(o, k, v) {
     return "Bolt hole Ø must be at least 0.2 mm and fit around the pitch circle without touching.";
   if (k === "teeth")
     return "Teeth count must be a whole number from 6 to 48.";
+  if (k === "pressureAngle")
+    return "Pressure angle must be between 14.5° and 25° (standard is 20°).";
+  if (k === "helix")
+    return "Helix angle must be between -45° and 45° (0° for spur gear).";
+  if (k === "shaft")
+    return "Shaft Ø must be between 2 mm and 92% of the head width/depth.";
+  if (k === "pitch")
+    return o.kind === "HexNut"
+      ? "Thread pitch must be 0 (smooth bore) or between 0.5 and 6 mm (≤ half nut height)."
+      : "Thread pitch must be between 0.5 and 6 mm (≤ half shaft Ø).";
+  if (k === "headH")
+    return "Head height must be between 0 (stud) and total height minus thread length.";
+  if (k === "clearance")
+    return "Thread clearance must be between 0 and 1 mm (0.2–0.3 mm typical for FDM).";
   if (k === "wall")
     return "Wall thickness must be at least 1 mm and leave space inside the bracket.";
   if (k === "bevel")
@@ -901,6 +1037,11 @@ function buildEditor() {
     try {
       const a = analyzePart(o);
       metaEl.textContent = `${a.triangles.toLocaleString()} tris · ${a.volumeCm3.toFixed(2)} cm³`;
+      if (o.kind === "Gear") {
+        const mod = Math.min(o.w, o.d) / (o.teeth + 2);
+        const pd = mod * o.teeth;
+        metaEl.textContent += ` · m=${mod.toFixed(2)} · Pitch Ø ${pd.toFixed(1)}`;
+      }
       if (a.watertight) {
         printChip.textContent = `✓ Watertight · ${a.overhangPct}% overhang · ${a.bedContactMm2} mm² bed`;
         if (a.overhangPct > 20) printChip.classList.add("warn");
@@ -944,7 +1085,13 @@ function buildEditor() {
           input.placeholder = o.kind + " " + (selected + 1);
           input.maxLength = 80;
         } else {
-          input.value = String(o[k] ?? 0);
+          input.value = String(
+            k === "pressureAngle"
+              ? (o[k] ?? 20)
+              : k === "clearance"
+                ? (o[k] ?? 0.25)
+                : (o[k] ?? 0),
+          );
         }
         if (k === "holes") {
           input.step = "1";
@@ -954,6 +1101,28 @@ function buildEditor() {
           input.step = "1";
           input.min = "6";
           input.max = "48";
+        } else if (k === "pressureAngle") {
+          input.step = "0.5";
+          input.min = "14.5";
+          input.max = "25";
+        } else if (k === "helix") {
+          input.step = "1";
+          input.min = "-45";
+          input.max = "45";
+        } else if (k === "shaft") {
+          input.step = "0.5";
+          input.min = "2";
+        } else if (k === "pitch") {
+          input.step = "0.25";
+          input.min = "0";
+          input.max = "6";
+        } else if (k === "headH") {
+          input.step = "0.5";
+          input.min = "0";
+        } else if (k === "clearance") {
+          input.step = "0.05";
+          input.min = "0";
+          input.max = "1";
         } else if (["w", "d", "h"].includes(k)) {
           input.step = "any";
           input.min = "1";
@@ -1026,14 +1195,63 @@ function buildEditor() {
         ["Holes (2–24)", "Bevel mm"],
       );
     }
-    if (o.kind === "Gear")
+    if (o.kind === "Gear") {
       fields(
         "Gear teeth & bore",
         ["bore", "teeth", "bevel"],
         ["Bore Ø", "Teeth (6–48)", "Bevel"],
       );
-    if (o.kind === "HexNut")
-      fields("Hex bore & edge", ["bore", "bevel"], ["Bore Ø", "Bevel"]);
+      fields(
+        "Involute & helix",
+        ["pressureAngle", "helix"],
+        ["Pressure °", "Helix °"],
+      );
+    }
+    if (o.kind === "HexNut") {
+      fields(
+        "Hex bore & threads",
+        ["bore", "pitch", "clearance", "bevel"],
+        ["Bore Ø", "Pitch", "Clearance", "Bevel"],
+      );
+      const nutPresets = document.createElement("div");
+      nutPresets.className = "preset-row";
+      for (const [label, spec] of [
+        ["Smooth", { pitch: 0 }],
+        ["M6", { w: 11.5, d: 10, h: 5, bore: 6, pitch: 1, clearance: 0.25 }],
+        ["M8", { w: 15, d: 13, h: 6.5, bore: 8, pitch: 1.25, clearance: 0.25 }],
+        ["M10", { w: 19.6, d: 17, h: 8, bore: 10, pitch: 1.5, clearance: 0.25 }],
+        ["M12", { w: 21.9, d: 19, h: 10, bore: 12, pitch: 1.75, clearance: 0.25 }],
+      ] as const) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = label;
+        b.onclick = () => edit(() => Object.assign(o, spec));
+        nutPresets.append(b);
+      }
+      editor.append(nutPresets);
+    }
+    if (o.kind === "Bolt") {
+      fields(
+        "ISO metric thread · mm",
+        ["shaft", "pitch", "headH"],
+        ["Shaft Ø", "Pitch", "Head H"],
+      );
+      const boltPresets = document.createElement("div");
+      boltPresets.className = "preset-row";
+      for (const [label, spec] of [
+        ["M6", { w: 11.5, d: 10, h: 20, shaft: 6, pitch: 1, headH: 4 }],
+        ["M8", { w: 15, d: 13, h: 25, shaft: 8, pitch: 1.25, headH: 5.3 }],
+        ["M10", { w: 19.6, d: 17, h: 30, shaft: 10, pitch: 1.5, headH: 6.4 }],
+        ["M12", { w: 21.9, d: 19, h: 35, shaft: 12, pitch: 1.75, headH: 7.5 }],
+      ] as const) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = label;
+        b.onclick = () => edit(() => Object.assign(o, spec));
+        boltPresets.append(b);
+      }
+      editor.append(boltPresets);
+    }
     if (o.kind === "Bracket")
       fields("Profile & edge · mm", ["wall", "bevel"], ["Wall", "Bevel"]);
     fields("Position · mm", ["x", "y", "z"], ["X", "Y", "Base Z"]);
@@ -1529,9 +1747,12 @@ window.addEventListener("drop", async (e) => {
   for (const f of files) {
     if (/\.omega3d$/i.test(f.name)) await handleProjectFile(f);
     else if (/\.(stl|obj|3mf|svg)$/i.test(f.name)) await handleMeshFile(f);
+    else if (/\.(png|jpe?g|webp)$/i.test(f.name)) await loadReliefImage(f);
     else
       alert(
-        "Unsupported file: " + f.name + ". Use .stl, .obj, .3mf, .svg or .omega3d.",
+        "Unsupported file: " +
+          f.name +
+          ". Use .stl, .obj, .3mf, .svg, .png/.jpg/.webp or .omega3d.",
       );
   }
 });
@@ -1572,7 +1793,11 @@ view();
 
 window.addEventListener("keydown", (e) => {
   if (e.key === "Shift") shiftHeld = true;
-  const dialogOpen = $("slicing").open || textDialog.open || printerDialog.open;
+  const dialogOpen =
+    $("slicing").open ||
+    textDialog.open ||
+    reliefDialog.open ||
+    printerDialog.open;
   const inForm =
     e.target instanceof HTMLInputElement ||
     e.target instanceof HTMLSelectElement ||

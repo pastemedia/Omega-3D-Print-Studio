@@ -1,9 +1,12 @@
 import { mesh, part, valid, packMesh } from "./model.mjs";
+import { getBuiltinFont, glyphToShapes, contourToPoly } from "./fonts.mjs";
 import {
   Vector3,
   Box3,
   BoxGeometry,
   CylinderGeometry,
+  ExtrudeGeometry,
+  Shape,
   BufferGeometry,
   Float32BufferAttribute,
 } from "three";
@@ -486,6 +489,24 @@ const FONT_5X7 = {
   " ": ["00000", "00000", "00000", "00000", "00000", "00000", "00000"],
 };
 
+function makeRoundedRectShape(w, h, r) {
+  const hw = w * 0.5,
+    hh = h * 0.5;
+  const rad = Math.max(0, Math.min(r, hw * 0.9, hh * 0.9));
+  const s = new Shape();
+  s.moveTo(-hw + rad, -hh);
+  s.lineTo(hw - rad, -hh);
+  if (rad > 0) s.absarc(hw - rad, -hh + rad, rad, -Math.PI / 2, 0, false);
+  s.lineTo(hw, hh - rad);
+  if (rad > 0) s.absarc(hw - rad, hh - rad, rad, 0, Math.PI / 2, false);
+  s.lineTo(-hw + rad, hh);
+  if (rad > 0) s.absarc(-hw + rad, hh - rad, rad, Math.PI / 2, Math.PI, false);
+  s.lineTo(-hw, -hh + rad);
+  if (rad > 0) s.absarc(-hw + rad, -hh + rad, rad, Math.PI, Math.PI * 1.5, false);
+  s.closePath();
+  return s;
+}
+
 export function createTextSolid(
   kernel,
   text,
@@ -493,55 +514,227 @@ export function createTextSolid(
   depthMm = 3,
   baseMm = 2,
   color = "#47cdb6",
+  opts = {},
 ) {
-  const clean = String(text || "").toUpperCase().trim().slice(0, 16);
-  if (!clean) throw Error("Enter at least one character.");
+  const fontChoice = opts?.font ?? "sans";
+  const bevelMm = Number.isFinite(Number(opts?.bevelMm))
+    ? Math.max(0, Math.min(2, Number(opts.bevelMm)))
+    : 0;
   const owned = [];
   try {
-    const px = Math.max(0.5, sizeMm / 7);
-    const gap = px * 0.02;
-    const totalCols = clean.length * 6 - 1;
-    const totalW = totalCols * px;
-    const totalH = 7 * px;
-    const pieces = [];
-    for (let ci = 0; ci < clean.length; ci++) {
-      const glyph = FONT_5X7[clean[ci]] || FONT_5X7[" "];
-      for (let r = 0; r < 7; r++) {
-        // Merge horizontal runs of '1' into single box primitives for minimal triangle count.
-        let c = 0;
-        while (c < 5) {
-          if (glyph[r][c] !== "1") {
-            c++;
-            continue;
+    if (fontChoice === "block") {
+      const clean = String(text || "")
+        .toUpperCase()
+        .trim()
+        .slice(0, 16);
+      if (!clean) throw Error("Enter at least one character.");
+      const px = Math.max(0.5, sizeMm / 7);
+      const gap = px * 0.02;
+      const totalCols = clean.length * 6 - 1;
+      const totalW = totalCols * px;
+      const totalH = 7 * px;
+      const pieces = [];
+      for (let ci = 0; ci < clean.length; ci++) {
+        const glyph = FONT_5X7[clean[ci]] || FONT_5X7[" "];
+        for (let r = 0; r < 7; r++) {
+          let c = 0;
+          while (c < 5) {
+            if (glyph[r][c] !== "1") {
+              c++;
+              continue;
+            }
+            let end = c;
+            while (end + 1 < 5 && glyph[r][end + 1] === "1") end++;
+            const runLen = end - c + 1;
+            const bw = runLen * px + gap;
+            const bh = px + gap;
+            const bx = (ci * 6 + c + runLen / 2) * px - totalW / 2;
+            const by = totalH / 2 - (r + 0.5) * px;
+            const g = new BoxGeometry(bw, bh, depthMm);
+            g.translate(bx, by, baseMm + depthMm / 2);
+            pieces.push(geomToManifold(kernel, owned, g));
+            g.dispose();
+            c = end + 1;
           }
-          let end = c;
-          while (end + 1 < 5 && glyph[r][end + 1] === "1") end++;
-          const runLen = end - c + 1;
-          const bw = runLen * px + gap;
-          const bh = px + gap;
-          const bx = (ci * 6 + c + runLen / 2) * px - totalW / 2;
-          const by = totalH / 2 - (r + 0.5) * px;
-          const g = new BoxGeometry(bw, bh, depthMm);
-          g.translate(bx, by, baseMm + depthMm / 2);
-          pieces.push(geomToManifold(kernel, owned, g));
-          g.dispose();
-          c = end + 1;
         }
       }
+      if (!pieces.length) throw Error("No printable characters in text.");
+      if (baseMm > 0) {
+        const bg = new BoxGeometry(
+          totalW + px * 4,
+          totalH + px * 4,
+          baseMm + 0.05,
+        );
+        bg.translate(0, 0, baseMm / 2);
+        pieces.unshift(geomToManifold(kernel, owned, bg));
+        bg.dispose();
+      }
+      const merged = kernel.Manifold.union(pieces);
+      owned.push(merged);
+      if (merged.isEmpty()) throw Error("Could not generate text mesh.");
+      const res = packResult(merged, {
+        color,
+        name: ("Text: " + clean).slice(0, 80),
+      });
+      res.x = 0;
+      res.y = 0;
+      res.z = 0;
+      return res;
     }
-    if (!pieces.length) throw Error("No printable characters in text.");
+
+    // Smooth vector / TrueType font mode (multiline + mixed case + optional bevel)
+    const raw = String(text || "").replaceAll("\r\n", "\n").slice(0, 48);
+    const lines = raw
+      .split("\n")
+      .map((l) => l.trimEnd())
+      .filter((l, i, arr) => l.length > 0 || (arr.length > 1 && i < arr.length - 1));
+    const nonEmpty = lines.some((l) => l.trim().length > 0);
+    if (!nonEmpty) throw Error("Enter at least one character.");
+
+    const fontObj =
+      typeof fontChoice === "object" && typeof fontChoice?.getGlyph === "function"
+        ? fontChoice
+        : getBuiltinFont(fontChoice);
+    const refHeight = fontObj.ascender || fontObj.unitsPerEm * 0.75;
+    const scale = sizeMm / refHeight;
+    const lineHeight = sizeMm * 1.25;
+    const bev = Math.min(bevelMm, depthMm * 0.3);
+    const extrudeDepth = Math.max(0.4, depthMm - (bev > 0 ? bev * 2 : 0));
+    const overlap = baseMm > 0 ? 0.05 : 0;
+
+    const pieces = [];
+    let minX = Infinity,
+      maxX = -Infinity,
+      minY = Infinity,
+      maxY = -Infinity;
+
+    for (let li = 0; li < lines.length; li++) {
+      const line = lines[li];
+      const glyphs = [];
+      let lineAdv = 0;
+      for (const ch of line) {
+        const g = fontObj.getGlyph(ch);
+        glyphs.push({ g, x: lineAdv });
+        lineAdv += g.adv || Math.round(fontObj.unitsPerEm * 0.5);
+      }
+      const startX = -(lineAdv * scale) * 0.5;
+      const lineY = ((lines.length - 1) * 0.5 - li) * lineHeight;
+      for (const { g, x } of glyphs) {
+        if (!g?.contours?.length) continue;
+        const ox = startX + x * scale;
+        const oy = lineY;
+        const polys = g.contours
+          .map((ct) => contourToPoly(ct, scale, ox, oy, 6).map((p) => [p.x, p.y]))
+          .filter((p) => p.length >= 3);
+        if (!polys.length) continue;
+
+        let glyphManifold = null;
+        if (bev > 0) {
+          // Try smooth angled bevel via ExtrudeGeometry first.
+          try {
+            const shapes = glyphToShapes(g, scale, ox, oy);
+            if (shapes.length) {
+              const geo = new ExtrudeGeometry(shapes, {
+                depth: extrudeDepth,
+                curveSegments: 6,
+                bevelEnabled: true,
+                bevelThickness: bev,
+                bevelSize: bev * 0.65,
+                bevelSegments: 2,
+              });
+              geo.translate(0, 0, baseMm + bev);
+              try {
+                glyphManifold = geomToManifold(kernel, owned, geo);
+              } finally {
+                geo.dispose();
+              }
+            }
+          } catch {
+            glyphManifold = null;
+          }
+        }
+
+        if (!glyphManifold) {
+          // Guaranteed-manifold CrossSection extrusion (handles CW TrueType and CCW fonts).
+          const signedArea = (poly) => {
+            let a = 0;
+            for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+              a += (poly[j][0] + poly[i][0]) * (poly[j][1] - poly[i][1]);
+            }
+            return a * 0.5;
+          };
+          let maxAbs = 0,
+            maxArea = 0;
+          for (const poly of polys) {
+            const sa = signedArea(poly);
+            if (Math.abs(sa) > maxAbs) {
+              maxAbs = Math.abs(sa);
+              maxArea = sa;
+            }
+          }
+          const oriented =
+            maxArea < 0 ? polys.map((p) => p.slice().reverse()) : polys;
+          let cs = new kernel.CrossSection(oriented, "EvenOdd");
+          if (cs.isEmpty()) {
+            cs.delete();
+            cs = new kernel.CrossSection(
+              oriented.map((p) => p.slice().reverse()),
+              "EvenOdd",
+            );
+          }
+          if (cs.isEmpty()) {
+            cs.delete();
+            continue;
+          }
+          const hTotal = depthMm + overlap;
+          const rawM = cs.extrude(hTotal);
+          cs.delete();
+          if (rawM.isEmpty()) {
+            rawM.delete();
+            continue;
+          }
+          glyphManifold = rawM.translate([0, 0, baseMm - overlap]);
+          rawM.delete();
+          owned.push(glyphManifold);
+        }
+
+        const bb = glyphManifold.boundingBox();
+        minX = Math.min(minX, bb.min[0]);
+        maxX = Math.max(maxX, bb.max[0]);
+        minY = Math.min(minY, bb.min[1]);
+        maxY = Math.max(maxY, bb.max[1]);
+        pieces.push(glyphManifold);
+      }
+    }
+    if (!pieces.length) {
+      throw Error("No printable vector glyphs found for that text/font.");
+    }
     if (baseMm > 0) {
-      const bg = new BoxGeometry(totalW + px * 4, totalH + px * 4, baseMm + 0.05);
-      bg.translate(0, 0, baseMm / 2);
-      pieces.unshift(geomToManifold(kernel, owned, bg));
-      bg.dispose();
+      const pad = 3.5;
+      const pw = Math.max(6, maxX - minX + pad * 2);
+      const ph = Math.max(6, maxY - minY + pad * 2);
+      const pcx = (minX + maxX) * 0.5;
+      const pcy = (minY + maxY) * 0.5;
+      const baseShape = makeRoundedRectShape(pw, ph, 3);
+      const bg = new ExtrudeGeometry(baseShape, {
+        depth: baseMm + 0.05,
+        curveSegments: 10,
+        bevelEnabled: false,
+      });
+      bg.translate(pcx, pcy, 0);
+      try {
+        pieces.unshift(geomToManifold(kernel, owned, bg));
+      } finally {
+        bg.dispose();
+      }
     }
     const merged = kernel.Manifold.union(pieces);
     owned.push(merged);
     if (merged.isEmpty()) throw Error("Could not generate text mesh.");
+    const firstLine = lines.find((l) => l.trim().length > 0).trim();
     const res = packResult(merged, {
       color,
-      name: ("Text: " + clean).slice(0, 80),
+      name: ("Text: " + firstLine).slice(0, 80),
     });
     res.x = 0;
     res.y = 0;

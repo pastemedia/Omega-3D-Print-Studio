@@ -548,3 +548,95 @@ details.tool-box button {
     font-size: 11px;
   }
 }
+#palette button:last-child:nth-child(odd) {
+  width: 100%;
+}
+.action-pair {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.action-pair .wide-btn {
+  margin-top: 0;
+  flex: 1;
+}
+.font-row {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+  margin-top: 4px;
+}
+.font-row select {
+  flex: 1;
+  margin-bottom: 0;
+}
+.font-row button {
+  padding: 0 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+#customFontName {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: #65e2bf;
+  letter-spacing: 0.2px;
+  text-transform: none;
+}
+#txtValue {
+  width: 100%;
+  margin-top: 4px;
+  font: inherit;
+  background: #252c36;
+  color: inherit;
+  border: 1px solid #333b48;
+  border-radius: 6px;
+  padding: 7px 9px;
+  resize: vertical;
+}
+#txtValue:focus-visible {
+  outline: 2px solid #54dfc2;
+  outline-offset: 1px;
+}
+.relief-pick-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+#reliefPreview {
+  position: static;
+  width: 180px;
+  height: 110px;
+  background: #10151c;
+  border: 1px solid #333b48;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.relief-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+.relief-meta small {
+  color: #9db0c4;
+  text-transform: none;
+  letter-spacing: 0.2px;
+  word-break: break-word;
+}
+.mini-dialog.relief-dialog {
+  width: min(440px, 94vw);
+}
+.preset-row {
+  display: flex;
+  gap: 4px;
+  margin: 6px 0 2px;
+  flex-wrap: wrap;
+}
+.preset-row button {
+  padding: 4px 7px;
+  font-size: 11px;
+  flex: 1;
+}
