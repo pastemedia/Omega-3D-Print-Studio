@@ -103,7 +103,7 @@ try {
   );
   await page.locator("#fresh").click();
   await page.locator("#photoOpen").click();
-  const profile = await page.evaluate(() => {
+  const profilePng = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 100;
     const ctx = canvas.getContext("2d");
@@ -114,7 +114,7 @@ try {
     Array.from({ length: 8 }, (_, i) => ({
       name: "view" + i + ".png",
       mimeType: "image/png",
-      buffer: Buffer.from(profile, "base64"),
+      buffer: Buffer.from(profilePng, "base64"),
     })),
   );
   await page.locator('#photoStatus:has-text("8 views")').waitFor();
