@@ -75,6 +75,9 @@ with sync_playwright() as p:
     page.wait_for_selector('#photoStatus:has-text("12 views")')
     assert not page.is_visible("#photoBase")
     assert page.locator("#photoFrames canvas").nth(2).get_attribute("title")=="3 · angle2.png"
+    thumbs=page.locator("#photoFrames canvas")
+    assert thumbs.nth(1).bounding_box()["x"]>thumbs.first.bounding_box()["x"]
+    assert thumbs.first.bounding_box()["y"]>page.locator("#photoStage").bounding_box()["y"]
     page.select_option("#photoForeground","light")
     page.wait_for_selector('#photoStatus:has-text("View 1")')
     assert page.is_disabled("#photoApply")
