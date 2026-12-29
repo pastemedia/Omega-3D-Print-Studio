@@ -1,3 +1,4 @@
+import { checkOperation } from "./feature-tools.mjs";
 import { settleSketch } from "./sketch-review.mjs";
 import { center, solveSurface, validAnchor } from "./pose.mjs";
 import { relative, solvePose, rotateParts } from "./pose.mjs";
@@ -351,20 +352,11 @@ export function validateFeature(f) {
       Array.isArray(f.operations) && f.operations.length <= 24,
       "Use at most 24 operations.",
     );
-    f.operations.forEach((op, i) => {
-      assert(
-        op &&
-          Object.keys(op).length === 6 &&
-          ["Hole", "Pocket", "Boss"].includes(op.kind) &&
-          typeof op.enabled === "boolean" &&
-          [op.x, op.y, op.diameter, op.depth].every(
-            (v) => Number.isFinite(v) && Math.abs(v) <= 1000,
-          ) &&
-          op.diameter >= 0.1 &&
-          op.depth >= 0.1,
-        "Check operation " + (i + 1) + " coordinates, diameter and depth.",
-      );
-    });
+    const total = f.operations.reduce(
+      (n, op, i) => n + checkOperation(op, i),
+      0,
+    );
+    assert(total <= 128, "Use at most 128 total operation members.");
   }
   const spec = defaults(f.type);
   assert(spec.type === f.type, "Unsupported feature.");
@@ -378,7 +370,7 @@ export function validateFeature(f) {
         "Check " + k + " in millimetres.",
       );
   }
-  if (f.type === "Sketch") solve(f);
+  if (f.type === "Sketch") return solve(f);
   if (f.type === "Fillet") {
     assert(
       ["Vertical", "Top", "Bottom", "All"].includes(f.group),

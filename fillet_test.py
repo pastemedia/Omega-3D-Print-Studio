@@ -90,7 +90,7 @@ with sync_playwright() as p:
     page.locator("#edgeList button").filter(has_text="Bore").first.click()
     page.locator("#edgeList button").filter(has_text="Rim").first.click()
     page.click("#variable summary")
-    expect(page.locator("#edgeSizes input")).to_have_count(2)
+    expect(page.locator("#edgeSizes input")).to_have_count(4)
     page.locator("#edgeSizes input").first.fill("1.5")
     page.locator("#edgeSizes input").last.fill("2")
     page.screenshot(path="dist/Rims.png")

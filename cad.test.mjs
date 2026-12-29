@@ -680,10 +680,8 @@ test("bushing sweeps match analytic volume, preserve bore and reject conflicting
     () => f({ chosen: [chosen[0], rims[0].members[0]], radius }),
     /separately/,
   );
-  assert.throws(
-    () => f({ chosen, radii: { [chosen[0]]: [1, 2] }, radius }),
-    /constant/,
-  );
+  const varied = f({ chosen, radii: { [chosen[0]]: [1, 2] }, radius });
+  assert.ok(valid(project([fromTriangles(k, varied.points)])));
   assert.throws(() => f({ chosen, radius: 20 }), /smaller/);
   const shallow = rimFixture({ ...part("Cylinder"), h: 1 });
   assert.throws(
@@ -1566,4 +1564,136 @@ test("support tool overrides participate in nozzle checks", () => {
     processProfile("", conf, settings, [1]),
     /support_material_interface_extruder = 2/,
   );
+});
+
+const drill = {
+  kind: "Hole",
+  x: 20,
+  y: 15,
+  diameter: 4,
+  depth: 3,
+  enabled: true,
+};
+function deltaVolume(operation) {
+  const feature = defaults("Sketch");
+  function volume() {
+    const body = buildShape(feature);
+    try {
+      return measureVolume(body);
+    } finally {
+      body.delete();
+    }
+  }
+  const before = volume();
+  feature.operations = [operation];
+  return volume() - before;
+}
+for (const [name, change, volume] of [
+  ["side drill", { z: 6, tilt: 90, azimuth: 0 }, -64 * 4 * Math.PI],
+  [
+    "inclined through cut",
+    { z: 6, tilt: 30, azimuth: 25 },
+    (-12 * 4 * Math.PI) / Math.cos(Math.PI / 6),
+  ],
+  [
+    "rotated slot",
+    { section: "Slot", span: 12, spin: 30 },
+    -12 * (32 + 4 * Math.PI),
+  ],
+  [
+    "rectangular pocket",
+    { kind: "Pocket", section: "Rectangle", span: 10, spin: 17 },
+    -120,
+  ],
+  [
+    "side boss",
+    { kind: "Boss", x: 0, z: 6, tilt: -90, azimuth: 0 },
+    12 * Math.PI,
+  ],
+  [
+    "repeated bosses",
+    { kind: "Boss", pattern: "Linear", count: 4, du: 8, dv: 0 },
+    48 * Math.PI,
+  ],
+  [
+    "bolt circle",
+    { pattern: "Polar", count: 6, radius: 10, sweep: 360 },
+    -288 * Math.PI,
+  ],
+  [
+    "partial arc",
+    { pattern: "Polar", count: 3, radius: 8, sweep: -90 },
+    -144 * Math.PI,
+  ],
+])
+  test(name + " matches analytic volume", () =>
+    assert.ok(Math.abs(deltaVolume({ ...drill, ...change }) - volume) < 0.001),
+  );
+test("invalid patterns and missed members identify the failing operation", () => {
+  for (const change of [
+    { pattern: "Linear", count: 2, du: 0, dv: 0 },
+    { tilt: 90 },
+    { section: "Slot", span: 2 },
+    { pattern: "Polar", radius: 4, sweep: 360, count: 65 },
+    { spin: NaN },
+  ])
+    assert.throws(() => deltaVolume({ ...drill, ...change }), /Operation 1/);
+  assert.throws(
+    () => deltaVolume({ ...drill, pattern: "Linear", count: 3, du: 25, dv: 0 }),
+    /member 3/,
+  );
+});
+test("batch drilling matches individual holes through save and slice", () => {
+  const f = defaults("Sketch");
+  f.operations = [{ ...drill, pattern: "Linear", du: 8, dv: 0, count: 4 }];
+  const solid = fromTriangles(k, tessellate(f));
+  solid.feature = f;
+  const reopened = JSON.parse(JSON.stringify(project([solid])));
+  assert.ok(valid(reopened));
+  const job = prepare(reopened, 0.2);
+  assert.ok(layer(job, 1).length >= 5);
+  const missed = structuredClone(f);
+  missed.operations[0].du = 30;
+  assert.throws(() => buildShape(missed), /member 3/);
+});
+test("variable bore and outside fillets are periodic, orientation independent and guarded", () => {
+  for (const rotated of [false, true]) {
+    const cut = rimFixture(part("Bushing"), rotated);
+    const { lines, rims } = cut({});
+    for (const bore of [false, true]) {
+      const id = lines.length + rims.findIndex((r) => r.bore === bore);
+      const run = (a, b) =>
+        fromTriangles(
+          k,
+          cut({ chosen: [id], radius: a, radii: { [id]: [a, b] } }).points,
+        );
+      const volume = (a, b) => measures(mesh(run(a, b)).geometry).volume;
+      const v = volume(1, 2);
+      assert.ok(v < volume(1, 1) && v > volume(2, 2));
+      assert.ok(Math.abs(v - volume(2, 1)) < 0.01);
+      assert.throws(() => run(1, 40), /smaller/);
+    }
+  }
+});
+test("oblique pocket stops at its explicit plane and keeps a closed shell", () => {
+  const change = deltaVolume({
+    ...drill,
+    kind: "Pocket",
+    z: 7,
+    tilt: 25,
+    azimuth: 70,
+  });
+  assert.ok(Math.abs(change + 12 * Math.PI) < 0.001);
+});
+test("history cost limit includes suppressed and repeated members", () => {
+  const f = defaults("Sketch");
+  f.operations = Array(3).fill({
+    ...drill,
+    enabled: false,
+    pattern: "Linear",
+    du: 1,
+    dv: 0,
+    count: 50,
+  });
+  assert.throws(() => validateFeature(f), /128/);
 });

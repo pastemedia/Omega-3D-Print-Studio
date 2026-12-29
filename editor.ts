@@ -238,7 +238,7 @@ export function featureEditor(getKernel, save) {
       ops.length +
       "</summary><p>1 · Base " +
       draft.type +
-      "<br>Local X and Y in mm. Each operation uses the current top Z. Bosses need a flat top.</p>";
+      "<br>Local millimetres. Top follows body height. On an oriented plane, set the XYZ origin, tilt from +Z and azimuth from +X. Bosses grow outward, pockets cut inward. Holes pass through.</p>";
     params.append(panel);
     function button(parent, label, title, action, disabled = false) {
       const b = document.createElement("button");
@@ -277,16 +277,58 @@ export function featureEditor(getKernel, save) {
       button(bar, "×", title + " remove", () => ops.splice(i, 1));
       card.append(bar);
       const grid = document.createElement("div");
-      for (const key of ["x", "y", "diameter", "depth"]) {
-        if (key === "depth" && op.kind === "Hole") continue;
+      function choose(labelText, choices, current, change) {
+        const label = document.createElement("label");
+        label.textContent = labelText;
+        const field = document.createElement("select");
+        field.setAttribute("aria-label", title + " " + labelText);
+        for (const value of choices) field.add(new Option(value, value));
+        field.value = current;
+        field.onchange = () => {
+          const scroll = params.scrollTop;
+          change(field.value);
+          renderFields();
+          invalidate();
+          params.scrollTop = scroll;
+        };
+        label.append(field);
+        grid.append(label);
+      }
+      choose(
+        "Section",
+        ["Circle", "Rectangle", "Slot"],
+        op.section ?? "Circle",
+        (value) => {
+          op.section = value;
+          if (value === "Circle") {
+            delete op.span;
+            delete op.spin;
+          } else {
+            op.span ??= op.diameter * 2;
+            op.spin ??= 0;
+          }
+        },
+      );
+      choose(
+        "Plane",
+        ["Top", "Oriented"],
+        op.z === undefined ? "Top" : "Oriented",
+        (value) => {
+          if (value === "Oriented")
+            Object.assign(op, { z: draft.height ?? 0, tilt: 0, azimuth: 0 });
+          else {
+            delete op.z;
+            delete op.tilt;
+            delete op.azimuth;
+          }
+        },
+      );
+      function number(key, labelText) {
         const label = document.createElement("label");
         const input = document.createElement("input");
-        label.textContent =
-          key === "depth" && op.kind === "Boss"
-            ? "Height"
-            : key[0].toUpperCase() + key.slice(1);
+        label.textContent = labelText;
         input.type = "number";
-        input.step = "any";
+        input.step = key === "count" ? "1" : "any";
         input.value = op[key];
         input.setAttribute("aria-label", title + " " + key);
         input.oninput = () => {
@@ -295,6 +337,48 @@ export function featureEditor(getKernel, save) {
         };
         label.append(input);
         grid.append(label);
+      }
+      number("x", "X");
+      number("y", "Y");
+      if (op.z !== undefined) {
+        number("z", "Z");
+        number("tilt", "Tilt · °");
+        number("azimuth", "Azimuth · °");
+      }
+      number("diameter", op.span === undefined ? "Diameter" : "Width");
+      if (op.span !== undefined) {
+        number("span", "Length");
+        number("spin", "Rotation · °");
+      }
+      if (op.kind !== "Hole")
+        number("depth", op.kind === "Boss" ? "Height" : "Depth");
+      choose(
+        "Pattern",
+        ["Single", "Linear", "Polar"],
+        op.pattern ?? "Single",
+        (value) => {
+          for (const key of ["pattern", "count", "du", "dv", "radius", "sweep"])
+            delete op[key];
+          if (value === "Linear")
+            Object.assign(op, { pattern: value, count: 2, du: 12, dv: 0 });
+          if (value === "Polar")
+            Object.assign(op, {
+              pattern: value,
+              count: 4,
+              radius: 10,
+              sweep: 360,
+            });
+        },
+      );
+      if (op.pattern) {
+        number("count", "Count");
+        if (op.pattern === "Linear") {
+          number("du", "Step U");
+          number("dv", "Step V");
+        } else {
+          number("radius", "Pitch radius");
+          number("sweep", "Sweep · °");
+        }
       }
       card.append(grid);
       panel.append(card);

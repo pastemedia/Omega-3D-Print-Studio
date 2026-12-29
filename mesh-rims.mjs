@@ -83,9 +83,9 @@ export function findRims(edges) {
   return rims;
 }
 
-export function cutRim(k, body, rim, r) {
+export function cutRim(k, body, rim, r, opposite = r) {
   const { members, center, axis, radial, radius: R, direction: d } = rim;
-  if (r >= R)
+  if (Math.max(r, opposite) >= R)
     throw Error("Choose a fillet radius smaller than the rim radius.");
   const n = members.length;
   const profile = [];
@@ -101,17 +101,31 @@ export function cutRim(k, body, rim, r) {
     .makeBasis(radial, axis.clone().cross(radial), axis)
     .setPosition(center);
   const sweep = k.Manifold.revolve([profile], k.forDivisions(n, 360));
-  let tool, result;
+  let variable, tool, result;
+  const mean = (r + opposite) / 2,
+    amplitude = (r - opposite) / 2;
   try {
-    tool = sweep.transform(frame.elements);
+    // Smooth periodic interpolation, with zero slope at both diameter ends.
+    if (r !== opposite)
+      variable = sweep.warp((p) => {
+        const length = Math.hypot(p[0], p[1]);
+        const scale = (mean + (amplitude * p[0]) / length) / r;
+        const radialScale = (R + (length - R) * scale) / length;
+        p[0] *= radialScale;
+        p[1] *= radialScale;
+        p[2] *= scale;
+      });
+    tool = (variable ?? sweep).transform(frame.elements);
     result = body.subtract(tool);
     // Integrate the annular area removed by the quarter-circle at each height.
+    // Angular averages of radius squared and cubed for the cosine profile.
+    const second = mean ** 2 + amplitude ** 2 / 2;
+    const third = mean ** 3 + 1.5 * mean * amplitude ** 2;
     const expected =
       n *
       Math.sin((2 * Math.PI) / n) *
-      r *
-      r *
-      (R * (1 - Math.PI / 4) - (d * r * (5 / 3 - Math.PI / 2)) / 2);
+      (R * second * (1 - Math.PI / 4) -
+        (d * third * (5 / 3 - Math.PI / 2)) / 2);
     const removed = body.volume() - result.volume();
     if (!(removed > 0) || Math.abs(removed - expected) > expected * 0.01)
       throw Error(
@@ -123,6 +137,7 @@ export function cutRim(k, body, rim, r) {
     throw error;
   } finally {
     tool?.delete();
+    variable?.delete();
     sweep.delete();
   }
 }

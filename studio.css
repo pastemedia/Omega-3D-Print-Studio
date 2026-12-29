@@ -1395,3 +1395,10 @@ button {
   grid-column: 1 / -1;
   color: #afc2d5;
 }
+.operation > div {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.operation label, .operation select, .operation input[type="number"] {
+  min-width: 0;
+  width: 100%;
+}

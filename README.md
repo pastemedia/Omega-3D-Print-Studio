@@ -1,6 +1,18 @@
-# Omega 3D Print Studio Pro 1.58.0
+# Omega 3D Print Studio Pro 1.59.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.58.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.59.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Oriented CAD operations in 1.59
+
+Open **Feature history** in Sketch, Fillet, Sweep or Loft. Holes, pockets and bosses accept circular, rectangular and rounded slot sections. Slot length includes the two rounded ends. Set **Rotation** to turn the section in its plane.
+
+**Top** follows the previous solid's highest local Z. **Oriented** sets an explicit local XYZ origin. Tilt starts at +Z and turns toward +X at zero azimuth. Azimuth rotates that frame around Z. To drill from the right, set tilt to 90° and azimuth to 0°. A through cut follows the full axis. A pocket extends inward from the plane and a boss extends outward. For a side boss, place the origin on the intended contact face.
+
+**Linear** repeats along the plane's U and V axes. **Polar** treats the origin as the pattern centre and rotates each section with the pattern. Full circles omit the duplicate endpoint. Partial arcs include both ends. Negative sweeps reverse direction. All copies use the same starting plane. Limits are 24 editable steps, 64 members per pattern and 128 members overall, including suppressed steps.
+
+![Six tilted slots in an editable polar pattern](docs/oriented-pattern.png)
+
+For a variable **Mesh fillet** on a recognized circular rim or bore, use the displayed local start point and enter the radius there and at the opposite point. A cosine curve blends the radii continuously around both halves. Leave the second box empty for a uniform fillet. Check clearance at the wider end. The volume guard can reject challenging blends, especially on coarse meshes.
 
 ## Design and slicing updates in 1.58
 
@@ -282,7 +294,7 @@ Use equal radii or leave the corner unselected if an exact dimension must be mai
 
 ## Round a rim or bore in 1.18
 
-Choose **Bushing**, then **Mesh fillet**. The **Circular edges** list shows the two outside rims and the two bore openings. Each entry shows the diameter and the centre in local XYZ coordinates. Pick an opening in the list or click its outline. The full loop turns amber. Expand **Individual radii** to give each selected loop its own constant radius. For example, try 1.5 mm on the bore and 2 mm on the outside rim at the same Z. Choose **Apply to mesh** and inspect the result in layer preview. Undo returns to the original parametric part.
+Choose **Bushing**, then **Mesh fillet**. The **Circular edges** list shows the two outside rims and the two bore openings. Each entry shows the diameter and the centre in local XYZ coordinates. Pick an opening in the list or click its outline. The full loop turns amber. Expand **Individual radii** to give each selected loop its own radius or a pair of opposite radii. For example, try 1.5 mm on the bore and 2 mm on the outside rim at the same Z. Choose **Apply to mesh** and inspect the result in layer preview. Undo returns to the original parametric part.
 
 ![Bushing with one outer rim and one bore opening selected](docs/circular-fillet.png)
 
@@ -358,7 +370,7 @@ The sketch solver rejects unresolved or crossing profiles. It supports one polyg
 
 ![Feature history for a bored cylindrical boss](docs/feature-history.png)
 
-Open **Feature history** inside Sketch, Fillet, Sweep or Loft. Add up to 24 cylindrical operations to a base feature. Enter X and Y in the original local sketch plane. Each operation follows local Z and uses the highest point of the preceding result.
+Open **Feature history** inside Sketch, Fillet, Sweep or Loft. Add up to 24 operations to a base feature. The following examples use the default Top plane.
 
 - **Boss** adds material above a flat top. Choose coordinates that touch the top face.
 - **Hole** cuts through the entire body, including previous bosses.

@@ -157,4 +157,33 @@ with sync_playwright() as p:
     assert b'CYLINDRICAL_SURFACE' in step.value.path().read_bytes()
     page.click('#commitFeature')
     assert json.loads(save())['parts'][0]['feature']['operations'][0]['enabled']
+    page.click('#fresh')
+    page.click('#Sketch')
+    page.click('.operations summary')
+    page.get_by_label('Add Hole').click()
+    def field(key):
+        return page.get_by_label("Operation 1 "+key, exact=True)
+    field("Section").select_option("Slot")
+    field("diameter").fill("3")
+    field("span").fill("7")
+    field("Plane").select_option("Oriented")
+    field("z").fill("6")
+    field("tilt").fill("10")
+    field("x").fill("24")
+    field("y").fill("20")
+    field("Pattern").select_option("Polar")
+    field("count").fill("6")
+    page.click("#rebuild")
+    page.wait_for_selector("#commitFeature:enabled")
+    with page.expect_download() as step:
+        page.click("#stepOut")
+    assert b"CYLINDRICAL_SURFACE" in step.value.path().read_bytes()
+    page.screenshot(path="dist/OrientedPattern.png")
+    page.click("#commitFeature")
+    data=save()
+    page.click("#fresh")
+    page.set_input_files("#file",dict(name="pattern.omega3d",mimeType="application/json",buffer=data))
+    page.click(".revise")
+    assert field("tilt").input_value()=="10" and field("count").input_value()=="6"
+    assert field("Section").input_value()=="Slot"
     browser.close()

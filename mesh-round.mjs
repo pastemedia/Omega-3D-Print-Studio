@@ -86,7 +86,8 @@ export function meshRoundSession(k, points) {
     if (!chosen)
       return {
         corners: corners.map((c) => c.ids),
-        rims: rims.map(({ members, radius, direction, center }) => ({
+        rims: rims.map(({ members, radius, direction, center, radial }) => ({
+          start: center.clone().addScaledVector(radial, radius).toArray(),
           center: center.toArray(),
           members,
           radius,
@@ -125,12 +126,10 @@ export function meshRoundSession(k, points) {
           throw Error("Use positive radii.");
         if (i >= edges.length) {
           const rim = rims[i - edges.length];
-          if (r !== s)
-            throw Error("Use a constant radius around a circular edge.");
           if (rim.members.some((id) => chosen.includes(id)))
             throw Error("Select the rim or its segments separately.");
           const previous = body;
-          body = own(cutRim(k, body, rim, r));
+          body = own(cutRim(k, body, rim, r, s));
           owned.splice(owned.indexOf(previous), 1);
           previous.delete();
           continue;

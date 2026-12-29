@@ -2425,6 +2425,8 @@ function roundEdges(direct) {
         position.textContent =
           "XYZ  " + rim.center.map((v) => Number(v.toFixed(2))).join(" / ");
         position.title = "Centre in local coordinates (mm)";
+        position.textContent +=
+          " · Start " + rim.start.map((v) => Number(v.toFixed(2))).join(" / ");
         b.append(position);
       }
       b.dataset.edge = i;
@@ -2470,11 +2472,17 @@ function roundEdges(direct) {
         row.append(
           (direct ? (inside[i] ? "Inside " : "Outside ") : "Edge ") + (i + 1),
         );
-      for (const k of rim ? [0] : [0, 1]) {
+      for (const k of [0, 1]) {
         const field = document.createElement("input");
         field.type = "number";
         field.step = ".1";
-        field.placeholder = rim ? "Radius" : k ? "End" : "Start";
+        field.placeholder = rim
+          ? k
+            ? "Opposite"
+            : "Radius"
+          : k
+            ? "End"
+            : "Start";
         field.setAttribute(
           "aria-label",
           (rim ? row.firstChild.textContent : "Edge " + (i + 1)) +
@@ -2702,7 +2710,8 @@ function roundEdges(direct) {
           i,
           [0, 1].map(
             (k) =>
-              radii[i]?.[i >= edgeCount ? 0 : k] ??
+              radii[i]?.[k] ??
+              (i >= edgeCount ? radii[i]?.[0] : undefined) ??
               $("edgeRadius").valueAsNumber,
           ),
         ]),
