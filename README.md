@@ -10,6 +10,8 @@ Open **Feature history** in Sketch, Fillet, Sweep or Loft. Holes, pockets and bo
 
 **Linear** repeats along the plane's U and V axes. **Polar** treats the origin as the pattern centre and rotates each section with the pattern. Full circles omit the duplicate endpoint. Partial arcs include both ends. Negative sweeps reverse direction. All copies use the same starting plane. Limits are 24 editable steps, 64 members per pattern and 128 members overall, including suppressed steps.
 
+Try the [editable six-slot project](examples/Oriented-slots.omega3d) or [STEP solid](examples/Oriented-slots.step). In the Omega project, select the part and choose **Edit Sketch**. The sample uses six 7 × 3 mm slots, 10° tilt and a 10 mm pitch radius. STEP contains the resulting solid. Keep the Omega project to revise the pattern.
+
 ![Six tilted slots in an editable polar pattern](docs/oriented-pattern.png)
 
 For a variable **Mesh fillet** on a recognized circular rim or bore, use the displayed local start point and enter the radius there and at the opposite point. A cosine curve blends the radii continuously around both halves. Leave the second box empty for a uniform fillet. Check clearance at the wider end. The volume guard can reject challenging blends, especially on coarse meshes.
@@ -703,7 +705,7 @@ Run `npm run test:printers -- /path/to/prusa-slicer-console.exe` to exercise all
 
 Append `--report new-file.json` to the native command to save the results. Run `npm run test:printers -- --report preview.json` for preview checks alone. Both commands refuse to overwrite an existing report.
 
-[Recorded 1.58.0 results under Wine](docs/printer-checks-1.58.0.json) cover ten presets. Never print the synthetic fixtures.
+[Recorded 1.59.0 results under Wine](docs/printer-checks-1.59.0.json) cover ten presets. Never print the synthetic fixtures.
 
 | Configurations | Software evidence |
 | --- | --- |

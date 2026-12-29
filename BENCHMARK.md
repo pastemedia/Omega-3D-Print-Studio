@@ -801,3 +801,28 @@ The dedicated tool cases require a wipe tower, positive purge and recorded suppo
 [Windows Server 2025 run 52425214417](https://github.com/pastemedia/Omega-3D-Print-Studio/actions/runs/52425214417) reproduced these support counts, passed 421 Node tests and 47 negative policy cases, upgraded 1.57.0 to 1.58.0, verified 1,193 installed files, loaded two parts offline, exported 24 triangles, previewed layers and passed installed native slicing. Both saved project copies survived removal. The separately packaged Linux-hosted Windows preview matched its own 1,195 staged files.
 
 My overall release readiness estimate remains 9.0/10 before and after this update. Test coverage rose from 413 to 421 automated Node cases. The test certificate, software renderer and synthetic jobs leave publisher trust, GPU performance and physical print quality unverified.
+
+### Oriented CAD and rebuild performance in 1.59
+
+The reference geometry is a 12 mm extrusion of a 64 × 42 mm rectangle with a 26 × 18 mm triangular corner removed. Six 7 × 3 mm rounded slots pass through the body at 10° from vertical. Run `node cad-print-check.mjs` to recreate the [project](examples/Oriented-slots.omega3d) and [STEP solid](examples/Oriented-slots.step). The analytic volume is 28,053.8822 mm³. Open Cascade agreed within 0.001 mm³. Reimporting the STEP file as triangles yielded one solid of 28,058.2955 mm³, a 0.016% difference. That comparison includes tessellation error. It measures geometry, not physical print accuracy.
+
+Supply the absolute PrusaSlicer console path as the first argument to run synthetic slicing. All 60 layers of the inclined slot pattern and all 100 layers of a bushing with four 1–2 mm variable fillets had paths under Wine. Never send these synthetic jobs to a printer.
+
+#### Timing
+
+Run the same `cad-benchmark.mjs` script against a502e43 and ea39df1 with matching dependencies. It drills 18 separate 4 mm bores through the same sketch, verifies analytical volume after each rebuild, discards one warm-up and reports the median of seven measurements. Three fresh processes per revision ran in old/new, new/old, old/new order on the same Linux workspace with other build activity. Timings include shape construction, final volume inspection and disposal.
+
+| Revision | Three run medians in ms | Median in ms |
+| --- | --- | ---: |
+| 1.58 | 355.3, 300.4, 328.0 | 328.0 |
+| 1.59 | 256.8, 101.6, 125.1 | 125.1 |
+
+This workload took 61.9% less time by the median of run medians. Timing varied with load. The optimization applies to leading groups of at least three disjoint vertical through-bores in extruded sketches. A mismatch in expected volume or solid count triggers individual checks. Other histories retain sequential operations with cached volumes. No general speedup is assumed for arbitrary CAD.
+
+#### Scope and remaining limits
+
+Feature history still requires one connected result. The oriented plane uses explicit local coordinates and angles. It does not track changing imported face IDs. Variable circular fillets require a recognized right-angle polygonal rim or bore, with a smooth periodic change between opposite radii. Arbitrary freeform junctions, self-intersecting blends and invalid solids remain outside the verified scope. Production qualification also requires physical printer trials, hardware graphics checks and trusted publisher signing.
+
+[Windows Server 2025 run 52428157950](https://github.com/pastemedia/Omega-3D-Print-Studio/actions/runs/52428157950) passed 434 Node tests, nine Python tests and 47 negative release checks. The test-signed upgrade from 1.58 to 1.59 matched 1,193 files. The installed app opened the sample offline, exported STL, generated a layer preview and passed native slicing. Uninstall preserved both project copies. The separately built local installer matched all 1,195 files in its own staging tree.
+
+My CAD assessment rose from 8.3 to 9.0 out of 10 based on the new editable operations, geometry checks and timing results. Release readiness remains 9.0 out of 10. These are engineering judgments. A 9.5 rating for the product would require further evidence and broader geometry coverage.
