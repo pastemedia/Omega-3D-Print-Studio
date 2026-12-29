@@ -1,4 +1,20 @@
-import * as T from "three";
+import {
+  Box3,
+  BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
+  ConeGeometry,
+  CylinderGeometry,
+  ExtrudeGeometry,
+  Float32BufferAttribute,
+  Mesh,
+  MeshStandardMaterial,
+  Path,
+  Shape,
+  SphereGeometry,
+  TorusGeometry,
+  Vector3,
+} from "three";
 import { deflateSync, inflateSync } from "fflate";
 const meshCache = new WeakMap();
 function toBase64(bytes) {
@@ -281,8 +297,8 @@ function vase(twist) {
     const k = (i + 1) % n;
     indices.push(end, k, i, end + 1, end - n + i, end - n + k);
   }
-  const g = new T.BufferGeometry();
-  g.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+  const g = new BufferGeometry();
+  g.setAttribute("position", new Float32BufferAttribute(vertices, 3));
   g.setIndex(indices);
   g.computeVertexNormals();
   return g;
@@ -291,9 +307,9 @@ export function mesh(o) {
   const g = {
     Solid: () => {
       const { vertices, faces } = unpackMesh(o);
-      const g = new T.BufferGeometry();
-      g.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
-      g.setIndex(new T.BufferAttribute(faces, 1));
+      const g = new BufferGeometry();
+      g.setAttribute("position", new Float32BufferAttribute(vertices, 3));
+      g.setIndex(new BufferAttribute(faces, 1));
       const flat = g.toNonIndexed();
       flat.computeVertexNormals();
       return flat;
@@ -305,12 +321,12 @@ export function mesh(o) {
     HexNut: () => ((o.pitch || 0) > 0 ? buildThreadedHexNut(o) : extrude(o)),
     Bolt: () => buildBolt(o),
     Bracket: () => extrude(o),
-    Box: () => new T.BoxGeometry(),
+    Box: () => new BoxGeometry(),
     Cylinder: () =>
-      new T.CylinderGeometry(0.5, 0.5, 1, 80).rotateX(Math.PI / 2),
-    Sphere: () => new T.SphereGeometry(0.5, 64, 32),
-    Cone: () => new T.ConeGeometry(0.5, 1, 80).rotateX(Math.PI / 2),
-    Ring: () => new T.TorusGeometry(0.36, 0.14, 32, 80),
+      new CylinderGeometry(0.5, 0.5, 1, 80).rotateX(Math.PI / 2),
+    Sphere: () => new SphereGeometry(0.5, 64, 32),
+    Cone: () => new ConeGeometry(0.5, 1, 80).rotateX(Math.PI / 2),
+    Ring: () => new TorusGeometry(0.36, 0.14, 32, 80),
     Vase: () => vase(o.twist),
   }[o.kind]();
   if (o.kind === "Gear" && Math.abs(o.w - o.d) < 1e-6) {
@@ -320,12 +336,12 @@ export function mesh(o) {
     g.scale(1, 1, o.h / (bb.max.z - bb.min.z));
   } else {
     g.center();
-    const s = g.boundingBox.getSize(new T.Vector3());
+    const s = g.boundingBox.getSize(new Vector3());
     g.scale(o.w / s.x, o.d / s.y, o.h / s.z);
   }
-  const obj = new T.Mesh(
+  const obj = new Mesh(
     g,
-    new T.MeshStandardMaterial({ color: o.color, roughness: 0.48 }),
+    new MeshStandardMaterial({ color: o.color, roughness: 0.48 }),
   );
   obj.rotation.set(
     ((o.rx || 0) * Math.PI) / 180,
@@ -335,13 +351,13 @@ export function mesh(o) {
   );
   obj.position.set(o.x, o.y, 0);
   obj.updateMatrixWorld();
-  const box = new T.Box3().setFromObject(obj, true);
+  const box = new Box3().setFromObject(obj, true);
   obj.position.z = o.z - box.min.z;
   obj.updateMatrixWorld();
   return obj;
 }
 export function check(objects, [w, d, h]) {
-  const boxes = objects.map((o) => new T.Box3().setFromObject(o, true));
+  const boxes = objects.map((o) => new Box3().setFromObject(o, true));
   if (!boxes.length) return "Empty plate";
   if (
     boxes.some(
@@ -573,8 +589,8 @@ function buildBolt(o) {
       tri(cTop, prevRing[i], prevRing[j]);
     }
   }
-  const g = new T.BufferGeometry();
-  g.setAttribute("position", new T.Float32BufferAttribute(verts, 3));
+  const g = new BufferGeometry();
+  g.setAttribute("position", new Float32BufferAttribute(verts, 3));
   g.setIndex(faces);
   g.computeVertexNormals();
   return g;
@@ -649,15 +665,15 @@ function buildThreadedHexNut(o) {
     tri(rOutTop[i], rOutTop[j], rInTop[j]);
     tri(rOutTop[i], rInTop[j], rInTop[i]);
   }
-  const g = new T.BufferGeometry();
-  g.setAttribute("position", new T.Float32BufferAttribute(verts, 3));
+  const g = new BufferGeometry();
+  g.setAttribute("position", new Float32BufferAttribute(verts, 3));
   g.setIndex(faces);
   g.computeVertexNormals();
   return g;
 }
 
 function extrude(o) {
-  const shape = new T.Shape(),
+  const shape = new Shape(),
     a = o.w / 2,
     b = o.d / 2,
     r = o.radius;
@@ -665,7 +681,7 @@ function extrude(o) {
   const tol = o.holeTol || 0;
   const circum = 1 / Math.cos(Math.PI / 64);
   function drill(x, y, diameter = o.bore) {
-    const path = new T.Path();
+    const path = new Path();
     path.absarc(x, y, ((diameter + tol) * circum) / 2, 0, Math.PI * 2, true);
     shape.holes.push(path);
   }
@@ -680,7 +696,7 @@ function extrude(o) {
     shape.lineTo(t, h);
     shape.lineTo(0, h);
     shape.closePath();
-    const g = new T.ExtrudeGeometry(shape, {
+    const g = new ExtrudeGeometry(shape, {
       depth: Math.max(0.2, o.d - 2 * bev),
       curveSegments: 16,
       bevelEnabled: bev > 0,
@@ -777,7 +793,7 @@ function extrude(o) {
   }
   const helix = o.kind === "Gear" ? o.helix || 0 : 0;
   const depth = Math.max(0.2, o.h - 2 * bev);
-  const g = new T.ExtrudeGeometry(shape, {
+  const g = new ExtrudeGeometry(shape, {
     depth,
     steps: Math.abs(helix) > 0.01 ? 16 : 1,
     curveSegments: 64,
@@ -841,7 +857,7 @@ function validSolid(o, depth = 0) {
     if (!Number.isFinite(v[i]) || Math.abs(v[i]) > 3000) return false;
   for (let i = 0; i < f.length; i++)
     if (!Number.isInteger(f[i]) || f[i] < 0 || f[i] >= vertCount) return false;
-  const size = new T.Box3().setFromArray(v).getSize(new T.Vector3());
+  const size = new Box3().setFromArray(v).getSize(new Vector3());
   return Math.min(size.x, size.y, size.z) > 0.0001;
 }
 const analysisCache = new WeakMap();
@@ -864,12 +880,12 @@ export function analyzePart(o) {
   const pos = g.attributes.position;
   const idx = g.index;
   const triCount = Math.round((idx ? idx.count : pos.count) / 3);
-  const v0 = new T.Vector3(),
-    v1 = new T.Vector3(),
-    v2 = new T.Vector3();
-  const e1 = new T.Vector3(),
-    e2 = new T.Vector3(),
-    n = new T.Vector3();
+  const v0 = new Vector3(),
+    v1 = new Vector3(),
+    v2 = new Vector3();
+  const e1 = new Vector3(),
+    e2 = new Vector3(),
+    n = new Vector3();
   const edges = new Map();
   const vid = (p) =>
     Math.round(p.x * 1000) +

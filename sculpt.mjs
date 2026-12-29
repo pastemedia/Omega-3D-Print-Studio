@@ -1,4 +1,10 @@
-import * as T from "three";
+import {
+  Box3,
+  BoxGeometry,
+  CylinderGeometry,
+  IcosahedronGeometry,
+  Vector3,
+} from "three";
 import { mesh, part, packMesh } from "./model.mjs";
 
 const round3 = (n) => Math.round(n * 1000) / 1000 || 0;
@@ -45,9 +51,9 @@ function extractLocalWelded(o) {
 }
 
 function packLocalToSolid(o, vertices, faces, extraRecipe = null) {
-  const box = new T.Box3().setFromArray(vertices);
-  const size = box.getSize(new T.Vector3());
-  const center = box.getCenter(new T.Vector3());
+  const box = new Box3().setFromArray(vertices);
+  const size = box.getSize(new Vector3());
+  const center = box.getCenter(new Vector3());
   const outVerts = new Float32Array(vertices.length);
   for (let i = 0; i < vertices.length; i += 3) {
     outVerts[i] = vertices[i] - center.x;
@@ -381,8 +387,8 @@ export function bevelEdgesSolid(kernel, o, amount = 1.5, mode = "chamfer") {
     });
   }
 
-  const box = new T.Box3().setFromArray(orig.vertices);
-  const size = box.getSize(new T.Vector3());
+  const box = new Box3().setFromArray(orig.vertices);
+  const size = box.getSize(new Vector3());
   const diag = Math.hypot(size.x, size.y, size.z);
   const targetEdge = Math.max(
     mode === "fillet" ? amt * 0.65 : amt * 0.95,
@@ -525,11 +531,11 @@ export function bevelEdgesSolid(kernel, o, amount = 1.5, mode = "chamfer") {
 export function createSculptBase(shape = "sphere", size = 50, detail = 3) {
   let g;
   if (shape === "cube") {
-    g = new T.BoxGeometry(size, size, size);
+    g = new BoxGeometry(size, size, size);
   } else if (shape === "bust") {
-    g = new T.CylinderGeometry(size * 0.36, size * 0.44, size * 1.15, 16, 4);
+    g = new CylinderGeometry(size * 0.36, size * 0.44, size * 1.15, 16, 4);
   } else {
-    g = new T.IcosahedronGeometry(size * 0.5, 1);
+    g = new IcosahedronGeometry(size * 0.5, 1);
   }
   const posAttr = g.attributes.position;
   const idxAttr = g.index;
@@ -578,9 +584,9 @@ export function createSculptBase(shape = "sphere", size = 50, detail = 3) {
       verts[i + 2] = y;
     }
   }
-  const box = new T.Box3().setFromArray(verts);
-  const sz = box.getSize(new T.Vector3());
-  const ctr = box.getCenter(new T.Vector3());
+  const box = new Box3().setFromArray(verts);
+  const sz = box.getSize(new Vector3());
+  const ctr = box.getCenter(new Vector3());
   for (let i = 0; i < verts.length; i += 3) {
     verts[i] -= ctr.x;
     verts[i + 1] -= ctr.y;
@@ -607,8 +613,8 @@ export function createSculptBase(shape = "sphere", size = 50, detail = 3) {
 export function remeshForSculpt(kernel, o, targetTris = 3000) {
   const orig = extractLocalWelded(o);
   if (orig.faces.length / 3 >= targetTris) return o;
-  const box = new T.Box3().setFromArray(orig.vertices);
-  const size = box.getSize(new T.Vector3());
+  const box = new Box3().setFromArray(orig.vertices);
+  const size = box.getSize(new Vector3());
   const areaEst = 2 * (size.x * size.y + size.y * size.z + size.z * size.x);
   const targetEdge = Math.max(0.8, Math.sqrt((areaEst / targetTris) * 2.3));
   const mData = new kernel.Mesh({

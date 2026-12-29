@@ -21,7 +21,7 @@ Icon "../studio.ico"
 OutFile "Omega3D-{version}-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\{name}"
 RequestExecutionLevel user
-SetCompressor zlib
+SetCompressor /SOLID lzma
 !include "x64.nsh"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Omega3DPrintStudioPro"
 Page instfiles

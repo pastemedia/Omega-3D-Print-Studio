@@ -1,4 +1,9 @@
-import * as T from "three";
+import {
+  Box3,
+  ExtrudeGeometry,
+  Matrix4,
+  Vector3,
+} from "three";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { SVGLoader } from "three/addons/loaders/SVGLoader.js";
@@ -93,9 +98,9 @@ export function weldGeometry(positions, rawIndices) {
 export function buildSolidPart(vertices, faces, name, color = "#47cdb6") {
   if (vertices.length < 12 || faces.length < 12)
     throw Error("Mesh contains too few triangles.");
-  const box = new T.Box3().setFromArray(vertices);
-  let size = box.getSize(new T.Vector3());
-  let center = box.getCenter(new T.Vector3());
+  const box = new Box3().setFromArray(vertices);
+  let size = box.getSize(new Vector3());
+  let center = box.getCenter(new Vector3());
   if (
     !Number.isFinite(size.x + size.y + size.z) ||
     Math.min(size.x, size.y, size.z) <= 0
@@ -145,7 +150,7 @@ export function buildSolidPart(vertices, faces, name, color = "#47cdb6") {
 function collectObjectMesh(obj) {
   obj.updateMatrixWorld(true);
   const positions = [];
-  const tmp = new T.Vector3();
+  const tmp = new Vector3();
   obj.traverse((child) => {
     if (!child.isMesh || !child.geometry?.attributes?.position) return;
     const g = child.geometry;
@@ -165,7 +170,7 @@ function parse3MFTransform(str) {
   if (!str) return null;
   const nums = str.trim().split(/\s+/).map(Number);
   if (nums.length !== 12 || nums.some((n) => !Number.isFinite(n))) return null;
-  return new T.Matrix4().set(
+  return new Matrix4().set(
     nums[0],
     nums[3],
     nums[6],
@@ -298,7 +303,7 @@ function parse3MF(arrayBuffer, fallbackName) {
     if (!entry) return null;
     if (entry.type === "mesh") {
       const base = outVerts.length / 3;
-      const v = new T.Vector3();
+      const v = new Vector3();
       for (let i = 0; i < entry.verts.length; i += 3) {
         v.set(entry.verts[i], entry.verts[i + 1], entry.verts[i + 2]);
         if (mat) v.applyMatrix4(mat);
@@ -364,10 +369,10 @@ function parseSVG(arrayBuffer, fallbackName) {
   const text = new TextDecoder().decode(arrayBuffer);
   const data = new SVGLoader().parse(text);
   const positions = [];
-  const tmp = new T.Vector3();
+  const tmp = new Vector3();
   for (const path of data.paths) {
     for (const shape of SVGLoader.createShapes(path)) {
-      const g = new T.ExtrudeGeometry(shape, {
+      const g = new ExtrudeGeometry(shape, {
         depth: 4,
         curveSegments: 16,
         bevelEnabled: false,
@@ -457,7 +462,7 @@ export function export3MF(project, objects, printMeta = {}) {
     .join("\n");
   const objBlocks = [];
   const itemBlocks = [];
-  const tmp = new T.Vector3();
+  const tmp = new Vector3();
   objects.forEach((meshObj, i) => {
     const p = project.parts[i];
     meshObj.updateMatrixWorld(true);

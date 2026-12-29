@@ -1,0 +1,107 @@
+name: Release Installers
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Test & Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --check main.cjs
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --omit=dev
+
+  build:
+    name: Build (${{ matrix.label }})
+    needs: test
+    fail-fast: false
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows x64
+            cmd: npx electron-builder --win nsis zip --x64 --publish never
+            web_zip: false
+          - os: ubuntu-latest
+            label: Linux x64 + Offline Web
+            cmd: npx electron-builder --linux AppImage deb --x64 --publish never
+            web_zip: true
+          - os: macos-latest
+            label: macOS arm64/x64
+            cmd: npx electron-builder --mac dmg zip --arm64 --x64 --publish never
+            web_zip: false
+    runs-on: ${{ matrix.os }}
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: ${{ matrix.cmd }}
+      - name: Build Offline Web ZIP
+        if: matrix.web_zip
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          mkdir -p dist/web-stage
+          cp index.html studio.css bundle.js slicer.js studio.ico studio.png NOTICES.txt THREE-LICENSE.txt MANIFOLD-LICENSE.txt README.md dist/web-stage/
+          (cd dist/web-stage && zip -9 -r "../Omega3D-${VERSION}-Web-Offline.zip" .)
+          rm -rf dist/web-stage
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.os }}
+          if-no-files-found: error
+          path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.zip
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          ls -lh
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            VERSION=$(node -p "require('./package.json').version")
+            TAG="v${VERSION}"
+          fi
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "Omega 3D Print Studio Pro $TAG" --generate-notes
+          gh release upload "$TAG" release-assets/* --clobber

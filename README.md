@@ -4,6 +4,16 @@ Standalone offline 3D CAD, organic sculpting, multi-material print prep, and FDM
 
 Start with the twisted vase, choose **New** for a blank plate, create **+ 3D Text**, **+ Relief**, **+ Sketch** (with numeric `(X, Y, Fillet R)` table + **constraint solver**), **+ Loft**, **+ Pipe**, **+ Cyl Wrap**, **+ Sculpt**, or **+ Calibrate**, or import `.stl`, `.obj`, `.3mf`, `.svg`, **`.step` / `.stp`**, or `.png`/`.jpg`/`.webp` images via **Import 3D** or drag-and-drop. Organize multi-part jobs across **Multi-Plate tabs** (`+`, up to 10 plates) and assign **4-slot AMS filaments** + **height color swaps (`M600` / `T`)**.
 
+## Installers & Downloads
+
+Download the latest unsigned offline builds from [GitHub Releases](https://github.com/pastemedia/Omega-3D-Print-Studio/releases):
+
+- **Windows (x64):** `Omega3D-1.0.0-Setup.exe` (NSIS user installer) or `Omega3D-1.0.0-win-x64.zip` (portable)
+- **Linux (x64):** `Omega3D-1.0.0-linux-x64.AppImage` or `Omega3D-1.0.0-linux-x64.deb`
+- **macOS (arm64 / x64):** `Omega3D-1.0.0-mac-arm64.dmg` / `Omega3D-1.0.0-mac-x64.dmg` (or portable `.zip`)
+- **Offline Web App:** `Omega3D-1.0.0-Web-Offline.zip` (serve locally via any static HTTP server)
+- Verify downloads with `SHA256SUMS.txt`. All desktop builds run with Electron sandboxing, strict CSP, and outbound HTTP/WS requests blocked.
+
 ## What's new in v1.0.0 (Pro Suite)
 
 1. **Parametric CAD Pro & ISO STEP AP214 I/O:**

@@ -16,7 +16,36 @@ init({ wasmBinary })
     kernel = m;
   })
   .catch(console.error);
-import * as T from "three";
+import {
+  Box3,
+  BoxGeometry,
+  BoxHelper,
+  BufferAttribute,
+  BufferGeometry,
+  DirectionalLight,
+  DoubleSide,
+  Euler,
+  Float32BufferAttribute,
+  Group,
+  HemisphereLight,
+  Line,
+  LineBasicMaterial,
+  LineSegments,
+  Matrix3,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  Quaternion,
+  Raycaster,
+  RingGeometry,
+  Scene,
+  SphereGeometry,
+  Vector2,
+  Vector3,
+  WebGLRenderer,
+} from "three";
+import type { Intersection, Material } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
@@ -147,19 +176,19 @@ async function idbGet(): Promise<{ snap: string; ts: number } | null> {
 }
 
 const main = document.querySelector("main")!;
-const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
+const renderer = new WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 main.append(renderer.domElement);
-const scene = new T.Scene(),
-  camera = new T.PerspectiveCamera(38, 1, 0.1, 10000);
+const scene = new Scene(),
+  camera = new PerspectiveCamera(38, 1, 0.1, 10000);
 camera.up.set(0, 0, 1);
 const control = new OrbitControls(camera, renderer.domElement);
-const plate = new T.Group(),
-  objects = new T.Group(),
-  overlay = new T.Group(),
-  measureGroup = new T.Group();
-const sun = new T.DirectionalLight(0xfff6e8, 2.4),
-  rim = new T.DirectionalLight(0xc2ecff, 2);
+const plate = new Group(),
+  objects = new Group(),
+  overlay = new Group(),
+  measureGroup = new Group();
+const sun = new DirectionalLight(0xfff6e8, 2.4),
+  rim = new DirectionalLight(0xc2ecff, 2);
 sun.position.set(-120, -150, 240);
 rim.position.set(60, 150, 70);
 scene.add(
@@ -169,7 +198,7 @@ scene.add(
   measureGroup,
   sun,
   rim,
-  new T.HemisphereLight(0xffffff, 0x9ab7db, 1.3),
+  new HemisphereLight(0xffffff, 0x9ab7db, 1.3),
 );
 
 const gizmo = new TransformControls(camera, renderer.domElement);
@@ -186,7 +215,7 @@ type ViewportMode =
   | "sculpt";
 let gizmoMode: ViewportMode = "select";
 let shiftHeld = false;
-let measurePts: T.Vector3[] = [];
+let measurePts: Vector3[] = [];
 let lastBedKey = "";
 let userEdited = false;
 
@@ -332,13 +361,13 @@ gizmo.addEventListener("objectChange", () => {
   const o = project.parts[selected];
   if (!obj || !o) return;
   if (gizmoMode === "translate") {
-    const box = new T.Box3().setFromObject(obj, true);
+    const box = new Box3().setFromObject(obj, true);
     o.x = round2(Math.max(-1000, Math.min(1000, obj.position.x)));
     o.y = round2(Math.max(-1000, Math.min(1000, obj.position.y)));
     o.z = round2(Math.max(-1000, Math.min(1000, box.min.z)));
     dragChanged = true;
   } else if (gizmoMode === "rotate") {
-    const box = new T.Box3().setFromObject(obj, true);
+    const box = new Box3().setFromObject(obj, true);
     const dz = o.z - box.min.z;
     if (Math.abs(dz) > 1e-4) obj.position.z += dz;
     o.rx = wrapDeg((obj.rotation.x * 180) / Math.PI);
@@ -509,8 +538,8 @@ function halfExtent(p) {
     return [(p.w * c + p.d * s) / 2, (p.w * s + p.d * c) / 2];
   }
   const m = mesh({ ...p, x: 0, y: 0, z: 0 });
-  const box = new T.Box3().setFromObject(m, true);
-  const size = box.getSize(new T.Vector3());
+  const box = new Box3().setFromObject(m, true);
+  const size = box.getSize(new Vector3());
   m.geometry.dispose();
   m.material.dispose();
   return [size.x / 2, size.y / 2];
@@ -1658,12 +1687,12 @@ function explainInvalid(o, k, v) {
     return "Bevel must be between 0 and 5 mm (at most 35% of part thickness and clear of holes).";
   return "Value is out of range for this shape.";
 }
-let toolHighlight: T.BoxHelper | null = null;
+let toolHighlight: BoxHelper | null = null;
 function updateToolHighlight() {
   if (toolHighlight) {
     overlay.remove(toolHighlight);
     toolHighlight.geometry.dispose();
-    (toolHighlight.material as T.Material).dispose();
+    (toolHighlight.material as Material).dispose();
     toolHighlight = null;
   }
   const el = $("tool");
@@ -1671,7 +1700,7 @@ function updateToolHighlight() {
   const j = Number(el.value);
   const target = objects.children[j];
   if (target) {
-    toolHighlight = new T.BoxHelper(target, 0xffb458);
+    toolHighlight = new BoxHelper(target, 0xffb458);
     overlay.add(toolHighlight);
   }
   draw();
@@ -1681,9 +1710,9 @@ function displayName(o, i) {
 }
 function buildPlateCage(w: number, d: number, h: number) {
   clear(plate);
-  const base = new T.Mesh(
-    new T.BoxGeometry(w, d, 3),
-    new T.MeshStandardMaterial({ color: 0x252f3b }),
+  const base = new Mesh(
+    new BoxGeometry(w, d, 3),
+    new MeshStandardMaterial({ color: 0x252f3b }),
   );
   base.position.z = -1.55;
   plate.add(base);
@@ -1692,10 +1721,10 @@ function buildPlateCage(w: number, d: number, h: number) {
     points.push(x, -d / 2, 0, x, d / 2, 0);
   for (let y = -Math.floor(d / 20) * 10; y <= d / 2; y += 10)
     points.push(-w / 2, y, 0, w / 2, y, 0);
-  const lines = new T.BufferGeometry();
-  lines.setAttribute("position", new T.Float32BufferAttribute(points, 3));
+  const lines = new BufferGeometry();
+  lines.setAttribute("position", new Float32BufferAttribute(points, 3));
   plate.add(
-    new T.LineSegments(lines, new T.LineBasicMaterial({ color: 0x465563 })),
+    new LineSegments(lines, new LineBasicMaterial({ color: 0x465563 })),
   );
   const hx = w / 2,
     hy = d / 2;
@@ -1709,37 +1738,37 @@ function buildPlateCage(w: number, d: number, h: number) {
     hx, hy, h, -hx, hy, h,
     -hx, hy, h, -hx, -hy, h,
   ];
-  const cageGeo = new T.BufferGeometry();
-  cageGeo.setAttribute("position", new T.Float32BufferAttribute(cagePts, 3));
+  const cageGeo = new BufferGeometry();
+  cageGeo.setAttribute("position", new Float32BufferAttribute(cagePts, 3));
   plate.add(
-    new T.LineSegments(
+    new LineSegments(
       cageGeo,
-      new T.LineBasicMaterial({ color: 0x3b4d61, transparent: true, opacity: 0.45 }),
+      new LineBasicMaterial({ color: 0x3b4d61, transparent: true, opacity: 0.45 }),
     ),
   );
-  const frontGeo = new T.BufferGeometry();
+  const frontGeo = new BufferGeometry();
   frontGeo.setAttribute(
     "position",
-    new T.Float32BufferAttribute([-22, -hy - 0.5, 0.2, 22, -hy - 0.5, 0.2], 3),
+    new Float32BufferAttribute([-22, -hy - 0.5, 0.2, 22, -hy - 0.5, 0.2], 3),
   );
   plate.add(
-    new T.LineSegments(frontGeo, new T.LineBasicMaterial({ color: 0x54dfc2 })),
+    new LineSegments(frontGeo, new LineBasicMaterial({ color: 0x54dfc2 })),
   );
-  const xGeo = new T.BufferGeometry();
+  const xGeo = new BufferGeometry();
   xGeo.setAttribute(
     "position",
-    new T.Float32BufferAttribute([0, 0, 0.25, 25, 0, 0.25], 3),
+    new Float32BufferAttribute([0, 0, 0.25, 25, 0, 0.25], 3),
   );
   plate.add(
-    new T.LineSegments(xGeo, new T.LineBasicMaterial({ color: 0xe06c75 })),
+    new LineSegments(xGeo, new LineBasicMaterial({ color: 0xe06c75 })),
   );
-  const yGeo = new T.BufferGeometry();
+  const yGeo = new BufferGeometry();
   yGeo.setAttribute(
     "position",
-    new T.Float32BufferAttribute([0, 0, 0.25, 0, 25, 0.25], 3),
+    new Float32BufferAttribute([0, 0, 0.25, 0, 25, 0.25], 3),
   );
   plate.add(
-    new T.LineSegments(yGeo, new T.LineBasicMaterial({ color: 0x65e2a0 })),
+    new LineSegments(yGeo, new LineBasicMaterial({ color: 0x65e2a0 })),
   );
 }
 
@@ -2353,11 +2382,12 @@ function buildEditor() {
       editor.insertAdjacentHTML(
         "beforeend",
         '<details class="tool-box" id="historyBox"><summary>Boolean history</summary>' +
-          `<div class="feat-tree"><small>${describeRecipe(o.recipe)}</small></div>` +
+          '<div class="feat-tree"><small id="recipeDesc"></small></div>' +
           '<select id="recipeOp" aria-label="Recipe operation"><option value="add">Union</option><option value="subtract">Subtract tool</option><option value="intersect">Intersection</option></select>' +
           '<section><label>ΔX<input type="number" id="recDx" value="0" step="1"/></label><label>ΔY<input type="number" id="recDy" value="0" step="1"/></label><label>ΔZ<input type="number" id="recDz" value="0" step="1"/></label></section>' +
           '<button id="recomputeBtn">Recompute</button><button id="unpackBtn">Unpack operands</button></details>',
       );
+      $("recipeDesc").textContent = describeRecipe(o.recipe);
       $("recipeOp").value = o.recipe.op;
       $("recomputeBtn").onclick = () => {
         try {
@@ -2437,7 +2467,7 @@ function updateSelectionVisuals() {
   clear(overlay);
   const partBtns = $("parts").children;
   objects.children.forEach((item: any, i) => {
-    const box = new T.Box3().setFromObject(item, true);
+    const box = new Box3().setFromObject(item, true);
     const outOfBounds =
       box.min.x < -w / 2 - 0.001 ||
       box.max.x > w / 2 + 0.001 ||
@@ -2447,9 +2477,9 @@ function updateSelectionVisuals() {
       box.max.z > h + 0.001;
     item.material.emissive.set(i === selected ? 0x163330 : 0x000000);
     if (i === selected) {
-      overlay.add(new T.BoxHelper(item, outOfBounds ? 0xff6b6b : 0x5ee0c5));
+      overlay.add(new BoxHelper(item, outOfBounds ? 0xff6b6b : 0x5ee0c5));
     } else if (outOfBounds) {
-      overlay.add(new T.BoxHelper(item, 0xff6b6b));
+      overlay.add(new BoxHelper(item, 0xff6b6b));
     }
     if (partBtns[i]) partBtns[i].className = i === selected ? "active" : "";
   });
@@ -2477,7 +2507,7 @@ function refresh() {
   project.parts.forEach((o, i) => {
     const item = mesh(o);
     objects.add(item);
-    const box = new T.Box3().setFromObject(item, true);
+    const box = new Box3().setFromObject(item, true);
     const outOfBounds =
       box.min.x < -w / 2 - 0.001 ||
       box.max.x > w / 2 + 0.001 ||
@@ -2487,9 +2517,9 @@ function refresh() {
       box.max.z > h + 0.001;
     if (i === selected) {
       item.material.emissive.set(0x163330);
-      overlay.add(new T.BoxHelper(item, outOfBounds ? 0xff6b6b : 0x5ee0c5));
+      overlay.add(new BoxHelper(item, outOfBounds ? 0xff6b6b : 0x5ee0c5));
     } else if (outOfBounds) {
-      overlay.add(new T.BoxHelper(item, 0xff6b6b));
+      overlay.add(new BoxHelper(item, 0xff6b6b));
     }
     const b = document.createElement("button");
     const swatch = document.createElement("i");
@@ -2552,15 +2582,15 @@ let sculptBrush = "clay";
 let sculptPos: Float32Array | null = null;
 let sculptIdx: Uint32Array | null = null;
 let sculptNbrs: Uint32Array[] | null = null;
-let sculptGeom: T.BufferGeometry | null = null;
+let sculptGeom: BufferGeometry | null = null;
 let sculptDragging = false;
 let sculptDirty = false;
-let sculptPrevHit: T.Vector3 | null = null;
-const sculptCursor = new T.Mesh(
-  new T.RingGeometry(0.85, 1.0, 32),
-  new T.MeshBasicMaterial({
+let sculptPrevHit: Vector3 | null = null;
+const sculptCursor = new Mesh(
+  new RingGeometry(0.85, 1.0, 32),
+  new MeshBasicMaterial({
     color: 0x54dfc2,
-    side: T.DoubleSide,
+    side: DoubleSide,
     depthTest: false,
     transparent: true,
     opacity: 0.85,
@@ -2572,12 +2602,12 @@ scene.add(sculptCursor);
 
 function attachLiveSculptGeometry() {
   const o = project.parts[selected];
-  const m = objects.children[selected] as T.Mesh | undefined;
+  const m = objects.children[selected] as Mesh | undefined;
   if (!o || !m || o.kind !== "Solid") return false;
   const { vertices, faces } = unpackMesh(o);
-  const rawBox = new T.Box3().setFromArray(vertices);
-  const rawSize = rawBox.getSize(new T.Vector3());
-  const rawCenter = rawBox.getCenter(new T.Vector3());
+  const rawBox = new Box3().setFromArray(vertices);
+  const rawSize = rawBox.getSize(new Vector3());
+  const rawCenter = rawBox.getCenter(new Vector3());
   const sx = rawSize.x > 1e-6 ? o.w / rawSize.x : 1;
   const sy = rawSize.y > 1e-6 ? o.d / rawSize.y : 1;
   const sz = rawSize.z > 1e-6 ? o.h / rawSize.z : 1;
@@ -2589,9 +2619,9 @@ function attachLiveSculptGeometry() {
   }
   sculptIdx = new Uint32Array(faces);
   sculptNbrs = buildVertexNeighbors(sculptPos.length / 3, sculptIdx);
-  sculptGeom = new T.BufferGeometry();
-  sculptGeom.setAttribute("position", new T.Float32BufferAttribute(sculptPos, 3));
-  sculptGeom.setIndex(new T.BufferAttribute(sculptIdx, 1));
+  sculptGeom = new BufferGeometry();
+  sculptGeom.setAttribute("position", new Float32BufferAttribute(sculptPos, 3));
+  sculptGeom.setIndex(new BufferAttribute(sculptIdx, 1));
   sculptGeom.computeVertexNormals();
   sculptGeom.computeBoundingSphere();
   m.geometry.dispose();
@@ -2684,12 +2714,12 @@ $("scSmoothAll").onclick = () => {
 };
 
 function sculptRaycast(e: PointerEvent) {
-  const m = objects.children[selected] as T.Mesh | undefined;
+  const m = objects.children[selected] as Mesh | undefined;
   if (!m) return null;
   const rect = renderer.domElement.getBoundingClientRect();
-  const ray = new T.Raycaster();
+  const ray = new Raycaster();
   ray.setFromCamera(
-    new T.Vector2(
+    new Vector2(
       ((e.clientX - rect.left) / rect.width) * 2 - 1,
       1 - ((e.clientY - rect.top) / rect.height) * 2,
     ),
@@ -2699,7 +2729,7 @@ function sculptRaycast(e: PointerEvent) {
   return hits[0] || null;
 }
 
-function updateSculptCursor(hit: T.Intersection | null) {
+function updateSculptCursor(hit: Intersection | null) {
   if (!hit || !hit.face) {
     sculptCursor.visible = false;
     return;
@@ -2711,20 +2741,20 @@ function updateSculptCursor(hit: T.Intersection | null) {
     .normalize();
   sculptCursor.visible = true;
   sculptCursor.position.copy(hit.point).addScaledVector(nWorld, 0.25);
-  sculptCursor.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), nWorld);
+  sculptCursor.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), nWorld);
   sculptCursor.scale.set(rad, rad, rad);
 }
 
-function applyLiveStroke(hit: T.Intersection, dragWorldDelta: T.Vector3 | null) {
+function applyLiveStroke(hit: Intersection, dragWorldDelta: Vector3 | null) {
   if (!sculptPos || !sculptIdx || !sculptGeom || !hit.face) return;
-  const m = hit.object as T.Mesh;
+  const m = hit.object as Mesh;
   m.updateMatrixWorld(true);
   const invMat = m.matrixWorld.clone().invert();
   const localHit = hit.point.clone().applyMatrix4(invMat);
   const localNormal = hit.face.normal.clone().normalize();
   let localDelta: { x: number; y: number; z: number } | null = null;
   if (dragWorldDelta) {
-    const rotInv = new T.Matrix3().setFromMatrix4(invMat);
+    const rotInv = new Matrix3().setFromMatrix4(invMat);
     const ld = dragWorldDelta.clone().applyMatrix3(rotInv);
     localDelta = { x: ld.x, y: ld.y, z: ld.z };
   }
@@ -2738,7 +2768,7 @@ function applyLiveStroke(hit: T.Intersection, dragWorldDelta: T.Vector3 | null) 
   });
   if (modifiedCount > 0) {
     sculptDirty = true;
-    (sculptGeom.attributes.position as T.BufferAttribute).needsUpdate = true;
+    (sculptGeom.attributes.position as BufferAttribute).needsUpdate = true;
     sculptGeom.computeVertexNormals();
     sculptGeom.computeBoundingSphere();
     draw();
@@ -2790,9 +2820,9 @@ renderer.domElement.onpointerup = () => {
 renderer.domElement.onclick = (e) => {
   if (sculptActive || suppressClick || gizmo.dragging) return;
   if (Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
-  const ray = new T.Raycaster();
+  const ray = new Raycaster();
   ray.setFromCamera(
-    new T.Vector2(
+    new Vector2(
       (e.offsetX / main.clientWidth) * 2 - 1,
       1 - (e.offsetY / main.clientHeight) * 2,
     ),
@@ -2808,12 +2838,12 @@ renderer.domElement.onclick = (e) => {
       .clone()
       .transformDirection(hit.object.matrixWorld)
       .normalize();
-    const qAlign = new T.Quaternion().setFromUnitVectors(
+    const qAlign = new Quaternion().setFromUnitVectors(
       n,
-      new T.Vector3(0, 0, -1),
+      new Vector3(0, 0, -1),
     );
     const qFinal = qAlign.multiply(hit.object.quaternion.clone());
-    const euler = new T.Euler().setFromQuaternion(qFinal, "XYZ");
+    const euler = new Euler().setFromQuaternion(qFinal, "XYZ");
     selected = idx;
     edit(() => {
       o.rx = wrapDeg((euler.x * 180) / Math.PI);
@@ -2832,19 +2862,19 @@ renderer.domElement.onclick = (e) => {
     } else {
       measurePts.push(pt);
     }
-    const dot = new T.Mesh(
-      new T.SphereGeometry(1.1, 14, 10),
-      new T.MeshBasicMaterial({ color: 0x5ee0c5, depthTest: false }),
+    const dot = new Mesh(
+      new SphereGeometry(1.1, 14, 10),
+      new MeshBasicMaterial({ color: 0x5ee0c5, depthTest: false }),
     );
     dot.position.copy(pt);
     dot.renderOrder = 999;
     measureGroup.add(dot);
     if (measurePts.length === 2) {
       const [a, b] = measurePts;
-      const geo = new T.BufferGeometry().setFromPoints([a, b]);
-      const line = new T.Line(
+      const geo = new BufferGeometry().setFromPoints([a, b]);
+      const line = new Line(
         geo,
-        new T.LineBasicMaterial({ color: 0x5ee0c5, depthTest: false }),
+        new LineBasicMaterial({ color: 0x5ee0c5, depthTest: false }),
       );
       line.renderOrder = 998;
       measureGroup.add(line);
@@ -3140,11 +3170,11 @@ let worker: Worker | null = null,
   reqId = 0,
   lastStep = 0,
   exporting = false;
-let tpRenderer: T.WebGLRenderer | null = null,
-  tpScene: T.Scene | null = null,
-  tpCamera: T.PerspectiveCamera | null = null,
+let tpRenderer: WebGLRenderer | null = null,
+  tpScene: Scene | null = null,
+  tpCamera: PerspectiveCamera | null = null,
   tpControls: OrbitControls | null = null,
-  tpLayersGroup: T.Group | null = null,
+  tpLayersGroup: Group | null = null,
   tpLoaded = false,
   tpRafKey = "";
 
@@ -3175,31 +3205,31 @@ function ensureToolpath3D(bed) {
   const host = $("preview3d");
   const w = Math.max(320, host.clientWidth || 720);
   const h = Math.max(300, host.clientHeight || 540);
-  tpRenderer = new T.WebGLRenderer({ antialias: true });
+  tpRenderer = new WebGLRenderer({ antialias: true });
   tpRenderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   tpRenderer.setSize(w, h);
   tpRenderer.setClearColor(0x0d131a, 1);
   host.replaceChildren(tpRenderer.domElement);
-  tpScene = new T.Scene();
-  tpCamera = new T.PerspectiveCamera(40, w / h, 0.5, 5000);
+  tpScene = new Scene();
+  tpCamera = new PerspectiveCamera(40, w / h, 0.5, 5000);
   tpCamera.up.set(0, 0, 1);
   tpCamera.position.set(bed[0] * 0.75, -bed[1] * 1.15, Math.max(bed[0], bed[1]) * 0.7);
   tpControls = new OrbitControls(tpCamera, tpRenderer.domElement);
   tpControls.target.set(0, 0, 20);
   tpControls.addEventListener("change", renderToolpath3D);
   tpControls.update();
-  const bedGeo = new T.BufferGeometry().setFromPoints([
-    new T.Vector3(-bed[0] / 2, -bed[1] / 2, 0),
-    new T.Vector3(bed[0] / 2, -bed[1] / 2, 0),
-    new T.Vector3(bed[0] / 2, bed[1] / 2, 0),
-    new T.Vector3(-bed[0] / 2, bed[1] / 2, 0),
-    new T.Vector3(-bed[0] / 2, -bed[1] / 2, 0),
+  const bedGeo = new BufferGeometry().setFromPoints([
+    new Vector3(-bed[0] / 2, -bed[1] / 2, 0),
+    new Vector3(bed[0] / 2, -bed[1] / 2, 0),
+    new Vector3(bed[0] / 2, bed[1] / 2, 0),
+    new Vector3(-bed[0] / 2, bed[1] / 2, 0),
+    new Vector3(-bed[0] / 2, -bed[1] / 2, 0),
   ]);
-  tpScene.add(new T.Line(bedGeo, new T.LineBasicMaterial({ color: 0x4f6073 })));
-  tpLayersGroup = new T.Group();
+  tpScene.add(new Line(bedGeo, new LineBasicMaterial({ color: 0x4f6073 })));
+  tpLayersGroup = new Group();
   tpScene.add(tpLayersGroup);
 }
-function addPathSegments(group: T.Group, list, z: number, color: number) {
+function addPathSegments(group: Group, list, z: number, color: number) {
   if (!list?.length) return;
   const pts: number[] = [];
   for (const path of list) {
@@ -3208,9 +3238,9 @@ function addPathSegments(group: T.Group, list, z: number, color: number) {
     }
   }
   if (!pts.length) return;
-  const geo = new T.BufferGeometry();
-  geo.setAttribute("position", new T.Float32BufferAttribute(pts, 3));
-  group.add(new T.LineSegments(geo, new T.LineBasicMaterial({ color })));
+  const geo = new BufferGeometry();
+  geo.setAttribute("position", new Float32BufferAttribute(pts, 3));
+  group.add(new LineSegments(geo, new LineBasicMaterial({ color })));
 }
 function populateToolpath3D(layers3d, bed, maxZ) {
   ensureToolpath3D(bed);
@@ -3218,7 +3248,7 @@ function populateToolpath3D(layers3d, bed, maxZ) {
   for (const g of tpLayersGroup.children) clear(g);
   tpLayersGroup.clear();
   for (const layer of layers3d) {
-    const g = new T.Group();
+    const g = new Group();
     g.userData.z = layer.z;
     addPathSegments(g, layer.brim, layer.z, 0x3b82f6);
     addPathSegments(g, layer.infill, layer.z, 0x74b9ff);

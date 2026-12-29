@@ -1,4 +1,8 @@
-import * as T from "three";
+import {
+  ShapeUtils,
+  Vector2,
+  Vector3,
+} from "three";
 
 const fmtNum = (n) => {
   const v = Math.abs(n) < 1e-9 ? 0 : n;
@@ -36,7 +40,7 @@ function weldMeshTriangles(meshObj, xyScale) {
   const posAttr = g.attributes.position;
   const idxAttr = g.index;
   const count = idxAttr ? idxAttr.count : posAttr.count;
-  const tmp = new T.Vector3();
+  const tmp = new Vector3();
   const map = new Map();
   const verts = [];
   const faces = [];
@@ -286,7 +290,7 @@ function triangulateFaceLoops(outerPts, holeLoops) {
   const origin = outerPts[0];
   const to2D = (p) => {
     const d = vecSub(p, origin);
-    return new T.Vector2(
+    return new Vector2(
       d[0] * u[0] + d[1] * u[1] + d[2] * u[2],
       d[0] * v[0] + d[1] * v[1] + d[2] * v[2],
     );
@@ -294,7 +298,7 @@ function triangulateFaceLoops(outerPts, holeLoops) {
   const contour = outerPts.map(to2D);
   const holes = holeLoops.map((loop) => loop.map(to2D));
   const allPts3 = [...outerPts, ...holeLoops.flat()];
-  const tris = T.ShapeUtils.triangulateShape(contour, holes);
+  const tris = ShapeUtils.triangulateShape(contour, holes);
   const out = [];
   for (const [ia, ib, ic] of tris) {
     const p0 = allPts3[ia],
