@@ -1418,3 +1418,13 @@ button {
 #photoFrames canvas {position:static;display:block;width:44px;height:44px;object-fit:contain;background:#8094a3;border-radius:4px;margin-bottom:4px}
 #photoFrames.aligned span {position:relative}
 #photoFrames.aligned span::after {content:"";position:absolute;left:var(--axis);top:0;height:44px;border-left:1px dashed #ffcf60;pointer-events:none}
+#scanOpen {width:100%;margin-bottom:7px;color:#62e5c7}
+#scanDialog {max-height:92vh;overflow:auto}
+#scanStage {height:min(56vh,480px);position:relative;display:grid;place-items:center;background:#101923;color:#9fb1c3;border-radius:10px;overflow:hidden}
+#scanStage canvas {width:100%;height:100%;cursor:grab}
+#scanSettings label,#scanSettings button,#scanSettings select,#scanSize {display:block;width:100%;margin:6px 0 12px}
+#scanSettings p,#scanSettings small,#scanStatus {color:#aec4d5;line-height:1.5;overflow-wrap:anywhere}
+#scanSettings p {font-size:13px}
+#scanSettings #scanCameras {display:inline-block;width:auto;vertical-align:middle;margin:0 5px 0 0}
+#scanSettings small {display:block;font-size:12px;text-transform:none;letter-spacing:normal}
+#scanDims {font-size:19px}

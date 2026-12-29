@@ -850,3 +850,13 @@ Subjective 360° workflow score improved from 7/10 to 7.5/10 against the same Fu
 The 12-view browser fixture moved the axis from 50% to 59% of image width. Auto reported 59.0% and recovered the earlier 63.08 × 41.54 × 100 mm dimensions. A separate asymmetric fixture shifted the axis to 62.5%. Both reconstruction modes matched the centred reference dimensions within 0.01 mm on this synthetic test. The rejection test identified the inconsistent pair as views 2 and 6.
 
 Subjective 360° workflow rating against the same Fusion and Metashape references rose from 7.5/10 to 7.8/10. The added guides and manual correction make fixed framing easier to check. This estimate assumes a shared vertical axis and known angular spacing. It does not measure camera poses, compensate for lens distortion or establish physical print accuracy.
+
+### Photogrammetry preview in 1.64
+
+The reference workflows were Agisoft Metashape and RealityCapture for automatic camera recovery, surface reconstruction and photo texture export. Subjective feature score rose from 5.5/10 for the first prototype to 7/10 for this preview. It still requires an isolated object, has a fixed 80³ grid, and lacks detailed lens profiles, seam blending, ground control and real-object accuracy trials.
+
+A first 24-view trial registered 19 cameras. A harder dataset split into disconnected models and was rejected. The second-pass lens constraint recovered all 32 cameras on an expanded test set. A reproducible synthetic test in `photogrammetry/test_scan.py` uses a textured cube, a 24-shot orbit and eight higher shots. The local 32-view run recovered 6,606 reliable points and 32 stereo pairs. Focal length was 801.93 px against 800 px. Mean reprojection error was 0.257 px. Pairwise camera distance RMS after scale alignment was 0.0021 scene units for a 2-unit cube edge.
+
+With the same solved cameras, changes to depth voting and limits on vertical extrapolation reduced reconstructed volume from 8.807 to 8.124 against a target of 8. The final 15,964-triangle mesh passed closed-edge and winding checks. About 84% of surface area received a front-facing photo projection. Grey areas are unobserved. The test aligns camera scale to the reference for evaluation only. Real photos still require a physical reference dimension.
+
+The browser regression supplies the recorded engine response to the renderer and checks the camera toggle, bed limits, OBJ, UV coordinates, MTL, atlas, camera report, project and STL. The Windows workflow exercises reconstruction separately from installation and application launch.

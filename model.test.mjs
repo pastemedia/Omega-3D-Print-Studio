@@ -1117,3 +1117,27 @@ test("alignment flags odd sets, inconsistent framing and invalid manual axes", (
   for (const axis of [0, NaN, 1])
     assert.throws(() => turntableSolid(views, { size: 60, axis }), /axis/);
 });
+
+import { scanArchive, scanSolid } from "./scan-panel.mjs";
+test("scan sizing retains indexed geometry and per-corner texture seams in OBJ", () => {
+  const scan = {
+    vertices: [0, 0, 0, 1, 0, 0, 0, 0.5, 0, 0, 0, 0.25],
+    faces: [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3],
+    uv: Array(4).fill([0, 0, 1, 0, 0, 1]).flat(),
+    report: { cameras: [{ position: [1, 2, 3] }] },
+  };
+  const solid = scanSolid(scan, 80);
+  assert.ok(valid(plate(solid)));
+  assert.deepEqual([solid.w, solid.d, solid.h], [80, 40, 20]);
+  assert.throws(() => scanSolid(scan, NaN));
+  const files = unzipSync(
+    scanArchive({ scan, atlas: new Uint8Array([12, 34]) }, 80),
+  );
+  const obj = strFromU8(files["scan.obj"]);
+  assert.match(obj, /f 1\/1 3\/2 2\/3\nf 1\/4 2\/5 4\/6/);
+  assert.match(strFromU8(files["scan.mtl"]), /map_Kd atlas.jpg/);
+  assert.deepEqual(
+    JSON.parse(strFromU8(files["cameras.json"])).cameras[0].position,
+    [80, 160, 240],
+  );
+});

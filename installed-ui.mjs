@@ -43,6 +43,9 @@ try {
     await page.evaluate(() => typeof window.production?.slice),
     "function",
   );
+  await page.locator("#scanOpen").click();
+  await page.locator("#scanPick:enabled").waitFor();
+  await page.locator("#scanCancel").click();
   await page.locator("#copy").waitFor();
   await page.locator("#file").setInputFiles(project);
   await page.locator("#parts button:nth-child(2)").waitFor();

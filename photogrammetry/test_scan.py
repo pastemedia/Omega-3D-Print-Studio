@@ -1,0 +1,118 @@
+"""Generate a calibrated textured box with 32 known perspective cameras."""
+
+import tempfile
+from pathlib import Path
+
+import cv2 as cv
+import numpy as np
+from scan import run
+
+
+def fixture(root):
+    rng = np.random.default_rng(113)
+    faces = []
+    for axis in range(3):
+        for sign in [-1, 1]:
+            xyz = np.roll(
+                [[sign, -1.0, -1], [sign, 1, -1], [sign, 1, 1], [sign, -1, 1]],
+                axis,
+                axis=1,
+            )
+            tex = rng.integers(40, 240, (55, 55, 3), np.uint8)
+            tex = cv.resize(tex, (512, 512), interpolation=cv.INTER_CUBIC)
+            for _ in range(115):
+                cv.circle(
+                    tex,
+                    tuple(rng.integers(0, 512, 2)),
+                    int(rng.integers(5, 26)),
+                    tuple(map(int, rng.integers(20, 255, 3))),
+                    -1,
+                )
+            faces.append((xyz, tex))
+    centers = []
+    for i in range(32):
+        theta = i * np.pi / 12 + 0.24
+        pos = np.array(
+            [5 * np.sin(theta), -5 * np.cos(theta), 1.9 + 0.7 * np.cos(2 * theta)]
+        )
+        if i >= 24:
+            theta = (i - 24) * np.pi / 4 + 0.24
+            pos = np.array([3.5 * np.sin(theta), -3.5 * np.cos(theta), 4.2])
+        centers.append(pos)
+        forward = -pos / np.linalg.norm(pos)
+        right = np.cross(forward, [0, 0, 1])
+        right /= np.linalg.norm(right)
+        R = np.array([right, np.cross(forward, right), forward])
+        canvas = np.zeros((640, 640, 4), np.uint8)
+        for xyz, tex in faces:
+            normal = xyz.mean(axis=0)
+            if normal @ pos <= 1:
+                continue
+            q = (xyz - pos) @ R.T
+            uv = (q[:, :2] / q[:, 2:] * 800 + 320).astype(np.float32)
+            H = cv.getPerspectiveTransform(
+                np.float32([[0, 0], [511, 0], [511, 511], [0, 511]]), uv
+            )
+            cv.warpPerspective(
+                cv.cvtColor(tex, cv.COLOR_BGR2BGRA),
+                H,
+                (640, 640),
+                dst=canvas,
+                borderMode=cv.BORDER_TRANSPARENT,
+            )
+        cv.imwrite(str(root / f"{i:02}.png"), canvas)
+
+    return np.array(centers)
+
+
+def verify(result, centers):
+    report = result["report"]
+    cameras = report["cameras"]
+    assert len(cameras) >= 24 and report["pairs"] >= 2
+    assert abs(report["focalPx"] - 800) < 40 and report["reprojectionPx"] < 1
+    expected = centers[[int(Path(c["file"]).stem) for c in cameras]]
+    actual = np.array([c["position"] for c in cameras])
+    # SfM has a free similarity transform. Compare all pairwise distances.
+    from scipy.spatial.distance import pdist
+
+    a, b = pdist(actual), pdist(expected)
+    scale = np.median(b / a)
+    rms = np.sqrt(np.mean((scale * a - b) ** 2))
+    assert rms < 0.15, rms
+    f = np.array(result["faces"]).reshape(-1, 3)
+    v = np.array(result["vertices"]).reshape(-1, 3)
+    edges = np.vstack((f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]))
+    pairs, counts = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
+    assert np.all(counts == 2)
+    assert len(np.unique(edges, axis=0)) == len(edges)
+    a, b, c = v[f].transpose(1, 0, 2)
+    volume = (a * np.cross(b, c)).sum() / 6 * scale**3
+    assert 5.5 < volume < 11, volume
+    assert len(result["uv"]) == f.size * 2
+    assert 0 <= min(result["uv"]) <= max(result["uv"]) <= 1
+    assert report["coverage"] > 0.55
+    print(
+        "Registered",
+        len(cameras),
+        "camera distance RMS",
+        rms,
+        "volume",
+        volume,
+        "target 8",
+        "triangles",
+        len(f),
+        "coverage",
+        report["coverage"],
+    )
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        centers = fixture(root)
+        files = sorted(root.glob("*.png"))
+        output = root / "reconstruction"
+        output.mkdir()
+        result = run(files, output, "alpha")
+        assert cv.imread(str(output / "atlas.jpg")) is not None
+        verify(result, centers)

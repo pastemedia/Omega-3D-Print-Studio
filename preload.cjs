@@ -5,3 +5,9 @@ contextBridge.exposeInMainWorld("production", {
   network: (request) => ipcRenderer.invoke("job:network", request),
   save: () => ipcRenderer.invoke("job:save"),
 });
+contextBridge.exposeInMainWorld("scanning", {
+  run: (mode) => ipcRenderer.invoke("scan:run", mode),
+  cancel: () => ipcRenderer.send("scan:cancel"),
+  progress: (callback) =>
+    ipcRenderer.on("scan:progress", (_, text) => callback(text)),
+});

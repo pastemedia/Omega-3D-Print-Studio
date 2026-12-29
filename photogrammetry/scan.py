@@ -1,0 +1,397 @@
+"""CPU object scanning. Input shots share a lens and a clean background."""
+
+import json
+import sys
+from pathlib import Path
+
+import cv2 as cv
+import numpy as np
+import pycolmap as col
+from PIL import Image, ImageOps
+from scipy import ndimage as ndi
+from skimage.measure import marching_cubes
+
+cv.setNumThreads(2)
+Image.MAX_IMAGE_PIXELS = 50000000
+
+
+def prepare(files, folder, background):
+    shape = None
+    for i, file in enumerate(files):
+        with Image.open(file) as source:
+            if source.width * source.height > 50000000:
+                raise ValueError("Resize photos to 50 MP or less.")
+            source = ImageOps.exif_transpose(source)
+            source.thumbnail((1024, 1024))
+            if min(source.size) < 240 or shape and shape != source.size:
+                raise ValueError(
+                    "Use matching photo sizes with at least 240 pixels per side."
+                )
+            shape = source.size
+            rgba = np.asarray(source.convert("RGBA"))
+        rgb = rgba[:, :, :3].copy()
+        gray = cv.cvtColor(rgb, cv.COLOR_RGB2GRAY)
+        if background == "alpha":
+            mask = rgba[:, :, 3] >= 128
+        elif background == "white":
+            mask = gray < 240
+        else:
+            mask = gray > 15
+        # Fill enclosed bright/dark texture patches on opaque backgrounds.
+        if background != "alpha":
+            mask = ndi.binary_fill_holes(mask)
+        if mask.mean() < 0.02 or mask.mean() > 0.93:
+            raise ValueError(f"Check background selection and framing in view {i + 1}.")
+        rgb[~mask] = 0
+        Image.fromarray(rgb).save(folder / f"{i:03}.png")
+        cv.imwrite(str(folder.parent / f"{i:03}.png"), mask.astype(np.uint8) * 255)
+
+
+def calibrate(folder, total):
+    db = str(folder.parent / "features.db")
+    cpu = col.Device.cpu
+    features = col.FeatureExtractionOptions()
+    features.num_threads = 3
+    features.sift.max_num_features = 2200
+    col.extract_features(
+        db,
+        str(folder),
+        camera_mode=col.CameraMode.SINGLE,
+        extraction_options=features,
+        device=cpu,
+    )
+    match = col.FeatureMatchingOptions()
+    match.num_threads = 3
+    col.match_exhaustive(db, matching_options=match, device=cpu)
+    output = folder.parent / "poses"
+    output.mkdir()
+    opts = col.IncrementalPipelineOptions()
+    opts.min_model_size = 5
+    opts.num_threads = 3
+    opts.mapper.init_min_num_inliers = 55
+    opts.mapper.abs_pose_min_num_inliers = 18
+    opts.mapper.max_reg_trials = 5
+    opts.mapper.random_seed = 1
+    models = col.incremental_mapping(db, str(folder), str(output), options=opts)
+    model = max(models.values(), key=lambda m: m.num_reg_images(), default=None)
+    if model is None or model.num_reg_images() < total * 0.9:
+        # Planar patches can destabilize early radial estimates. Seed a second
+        # solution with the lens fixed, then release it during joint refinement.
+        print("Retrying registration with a constrained lens", flush=True)
+        retry = folder.parent / "retry"
+        retry.mkdir()
+        opts.ba_refine_extra_params = False
+        opts.mapper.abs_pose_min_num_inliers = 14
+        opts.mapper.abs_pose_min_inlier_ratio = 0.12
+        opts.mapper.max_reg_trials = 6
+        alternatives = col.incremental_mapping(
+            db, str(folder), str(retry), options=opts
+        )
+        candidate = max(
+            alternatives.values(), key=lambda m: m.num_reg_images(), default=None
+        )
+        if candidate is not None and (
+            model is None or candidate.num_reg_images() > model.num_reg_images()
+        ):
+            col.bundle_adjustment(candidate)
+            model = candidate
+    if (
+        model is None
+        or model.num_reg_images() < max(6, total * 0.75)
+        or model.num_points3D() < 80
+    ):
+        raise ValueError(
+            "Camera registration incomplete. Add overlapping, sharply textured views."
+        )
+    if model.compute_mean_reprojection_error() > 2:
+        raise ValueError(
+            "Camera fit exceeds 2 px. Use sharper views and one fixed lens."
+        )
+    camera = next(iter(model.cameras.values()))
+    K = camera.calibration_matrix()
+    distortion = np.array([camera.params[3], 0.0, 0.0, 0.0, 0.0])
+    views = []
+    for image in sorted(model.images.values(), key=lambda item: item.name):
+        pose = image.cam_from_world().matrix()
+        color = cv.imread(str(folder / image.name))
+        mask = cv.imread(str(folder.parent / image.name), 0)
+        color = cv.undistort(color, K, distortion)
+        mask = cv.undistort(mask, K, distortion)
+        views.append((pose, color, mask, image.name))
+    points = np.array([p.xyz for p in model.points3D.values() if p.error < 2])
+    if len(points) < 80:
+        raise ValueError("Too few reliable feature tracks.")
+    return (
+        views,
+        K,
+        points,
+        float(distortion[0]),
+        model.compute_mean_reprojection_error(),
+    )
+
+
+def project(xyz, matrix):
+    q = xyz @ matrix[:, :3].T + matrix[:, 3]
+    return q[:, :2] / np.maximum(q[:, 2:], 1e-9), q[:, 2]
+
+
+def stereo(views, K, points):
+    # Find a nearby overlapping camera on the right of each reference.
+    for pose, color, mask, _ in views:
+        h, w = mask.shape
+        choices = []
+        for j, (other, _, _, _) in enumerate(views):
+            R = other[:, :3] @ pose[:, :3].T
+            t = other[:, 3] - R @ pose[:, 3]
+            angle = np.arccos(np.clip(R[2, 2], -1, 1))
+            if 0.05 < angle < 0.65 and -t[0] > abs(t[1]) and abs(t[2]) < abs(t[0]):
+                choices.append((abs(angle - 0.22), j, R, t))
+        if not choices:
+            continue
+        _, j, R, t = min(choices, key=lambda x: x[0])
+        a, b, p, q, *_ = cv.stereoRectify(K, None, K, None, (w, h), R, t, alpha=1)
+        if q[0, 3] >= 0 or p[0, 0] < w * 0.2:
+            continue
+        M = p[:, :3] @ a @ pose
+        uv, depth = project(points, M)
+        disparity = -q[0, 3] / np.maximum(depth, 1e-6)
+        lo, hi = np.percentile(disparity, [2, 98])
+        start = max(0, int(lo * 0.7))
+        count = min(w // 32 * 16, int((hi * 1.3 - start) / 16 + 1) * 16)
+        if start + count >= w or count < 16:
+            continue
+        maps = [
+            cv.initUndistortRectifyMap(K, None, r, m, (w, h), cv.CV_32FC1)
+            for r, m in [(a, p), (b, q)]
+        ]
+        left, right = [
+            cv.remap(cv.cvtColor(c, cv.COLOR_BGR2GRAY), *mapping, cv.INTER_LINEAR)
+            for c, mapping in zip([color, views[j][1]], maps)
+        ]
+        matcher = cv.StereoSGBM_create(
+            start,
+            count,
+            5,
+            P1=200,
+            P2=800,
+            uniquenessRatio=12,
+            disp12MaxDiff=1,
+            speckleWindowSize=80,
+            speckleRange=2,
+        )
+        disp = matcher.compute(left, right) / 16.0
+        good = (disp > max(start, lo * 0.7)) & (disp < hi * 1.3) & (left > 0)
+        if good.sum() > 500:
+            yield (
+                M,
+                np.where(good, -q[0, 3] / np.maximum(disp, 0.1), 0).astype(np.float32),
+            )
+
+
+def reconstruct(views, K, points):
+    center = np.median(points, axis=0)
+    radius = np.percentile(np.linalg.norm(points - center, axis=1), 98) * 1.35
+    # Align vertical to the mean camera up vector. First camera faces +Y.
+    z = -np.mean([v[0][1, :3] for v in views], axis=0)
+    # Horizontal image axes constrain gravity even with incomplete azimuth coverage.
+    _, singular, vt = np.linalg.svd([v[0][0, :3] for v in views])
+    if singular[1] > singular[0] * 0.25 and singular[2] < singular[1] * 0.2:
+        z = vt[-1] if z @ vt[-1] > 0 else -vt[-1]
+    z /= np.linalg.norm(z)
+    x = np.cross(views[0][0][2, :3], z)
+    x /= np.linalg.norm(x)
+    basis = np.array([x, np.cross(z, x), z])
+    n = 80
+    step = 2 * radius / (n - 1)
+    grid = np.indices((n, n, n)).reshape(3, -1).T
+    xyz = (grid * step - radius) @ basis + center
+    misses = np.zeros(len(grid), np.uint8)
+    for pose, _, mask, _ in views:
+        uv, depth = project(xyz, K @ pose)
+        hits = cv.remap(
+            mask, uv.astype(np.float32).reshape(n * n, n, 2), None, cv.INTER_LINEAR
+        )
+        misses += (hits.ravel() < 128) | (depth <= 0)
+    field = misses <= len(views) // 20
+    ids = np.flatnonzero(field)
+    votes = np.zeros(len(ids), np.int16)
+    measured = np.zeros(len(ids), np.int16)
+    pairs = 0
+    for M, depthmap in stereo(views, K, points):
+        pairs += 1
+        uv, depth = project(xyz[ids], M)
+        u, v = np.rint(uv).astype(int).T
+        ok = (u >= 0) & (v >= 0) & (u < depthmap.shape[1]) & (v < depthmap.shape[0])
+        observed = np.zeros_like(depth)
+        observed[ok] = depthmap[v[ok], u[ok]]
+        votes += observed > depth + step * 0.35
+        measured += observed > 0
+    if pairs < 3 or (measured >= 3).sum() < 100:
+        raise ValueError(
+            "Insufficient stereo overlap. Use closer camera intervals and surface texture."
+        )
+    # A surface can be hidden from most cameras. Require three stereo pairs
+    # to agree on free space without treating occlusion as a negative vote.
+    field[ids[(votes >= 3) & (votes * 6 > measured)]] = False
+    # Limit extrapolation beneath an unseen base using triangulated features.
+    heights = (points - center) @ z
+    lower, upper = np.percentile(heights, [0.1, 99.9])
+    vertical = grid[:, 2] * step - radius
+    field &= (vertical >= lower - step * 0.5) & (vertical <= upper + step * 0.5)
+    labels, num = ndi.label(field.reshape(n, n, n))
+    if not num:
+        raise ValueError("No shared object. Check masks and camera coverage.")
+    obj = labels == np.argmax(np.bincount(labels.ravel())[1:]) + 1
+    if obj.sum() < 300 or any(np.take(obj, [0, -1], axis=i).any() for i in range(3)):
+        raise ValueError(
+            "Incomplete object bounds. Capture the entire object from more angles."
+        )
+    obj = ndi.binary_fill_holes(obj)
+    vertices, faces, *_ = marching_cubes(
+        ndi.gaussian_filter(obj.astype(float), 0.9),
+        0.5,
+        gradient_direction="ascent",
+        allow_degenerate=False,
+    )
+    if len(vertices) > 50000 or len(faces) > 100000:
+        raise ValueError("Scan exceeds the project mesh limit.")
+    edges = np.vstack((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]))
+    _, counts = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
+    if np.any(counts != 2) or len(np.unique(edges, axis=0)) != len(edges):
+        raise ValueError(
+            "Surface failed the closed mesh check. Improve photo coverage."
+        )
+    return vertices * step - radius, faces, basis, center, pairs
+
+
+def texture(views, K, xyz, faces, output):
+    # Attribute each triangle to the best facing corrected camera.
+    # A coarse depth buffer suppresses faces hidden by nearer surfaces.
+    triangles = xyz[faces]
+    mid = triangles.mean(axis=1)
+    normal = np.cross(
+        triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0]
+    )
+    normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
+    cols = int(np.ceil(np.sqrt(len(views) + 1)))
+    tile = 640
+    atlas = np.zeros((tile * cols, tile * cols, 3), np.uint8)
+    best = np.full(len(faces), -np.inf)
+    uv = np.zeros((len(faces), 3, 2))
+    for i, (pose, color, mask, name) in enumerate(views):
+        row, col_idx = divmod(i, cols)
+        h, w = mask.shape
+        atlas[row * tile : (row + 1) * tile, col_idx * tile : (col_idx + 1) * tile] = (
+            cv.resize(color, (tile, tile))
+        )
+        pos = -pose[:, :3].T @ pose[:, 3]
+        direction = pos - mid
+        direction /= np.linalg.norm(direction, axis=1, keepdims=True)
+        score = (normal * direction).sum(axis=1)
+        coords, depth = project(mid, K @ pose)
+        x, y = np.rint(coords).astype(int).T
+        inside = (x >= 0) & (x < w) & (y >= 0) & (y < h) & (depth > 0)
+        x, y = x.clip(0, w - 1), y.clip(0, h - 1)
+        zbuf = np.full(((h + 7) // 8, (w + 7) // 8), np.inf)
+        np.minimum.at(zbuf, (y[inside] // 8, x[inside] // 8), depth[inside])
+        score -= 2 * (depth > zbuf[y // 8, x // 8] + np.median(depth) * 0.025)
+        score -= 3 * (mask[y, x] < 128)
+        score[~inside] = -np.inf
+        use = score > best
+        pixel, _ = project(triangles[use].reshape(-1, 3), K @ pose)
+        tile_uv = np.clip((pixel + 0.5) / [w, h], 0.002, 0.998)
+        uv[use] = (tile_uv.reshape(-1, 3, 2) + [col_idx, row]) / cols
+        best[use] = score[use]
+    # Reserve a neutral swatch for unobserved triangles instead of copying
+    # an unrelated image from the opposite side of the object.
+    atlas[-tile:, -tile:] = [161, 154, 148]
+    uv[best <= 0] = 1 - 0.5 / cols
+    uv[:, :, 1] = 1 - uv[:, :, 1]
+    if not cv.imwrite(str(output / "atlas.jpg"), atlas, [cv.IMWRITE_JPEG_QUALITY, 94]):
+        raise IOError("Cannot write texture atlas.")
+    return uv, float(
+        np.average(
+            best > 0,
+            weights=np.linalg.norm(
+                np.cross(
+                    triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0]
+                ),
+                axis=1,
+            ),
+        )
+    )
+
+
+def run(files, output, background):
+    if not 8 <= len(files) <= 48 or background not in ("alpha", "white", "black"):
+        raise ValueError("Choose 8–48 photographs and a supported background.")
+    folder = output / "images"
+    folder.mkdir()
+    print("Preparing masks", flush=True)
+    prepare(files, folder, background)
+    print("Matching features and solving camera positions", flush=True)
+    views, K, points, k, error = calibrate(folder, len(files))
+    print(f"{len(views)} cameras registered. Fusing stereo depth", flush=True)
+    v, f, basis, center, pairs = reconstruct(views, K, points)
+    # Align the minimum footprint to the plate before setting physical size.
+    # Apply the same yaw to camera coordinates and retain the original UVs.
+    angle = cv.minAreaRect(v[:, :2].astype(np.float32))[2]
+    yaw = np.deg2rad((angle + 45) % 90 - 45)
+    cs, sn = np.cos(yaw), np.sin(yaw)
+    axes = np.array([[cs, sn, 0], [-sn, cs, 0], [0, 0, 1]])
+    v = v @ axes.T
+    basis = axes @ basis
+    a, b, c = v[f].transpose(1, 0, 2)
+    if (a * np.cross(b, c)).sum() < 0:
+        f = f[:, ::-1]
+    print("Projecting corrected photographs onto the mesh", flush=True)
+    uv, coverage = texture(views, K, v @ basis + center, f, output)
+    origin = (v.max(axis=0) + v.min(axis=0)) / 2
+    scale = float(np.ptp(v, axis=0).max())
+    cameras = []
+    for pose, _, _, name in views:
+        R = pose[:, :3]
+        cameras.append(
+            dict(
+                file=Path(files[int(Path(name).stem)]).name,
+                position=(
+                    ((-R.T @ pose[:, 3] - center) @ basis.T - origin) / scale
+                ).tolist(),
+                worldToCameraRotation=(R @ basis.T).tolist(),
+            )
+        )
+    report = dict(
+        imageSize=list(views[0][1].shape[1::-1]),
+        cameras=cameras,
+        total=len(files),
+        focalPx=float(K[0, 0]),
+        principalPoint=K[:2, 2].tolist(),
+        radial=k,
+        reprojectionPx=error,
+        tracks=len(points),
+        pairs=pairs,
+        coverage=coverage,
+    )
+    result = dict(
+        vertices=((v - origin) / scale).ravel().tolist(),
+        faces=f.ravel().tolist(),
+        uv=uv.ravel().tolist(),
+        report=report,
+    )
+    (output / "scan.json").write_text(
+        json.dumps(result, allow_nan=False, separators=(",", ":")), encoding="utf8"
+    )
+    return result
+
+
+if __name__ == "__main__":
+    root = Path(sys.argv[1])
+    try:
+        run(
+            json.loads((root / "input.json").read_text(encoding="utf8")),
+            root,
+            sys.argv[2],
+        )
+    except Exception as exc:
+        (root / "error.txt").write_text(str(exc)[:400], encoding="utf8")
+        sys.exit(1)

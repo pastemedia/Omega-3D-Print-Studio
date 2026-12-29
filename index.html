@@ -43,6 +43,7 @@
         Import model ↑
       </button>
       <button id="photoOpen">Picture to 3D</button>
+      <button id="scanOpen">Photogrammetry</button>
       <button id="export3">Export colour 3MF</button>
       <details id="sculpt">
         <summary>Sculpt &amp; hollow</summary>
@@ -1256,9 +1257,63 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.63.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.64.0
     </footer>
     <script type="module" src="bundle.js"></script>
+    <dialog id="scanDialog" aria-labelledby="scanTitle">
+      <section>
+        <h2 id="scanTitle">Photogrammetry</h2>
+        <span></span> <button id="scanCancel">Close</button
+        ><button id="scanExport" disabled>Textured OBJ ↓</button
+        ><button class="primary" id="scanAdd" disabled>
+          Add solid to plate
+        </button>
+      </section>
+      <div class="layout">
+        <div>
+          <div id="scanStage"><p>3D preview · Drag to orbit</p></div>
+          <p id="scanStatus" role="status"></p>
+          <strong id="scanDims"></strong>
+        </div>
+        <div id="scanSettings">
+          <label
+            >Object background<select id="scanBackground">
+              <option value="alpha">Transparent PNG</option>
+              <option value="white">White</option>
+              <option value="black">Black</option>
+            </select></label
+          >
+          <button id="scanPick" class="primary">Choose 8–48 photos</button>
+          <p>
+            Orbit a stationary, textured object. Use one lens, equal image sizes
+            and 70–80% overlap. Keep the whole object visible. Include low and
+            elevated views.
+          </p>
+          <label
+            >Longest side · mm<input
+              id="scanSize"
+              type="number"
+              min="5"
+              max="1000"
+              value="100"
+              step="any"
+          /></label>
+          <label
+            ><input id="scanCameras" type="checkbox" disabled /> Show recovered
+            cameras</label
+          >
+          <p>
+            Set scale from a known measurement. Save the textured ZIP before
+            closing. The print plate keeps geometry only.
+          </p>
+          <button id="scanInstall">Install local engine</button>
+          <small
+            >Requires 64-bit Python 3.12 and internet for setup. Scans run
+            locally.</small
+          >
+        </div>
+      </div>
+    </dialog>
     <dialog id="photoDialog" aria-labelledby="photoTitle">
       <section>
         <h2 id="photoTitle">Picture to 3D</h2>
@@ -1327,10 +1382,10 @@
               </select></label
             >
             <p>
-              Use one profile to revolve, front and right for two views, or
-              8–12 numbered shots at equal angles. Start at front and move
-              toward the right. Keep framing fixed and skip the repeat.
-              Full silhouettes need 2–24 views.
+              Use one profile to revolve, front and right for two views, or 8–12
+              numbered shots at equal angles. Start at front and move toward the
+              right. Keep framing fixed and skip the repeat. Full silhouettes
+              need 2–24 views.
             </p>
           </div>
           <label hidden id="photoThresholdRow"

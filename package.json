@@ -1,7 +1,7 @@
 {
   "name": "omega-3d-print-studio-pro",
   "productName": "Omega 3D Print Studio Pro",
-  "version": "1.63.0",
+  "version": "1.64.0",
   "private": true,
   "main": "main.cjs",
   "scripts": {
@@ -29,6 +29,7 @@
       "license*.txt",
       "hollow.js",
       "desktop.cjs",
+      "scan-desktop.cjs",
       "preload.cjs",
       "engine.cjs",
       "cad-engine.js",
@@ -44,6 +45,14 @@
       "createDesktopShortcut": true
     },
     "extraResources": [
+      {
+        "from": "photogrammetry",
+        "to": "photogrammetry",
+        "filter": [
+          "scan.py",
+          "requirements.txt"
+        ]
+      },
       {
         "from": "vendor/PrusaSlicer-2.9.8",
         "to": "PrusaSlicer",

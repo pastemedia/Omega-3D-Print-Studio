@@ -1,3 +1,4 @@
+import {scanPanel} from "./scan-panel.mjs";
 import { picturePanel } from "./picture-panel.mjs";
 import { headEnvelope } from "./nozzle-review.mjs";
 import { checkProposedEdit } from "./guard-panel.mjs";
@@ -2907,6 +2908,15 @@ materialPanel(() => ({ project, selected, objects }), edit, download);
 inspectionPanel(() => project.parts[selected], download);
 
 picturePanel(
+  () => beds[project.bed],
+  (body) => {
+    if (!add(body)) return false;
+    view(undefined, true);
+    return true;
+  },
+);
+
+scanPanel(
   () => beds[project.bed],
   (body) => {
     if (!add(body)) return false;

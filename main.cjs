@@ -18,6 +18,7 @@ app.whenReady().then(() => {
     },
   });
   require("./desktop.cjs")(win);
+  require("./scan-desktop.cjs")(win);
   win.removeMenu();
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());

@@ -16,6 +16,13 @@ const meta = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 const packaged = JSON.parse(extractFile(archive, "package.json").toString());
 for (const key of ["version", "main", "name"])
   assert.equal(packaged[key], meta[key], key);
+for (const name of ["scan.py", "requirements.txt"]) {
+  const rel = join("photogrammetry", name);
+  assert.deepEqual(
+    await readFile(join(resources, rel)),
+    await readFile(join(root, rel)),
+  );
+}
 const files = meta.build.files.filter((f) => !f.includes("*"));
 files.push(...(await readdir(root)).filter((f) => /^license.*\.txt$/.test(f)));
 for (const file of files) {
