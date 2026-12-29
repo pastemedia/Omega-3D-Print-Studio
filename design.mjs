@@ -122,7 +122,9 @@ export function solve(feature) {
       rules.every(
         (r) =>
           typeof r === "string" &&
-          (/^(Equal|Parallel|Perpendicular):\d{1,2}$/.test(r) ||
+          (/^(Equal|EqualParallel|EqualPerpendicular|Parallel|Perpendicular):\d{1,2}$/.test(
+            r,
+          ) ||
             (/^Turn:\d{1,2}:-?\d{1,3}(\.\d+)?$/.test(r) &&
               Math.abs(+r.split(":")[2]) <= 360) ||
             ["", "H", "V", "Equal", "Parallel", "Perpendicular"].includes(r) ||
@@ -134,7 +136,16 @@ export function solve(feature) {
   const refs = rules.map((r, i) => {
     const [kind, index = "0", degrees] = r.split(":");
     const ref = Number(index);
-    if (["Equal", "Parallel", "Perpendicular", "Turn"].includes(kind))
+    if (
+      [
+        "Equal",
+        "EqualParallel",
+        "EqualPerpendicular",
+        "Parallel",
+        "Perpendicular",
+        "Turn",
+      ].includes(kind)
+    )
       assert(
         ref >= 0 && ref < n && ref !== i,
         "Choose another reference edge.",
@@ -190,7 +201,13 @@ export function solve(feature) {
       const start = p[ref],
         end = p[(ref + 1) % n];
       if (
-        ["Parallel", "Perpendicular", "Turn"].includes(rule) ||
+        [
+          "EqualParallel",
+          "EqualPerpendicular",
+          "Parallel",
+          "Perpendicular",
+          "Turn",
+        ].includes(rule) ||
         rule === "Angle"
       ) {
         const directed = rule === "Angle" || rule === "Turn";
@@ -200,7 +217,7 @@ export function solve(feature) {
             : Math.atan2(end[1] - start[1], end[0] - start[0]) +
               (rule === "Turn"
                 ? (turn * Math.PI) / 180
-                : rule === "Parallel"
+                : rule.endsWith("Parallel")
                   ? 0
                   : Math.PI / 2);
         const x = b[0] - a[0],
@@ -208,7 +225,9 @@ export function solve(feature) {
           u = Math.cos(t),
           v = Math.sin(t);
         const target =
-          (lengths[i] || Math.hypot(x, y)) *
+          (rule.startsWith("Equal")
+            ? Math.hypot(end[0] - start[0], end[1] - start[1])
+            : lengths[i] || Math.hypot(x, y)) *
           (!directed && x * u + y * v < 0 ? -1 : 1);
         adjust(0, x - u * target);
         adjust(1, y - v * target);
@@ -216,10 +235,9 @@ export function solve(feature) {
       const dx = b[0] - a[0],
         dy = b[1] - a[1],
         len = Math.hypot(dx, dy);
-      const target =
-        rule === "Equal"
-          ? Math.hypot(end[0] - start[0], end[1] - start[1])
-          : lengths[i];
+      const target = rule.startsWith("Equal")
+        ? Math.hypot(end[0] - start[0], end[1] - start[1])
+        : lengths[i];
       if (target && len > 1e-9) {
         const f = 1 - target / len;
         adjust(0, dx * f);

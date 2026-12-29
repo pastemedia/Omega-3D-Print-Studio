@@ -50,6 +50,12 @@ function system(f, p) {
     const [kind, index = "0", degrees] = rule.split(":");
     const ref = +index,
       last = (ref + 1) % n;
+    if (kind.startsWith("Equal") && kind !== "Equal")
+      record(name + " Equal", (row) => {
+        edge(row, i, j, false);
+        edge(row, ref, last, false, -1);
+        return length(i, j) - length(ref, last);
+      });
     if (kind)
       record(name + " " + kind, (row) => {
         if (kind === "H" || kind === "V") {
@@ -70,7 +76,7 @@ function system(f, p) {
             direction(ref, last) +
             (kind === "Turn"
               ? (+degrees * Math.PI) / 180
-              : kind === "Parallel"
+              : kind.endsWith("Parallel")
                 ? 0
                 : Math.PI / 2);
         }
@@ -81,7 +87,7 @@ function system(f, p) {
         for (let k = 0; k < count; k++) row[k] *= scale;
         return (scale * Math.atan2(Math.sin(delta), Math.cos(delta))) / factor;
       });
-    if (f.lengths[i] && kind !== "Equal")
+    if (f.lengths[i] && !kind.startsWith("Equal"))
       record(name + " length", (row) => {
         edge(row, i, j, false);
         return length(i, j) - f.lengths[i];

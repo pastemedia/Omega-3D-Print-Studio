@@ -1,6 +1,16 @@
-# Omega 3D Print Studio Pro 1.57.0
+# Omega 3D Print Studio Pro 1.58.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.57.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.58.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Design and slicing updates in 1.58
+
+- In Sketch, select Equal + parallel or Equal + perpendicular, then choose a reference edge. Both relationships contribute to the freedom count.
+- In Assembly, enable overlap and straight travel checks to review translations from mate edits, clearances and distance loops. This option holds changes that rotate a component.
+- In Sculpt, enable Dynamic topology and Follow brush radius to set local target detail to a quarter of the brush radius, clamped to 0.2–25 mm. The 100,000 triangle limit remains.
+- Standard mesh import fills isolated triangular gaps with all sides at most 1 mm. Inspect the repair count and geometry before printing. Larger openings still require repair.
+- In Calibration, compare three cooled cubes, inspect the reading ranges and choose Use median readings to update XYZ compensation.
+- In native FDM Production, expand Support geometry and tools to override grid, snug or organic support style, placement, automatic detection, angle, interface layers and tool routing. A second active tool reserves tower space. If no tool changes or purge are generated, review assignments and retry with the current tool.
+- For native SL1 and SL1S export, enable branching supports and choose 50–200% support point density. Inspect the resulting layer masks and island report.
 
 ## Multi-tool offsets in 1.57
 
@@ -681,7 +691,7 @@ Run `npm run test:printers -- /path/to/prusa-slicer-console.exe` to exercise all
 
 Append `--report new-file.json` to the native command to save the results. Run `npm run test:printers -- --report preview.json` for preview checks alone. Both commands refuse to overwrite an existing report.
 
-[Recorded 1.57.0 results under Wine](docs/printer-checks-1.57.0.json) cover ten presets. Never print the synthetic fixtures.
+[Recorded 1.58.0 results under Wine](docs/printer-checks-1.58.0.json) cover ten presets. Never print the synthetic fixtures.
 
 | Configurations | Software evidence |
 | --- | --- |

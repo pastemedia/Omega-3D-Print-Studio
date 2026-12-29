@@ -31,7 +31,7 @@ import {
   ungroup,
 } from "./design.mjs";
 import { measures, fromTriangles } from "./stl.mjs";
-import { machines, planPlate, calibration } from "./driver.mjs";
+import { machines, planPlate, calibration, repeatedCube } from "./driver.mjs";
 import { importModels, to3MF } from "./formats.mjs";
 import { changeShape } from "./tools.mjs";
 import { maxBytes } from "./stl.mjs";
@@ -703,7 +703,9 @@ viewport.addEventListener(
         frontOnly: $("frontOnly").checked,
         falloff: $("falloff").value,
         dynamic: $("dynamic").checked,
-        detail: $("detail").valueAsNumber,
+        detail: $("relativeDetail").checked
+          ? Math.min(25, Math.max(0.2, $("radius").valueAsNumber / 4))
+          : $("detail").valueAsNumber,
       },
       id: e.pointerId,
       object: hit.object,
@@ -827,7 +829,7 @@ viewport.onclick = (e) => {
     try {
       const next = structuredClone(project);
       mate(next.parts, a, b, "Surface", gap, picks);
-      propose(next);
+      propose(next, false, true);
     } catch (err) {
       alert(err.message);
     }
@@ -931,14 +933,19 @@ $("stl").onchange = async (e) => {
             project.parts.push(...models);
           });
     if (!imported) throw Error("Import cancelled. Plate unchanged.");
-    const sum = (k) => models.reduce((n, p) => n + p[k], 0);
+    const sum = (k) => models.reduce((n, p) => n + (p[k] ?? 0), 0);
     $("feedback").textContent =
       models.length +
       " bodies · " +
       sum("removed") +
       " faces removed · " +
       sum("flipped") +
-      " reoriented";
+      " reoriented" +
+      (sum("patched")
+        ? " · " +
+          sum("patched") +
+          " small holes filled · inspect before printing"
+        : "");
     view(undefined, models.length === 1);
   } catch (error) {
     $("feedback").textContent = error.message;
@@ -1196,6 +1203,8 @@ $("refine").onclick = () => applyShape("refine", {});
 const hint = $("hint").textContent;
 $("brush").onchange = () => {
   const active = $("brush").value !== "Off";
+  $("relativeDetail").disabled = !$("dynamic").checked;
+  $("detail").disabled = $("dynamic").checked && $("relativeDetail").checked;
   $("gpuPreview").disabled = !gpuAvailable(
     renderer,
     $("brush").value,
@@ -1206,7 +1215,10 @@ $("brush").onchange = () => {
     : hint;
   renderer.domElement.style.cursor = active ? "crosshair" : "";
 };
-$("dynamic").onchange = $("frontOnly").onchange = $("brush").onchange;
+$("relativeDetail").onchange =
+  $("dynamic").onchange =
+  $("frontOnly").onchange =
+    $("brush").onchange;
 $("sculpt").ontoggle = () => {
   if (!$("sculpt").open) {
     $("brush").value = "Off";
@@ -1276,7 +1288,40 @@ $("cal").onclick = () => {
   const inputs = ["mx", "my", "mz"].map($);
   $("calTitle").textContent = project.bed + " · measured dimensions";
   const readings = storedCube(key);
+  const extra = [2, 3].map((n) =>
+    ["X", "Y", "Z"].map((axis) => $("cube" + n + axis)),
+  );
+  $("repeatCube").open = false;
+  for (const el of extra.flat()) {
+    el.value = "";
+    el.oninput = compare;
+  }
+  function compare() {
+    $("useMedian").disabled = true;
+    try {
+      const { median, spread } = repeatedCube(
+        [inputs, ...extra].map((row) => row.map((el) => el.valueAsNumber)),
+      );
+      const format = (values) => values.map((v) => v.toFixed(2)).join(" / ");
+      $("cubeRange").textContent =
+        "Median XYZ · " +
+        format(median) +
+        " mm · Range " +
+        format(spread) +
+        " mm";
+      $("useMedian").disabled = false;
+      $("useMedian").onclick = () => {
+        inputs.forEach((el, i) => (el.value = median[i]));
+        extra.flat().forEach((el) => (el.value = ""));
+        $("repeatCube").open = false;
+        update();
+      };
+    } catch (e) {
+      $("cubeRange").textContent = e.message;
+    }
+  }
   function update() {
+    compare();
     $("applyCal").disabled = true;
     try {
       const values = inputs.map((i) => i.valueAsNumber);
@@ -1510,6 +1555,7 @@ $("make").onclick = () => {
           }
         : undefined;
       $("flowFields").hidden = !tuning;
+      $("supportOptions").hidden = !!tile;
       for (const field of processFields)
         if (
           [
@@ -1624,11 +1670,27 @@ $("make").onclick = () => {
         (estimate * volumeScale).toFixed(2) +
         "\nExcludes infill adjustments, supports and purge.";
       if (!machine) return;
+      const supportTools =
+        tile ||
+        processFields.find((el) => el.name === "support_material").value === "0"
+          ? []
+          : processFields
+              .filter(
+                (el) =>
+                  [
+                    "support_material_extruder",
+                    "support_material_interface_extruder",
+                  ].includes(el.name) &&
+                  el.value &&
+                  +el.value !== 0,
+              )
+              .map((el) => +el.value);
       const { tower, boxes } = planPlate(
         target.project,
         target.slots,
         width,
         cubeReadings,
+        supportTools,
       );
       drawFootprints(tower, boxes, target.project.parts);
       $("planning").textContent = tower
@@ -1679,12 +1741,14 @@ $("make").onclick = () => {
             width,
             rates,
             settings: Object.fromEntries(
-              processFields.map((el) => [
-                el.name,
-                el.type === "number" && el.value !== ""
-                  ? el.valueAsNumber
-                  : el.value,
-              ]),
+              processFields
+                .filter((el) => !tile || !el.closest("#supportOptions"))
+                .map((el) => [
+                  el.name,
+                  el.type === "number" && el.value !== ""
+                    ? el.valueAsNumber
+                    : el.value,
+                ]),
             ),
           });
           if (error) throw Error(error);
@@ -1958,7 +2022,7 @@ $("assembly").onclick = () => {
           $("loopLength").valueAsNumber,
         );
         $("join").close();
-        propose(next);
+        propose(next, false, true);
       } catch (e) {
         alert(e.message);
       }
@@ -1972,7 +2036,7 @@ $("assembly").onclick = () => {
         key
       ] = value;
       $("join").close();
-      propose(next);
+      propose(next, false, true);
     }
     const row = document.createElement("div");
     row.className = "jointRow";
@@ -2158,7 +2222,7 @@ $("mate").onclick = () => {
     );
     if (!valid(next)) throw Error("Assembly exceeds coordinate limits.");
     $("join").close();
-    propose(next, true);
+    propose(next, true, true);
   } catch (e) {
     alert(e.message);
   }
@@ -2673,6 +2737,8 @@ $("slaOpen").onclick = () => {
   $("slaFade").value = "10";
   $("slaStep").value = "0.05";
   $("slaTrees").checked = false;
+  $("slaDensity").value = "100";
+  $("slaDensityLabel").hidden = true;
   showIslands();
   slaSave.disabled = true;
   $("slaRun").disabled = !bridge;
@@ -2682,6 +2748,7 @@ $("slaOpen").onclick = () => {
   slaDialog.showModal();
 };
 slaDialog.oninput = () => {
+  $("slaDensityLabel").hidden = !$("slaTrees").checked;
   showIslands();
   slaSave.disabled = true;
   slaStatus.textContent = "Slice again to apply changes.";
@@ -2693,9 +2760,14 @@ $("slaRun").onclick = async () => {
     bottom: $("slaInitial").valueAsNumber,
     fade: $("slaFade").valueAsNumber,
     trees: $("slaTrees").checked,
+    ...($("slaTrees").checked
+      ? { supportDensity: $("slaDensity").valueAsNumber }
+      : {}),
   };
   if (
-    !slaControls.every((el) => el.checkValidity()) ||
+    !slaControls.every(
+      (el) => (el.id === "slaDensity" && !settings.trees) || el.checkValidity(),
+    ) ||
     !Number.isFinite(settings.normal) ||
     !Number.isFinite(settings.bottom) ||
     settings.bottom < settings.normal ||

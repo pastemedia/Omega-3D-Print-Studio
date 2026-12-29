@@ -21,6 +21,7 @@ import {
   profileFor,
   processProfile,
   checkLayerHeights,
+  layerTools,
   completeOffsets,
   parseStats,
 } from "./driver.mjs";
@@ -61,7 +62,7 @@ export async function sliceNative(
     ini = changed.ini;
     trial = changed.report;
   }
-  const plan = planPlate(project, slots, width, cubeReadings);
+  let plan = planPlate(project, slots, width, cubeReadings);
   ini = processProfile(ini, profileFor(project.bed, ini), settings, plan.tools);
   if (trial?.kind === "pressure")
     ini = ini.replace(
@@ -70,6 +71,9 @@ export async function sliceNative(
     );
   ini = completeOffsets(ini, profileFor(project.bed, ini));
   const conf = profileFor(project.bed, ini);
+  const activeTools = layerTools(conf, plan.tools);
+  if (activeTools.length > plan.tools.length)
+    plan = planPlate(project, slots, width, cubeReadings, activeTools);
   checkLayerHeights(conf, plan.tools);
   const factors =
     cubeReadings === undefined ? undefined : calibration(cubeReadings);
@@ -159,6 +163,8 @@ export async function sliceNative(
         process: [
           conf.perimeters && conf.perimeters + " walls",
           conf.fill_density,
+          conf.support_material === "1" &&
+            (conf.support_material_style || "Profile") + " supports",
           conf.fill_pattern,
           conf.arc_fitting === "emit_center" && "XY arc fitting",
         ]

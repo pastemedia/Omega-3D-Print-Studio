@@ -129,3 +129,26 @@ test("desktop save keeps the native suffix and drops stale output after failures
   await slice(event, { format: "resin", bad: true });
   assert.equal(await save(event), false);
 });
+test("branching support density is bounded and requires supports", () => {
+  for (const supportDensity of [0, 49, 201, 75.5, "100"])
+    assert.throws(
+      () =>
+        resinPlan({
+          project,
+          settings: { ...settings, trees: true, supportDensity },
+        }),
+      /density/,
+    );
+  assert.throws(
+    () =>
+      resinPlan({ project, settings: { ...settings, supportDensity: 100 } }),
+    /density/,
+  );
+  assert.match(
+    resinPlan({
+      project,
+      settings: { ...settings, trees: true, supportDensity: 125 },
+    }).ini,
+    /support_points_density_relative = 125/,
+  );
+});

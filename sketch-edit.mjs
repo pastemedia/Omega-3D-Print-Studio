@@ -47,7 +47,16 @@ export function editVertex(f, action, i) {
     if (j < 0 || !survives(j)) return "";
     const rule = f.rules[j];
     const [kind, ref = "0", turn] = rule.split(":");
-    if (!["Equal", "Parallel", "Perpendicular", "Turn"].includes(kind))
+    if (
+      ![
+        "Equal",
+        "EqualParallel",
+        "EqualPerpendicular",
+        "Parallel",
+        "Perpendicular",
+        "Turn",
+      ].includes(kind)
+    )
       return rule;
     if (!survives(+ref)) return "";
     return kind + ":" + index[+ref] + (kind === "Turn" ? ":" + turn : "");

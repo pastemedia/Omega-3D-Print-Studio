@@ -40,6 +40,68 @@ export function repair(input) {
     }
     faces.push(f);
   }
+  // Only isolated three-edge boundaries with short sides are eligible.
+  const boundary = new Map();
+  const edgeKey = (a, b) => (a < b ? a + ":" + b : b + ":" + a);
+  for (const [key, pair] of edges) {
+    if (pair.length !== 1) continue;
+    const [a, b] = key.split(":").map(Number);
+    for (const [u, v] of [
+      [a, b],
+      [b, a],
+    ]) {
+      if (!boundary.has(u)) boundary.set(u, []);
+      boundary.get(u).push(v);
+    }
+  }
+  let patched = 0;
+  for (const [a, neighbors] of boundary) {
+    const [b, c] = neighbors;
+    if (
+      neighbors.length !== 2 ||
+      a > b ||
+      a > c ||
+      boundary.get(b).length !== 2 ||
+      boundary.get(c).length !== 2 ||
+      !boundary.get(b).includes(c)
+    )
+      continue;
+    const f = [a, b, c];
+    const sides = [
+      [a, b],
+      [b, c],
+      [c, a],
+    ];
+    if (
+      faces.length >= 100000 ||
+      seen.has(
+        f
+          .slice()
+          .sort((x, y) => x - y)
+          .join(","),
+      ) ||
+      sides.some(
+        ([u, v]) =>
+          Math.hypot(...coords[u].map((x, i) => x - coords[v][i])) > 1,
+      )
+    )
+      continue;
+    const [u, v] = [b, c].map((id) =>
+      coords[id].map((x, i) => x - coords[a][i]),
+    );
+    if (
+      Math.hypot(
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+      ) < 1e-6
+    )
+      continue;
+    for (const [x, y] of sides)
+      edges.get(edgeKey(x, y)).push([faces.length, x < y]);
+    faces.push(f);
+    patched++;
+  }
   const links = faces.map(() => []);
   for (const pair of edges.values()) {
     if (pair.length !== 2)
@@ -91,5 +153,5 @@ export function repair(input) {
       for (let j = i; j < i + 3; j++)
         [out[j], out[j + 3]] = [out[j + 3], out[j]];
   }
-  return { points: out, removed, flipped };
+  return { points: out, removed, flipped, patched };
 }

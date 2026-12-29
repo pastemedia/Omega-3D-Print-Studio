@@ -160,7 +160,13 @@ export function profileFor(name, ini) {
     throw Error("Missing FFF start, end or layer settings.");
   return conf;
 }
-export function planPlate(project, slots, width = 45, readings) {
+export function planPlate(
+  project,
+  slots,
+  width = 45,
+  readings,
+  supportTools = [],
+) {
   if (!valid(project) || !Object.hasOwn(machines, project.bed))
     throw Error("Select a supported production printer.");
   const bed = beds[project.bed],
@@ -181,7 +187,9 @@ export function planPlate(project, slots, width = 45, readings) {
         "Resolve intersecting bounds or floating bodies before slicing.",
       );
   } else if (status !== "Within build volume") throw Error(status);
-  const tools = [...new Set(project.parts.map((o) => slots[o.color]))];
+  const tools = [
+    ...new Set([...project.parts.map((o) => slots[o.color]), ...supportTools]),
+  ];
   if (
     tools.some(
       (n) => !Number.isInteger(n) || n < 1 || n > machines[project.bed].tools,
@@ -245,6 +253,18 @@ export function parseStats(text, plan, rates) {
     time:
       text.match(/^; estimated printing time \(normal mode\) = (.+)$/m)?.[1] ||
       "Unavailable",
+  };
+}
+export function repeatedCube(samples) {
+  if (!Array.isArray(samples) || samples.length !== 3)
+    throw Error("Measure three cubes.");
+  for (const sample of samples) calibration(sample);
+  const axes = [0, 1, 2].map((i) =>
+    samples.map((row) => row[i]).sort((a, b) => a - b),
+  );
+  return {
+    median: axes.map((axis) => axis[1]),
+    spread: axes.map((axis) => axis[2] - axis[0]),
   };
 }
 export function calibration(readings) {
@@ -344,9 +364,17 @@ export function checkLayerHeights(conf, assigned) {
 // No user-supplied option names or free-form CLI arguments.
 export function processProfile(ini, conf, settings = {}, assigned) {
   const diameters = conf.nozzle_diameter.split(",").map(Number);
+  const supportConfig = { ...conf };
+  for (const key of [
+    "support_material_extruder",
+    "support_material_interface_extruder",
+  ]) {
+    if (settings[key] !== undefined && settings[key] !== "")
+      supportConfig[key] = String(settings[key]);
+  }
   const active = assigned
     ? layerTools(
-        conf,
+        supportConfig,
         assigned,
         settings.support_material || conf.support_material,
       ).map((t) => diameters[t - 1])
@@ -357,12 +385,19 @@ export function processProfile(ini, conf, settings = {}, assigned) {
     top_solid_layers: [1, 20],
     bottom_solid_layers: [1, 20],
     fill_density: [0, 99],
+    support_material_threshold: [0, 90],
+    support_material_interface_layers: [0, 10],
+    support_material_extruder: [0, diameters.length],
+    support_material_interface_extruder: [0, diameters.length],
     max_volumetric_speed: [0.1, 200],
   };
   const choices = {
     arc_fitting: ["disabled", "emit_center"],
     fill_pattern: ["grid", "gyroid", "cubic", "rectilinear", "honeycomb"],
     support_material: ["0", "1"],
+    support_material_style: ["grid", "snug", "organic"],
+    support_material_buildplate_only: ["0", "1"],
+    support_material_auto: ["0", "1"],
   };
   for (const [key, value] of Object.entries(settings)) {
     if (value === "") continue;

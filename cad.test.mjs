@@ -1515,3 +1515,55 @@ test("each single deletion on the default profile keeps all surviving coordinate
     );
   }
 });
+
+for (const [kind, index] of [
+  ["EqualParallel", 2],
+  ["EqualPerpendicular", 1],
+]) {
+  test(kind + " follows a resized reference and consumes two freedoms", () => {
+    const f = {
+      points: [
+        [0, 0],
+        [13, 0],
+        [13, 10],
+        [1, 11],
+      ],
+      rules: ["", "", "", ""],
+      lengths: [0, 0, 0, 0],
+      locks: [true, true, false, false],
+    };
+    f.rules[index] = kind + ":0";
+    const p = solve(f),
+      a = p[index],
+      b = p[index + 1];
+    assert.ok(Math.abs(Math.hypot(b[0] - a[0], b[1] - a[1]) - 13) < 1e-5);
+    assert.ok(Math.abs(b[index === 2 ? 1 : 0] - a[index === 2 ? 1 : 0]) < 1e-5);
+    assert.equal(reviewSketch(f).freedom, 2);
+    f.rules[index] = kind + ":" + index;
+    assert.throws(() => solve(f), /another reference/);
+  });
+}
+test("support tool overrides participate in nozzle checks", () => {
+  const conf = { nozzle_diameter: "0.4,0.25" };
+  const settings = {
+    support_material: "1",
+    support_material_style: "organic",
+    support_material_threshold: 45,
+    support_material_interface_extruder: 2,
+  };
+  assert.throws(
+    () => processProfile("", conf, { ...settings, layer_height: 0.3 }, [1]),
+    /layer_height/,
+  );
+  for (const bad of [
+    { support_material_extruder: 3 },
+    { support_material_threshold: 91 },
+    { support_material_interface_layers: 1.5 },
+    { support_material_style: "unknown" },
+  ])
+    assert.throws(() => processProfile("", conf, bad, [1]));
+  assert.match(
+    processProfile("", conf, settings, [1]),
+    /support_material_interface_extruder = 2/,
+  );
+});

@@ -90,6 +90,10 @@
         <label
           >Detail · mm<input type="number" id="detail" step=".2" value="2"
         /></label>
+        <label
+          ><input type="checkbox" id="relativeDetail" disabled /> Follow brush
+          radius · ¼ radius</label
+        >
         <button id="refine">Subdivide ×4</button>
         <label
           >Voxel spacing · mm<input
@@ -568,7 +572,9 @@
         edits and Drop to bed. Straight travel covers X, Y, Base Z and Drop to
         bed. Rotation follows the entered change to X rotation, Y rotation or Z
         axis. Both path checks block starting overlaps. Unresolved rotational
-        contact also holds the edit. Mate paths are unchecked.
+        contact also holds the edit. Straight travel also checks translations
+        from mates, gap changes and distance loops. It holds mate changes that
+        rotate a part.
       </p>
       <p id="joining"></p>
       <details id="loopPanel">
@@ -659,6 +665,16 @@
         ><input type="checkbox" id="slaTrees" /> Branching supports and pad ·
         adds 7 mm</label
       >
+      <label id="slaDensityLabel" hidden
+        >Support point density · %<input
+          id="slaDensity"
+          type="number"
+          min="50"
+          max="200"
+          step="1"
+          required
+          value="100"
+      /></label>
       <p>
         Use calibrated resin exposures. Native fade and support settings are
         independent of the PNG preview. Other motion and material settings use
@@ -901,6 +917,65 @@
                 <option value="0">Off</option>
               </select></label
             >
+            <details id="supportOptions">
+              <summary>Support geometry and tools</summary>
+              <label
+                >Style<select name="support_material_style">
+                  <option value="">Profile</option>
+                  <option value="grid">Grid</option>
+                  <option value="snug">Snug</option>
+                  <option value="organic">Organic</option>
+                </select></label
+              >
+              <label
+                >Detect overhangs<select name="support_material_auto">
+                  <option value="">Profile</option>
+                  <option value="1">Automatic</option>
+                  <option value="0">Enforcers only</option>
+                </select></label
+              >
+              <label
+                >Placement<select name="support_material_buildplate_only">
+                  <option value="">Profile</option>
+                  <option value="1">Build plate only</option>
+                  <option value="0">Everywhere</option>
+                </select></label
+              >
+              <label
+                >Overhang angle from horizontal · °<input
+                  name="support_material_threshold"
+                  type="number"
+                  min="0"
+                  max="90"
+                  placeholder="0 auto"
+              /></label>
+              <label
+                >Top interface layers<input
+                  name="support_material_interface_layers"
+                  type="number"
+                  min="0"
+                  max="10"
+              /></label>
+              <label
+                >Support tool<input
+                  name="support_material_extruder"
+                  type="number"
+                  min="0"
+                  placeholder="0 current"
+              /></label>
+              <label
+                >Interface tool<input
+                  name="support_material_interface_extruder"
+                  type="number"
+                  min="0"
+                  placeholder="0 current"
+              /></label>
+              <p>
+                Enable supports above. Blank fields inherit the profile. Tools
+                start at 1. Check material compatibility and purge settings
+                before printing.
+              </p>
+            </details>
             <label
               >Print flow limit · mm³/s<input
                 name="max_volumetric_speed"
@@ -1045,6 +1120,53 @@
           >Z · mm<input type="number" id="mz" step=".01" value="20"
         /></label>
       </section>
+      <details id="repeatCube">
+        <summary>Compare three cubes</summary>
+        <p>
+          Enter two more cooled cubes in X, Y, Z order. Review the range before
+          using the median.
+        </p>
+        <section>
+          <label
+            >2 · X<input
+              id="cube2X"
+              type="number"
+              step=".01"
+              min="19"
+              max="21" /></label
+          ><label
+            >2 · Y<input
+              id="cube2Y"
+              type="number"
+              step=".01"
+              min="19"
+              max="21" /></label
+          ><label
+            >2 · Z<input id="cube2Z" type="number" step=".01" min="19" max="21"
+          /></label>
+        </section>
+        <section>
+          <label
+            >3 · X<input
+              id="cube3X"
+              type="number"
+              step=".01"
+              min="19"
+              max="21" /></label
+          ><label
+            >3 · Y<input
+              id="cube3Y"
+              type="number"
+              step=".01"
+              min="19"
+              max="21" /></label
+          ><label
+            >3 · Z<input id="cube3Z" type="number" step=".01" min="19" max="21"
+          /></label>
+        </section>
+        <p id="cubeRange" role="status"></p>
+        <button id="useMedian" disabled>Use median readings</button>
+      </details>
       <p id="factors"></p>
       <p>
         Apply once to resize the selected unrotated part. For native FDM, you

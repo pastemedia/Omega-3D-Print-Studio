@@ -15,7 +15,17 @@ export function resinPlan({ project, settings }) {
   if (!valid(project) || !Object.hasOwn(slaMachines, project.bed))
     throw Error("Choose a supported Prusa resin printer.");
   const spec = slaMachines[project.bed];
-  const { step, normal, bottom, fade, trees } = settings;
+  const { step, normal, bottom, fade, trees, supportDensity } = settings;
+  if (
+    supportDensity !== undefined &&
+    (!trees ||
+      !Number.isInteger(supportDensity) ||
+      supportDensity < 50 ||
+      supportDensity > 200)
+  )
+    throw Error(
+      "Choose branching supports and a whole point density from 50 to 200%.",
+    );
   if (
     ![0.025, 0.05, 0.1].includes(step) ||
     !Number.isFinite(normal) ||
@@ -91,6 +101,12 @@ export function resinPlan({ project, settings }) {
     min_initial_exposure_time: 1,
     max_initial_exposure_time: 300,
     supports_enable: +trees,
+    ...(supportDensity === undefined
+      ? {}
+      : {
+          support_points_density_relative: supportDensity,
+          material_ow_support_points_density_relative: supportDensity,
+        }),
     pad_enable: +trees,
     support_tree_type: "branching",
     branchingsupport_object_elevation: 5,
@@ -164,6 +180,9 @@ function* verifyLayers(bytes, { spec, config, top, ext }) {
     "display_width",
     "display_height",
     "support_tree_type",
+    ...(config.support_points_density_relative === undefined
+      ? []
+      : ["support_points_density_relative"]),
   ]) {
     if (String(config[key]) !== saved[key])
       throw Error("Archive mismatch for " + key);

@@ -366,7 +366,7 @@ export function featureEditor(getKernel, save) {
         "<div>" +
         name +
         '</div><input type="number" step="any"><input type="number" step="any"><select><option value="">Free</option><option>H</option><option>V</option><option>Angle</option>' +
-        "<option>Equal</option><option>Parallel</option><option>Perpendicular</option><option>Turn</option>" +
+        "<option>Equal</option><option value='EqualParallel'>Equal + parallel</option><option value='EqualPerpendicular'>Equal + perpendicular</option><option>Parallel</option><option>Perpendicular</option><option>Turn</option>" +
         '</select><input type="number" min="0" step="any"><button title="Remove vertex">−</button>';
       const items = row.querySelectorAll("input");
       items.forEach((input, k) => {
@@ -382,7 +382,14 @@ export function featureEditor(getKernel, save) {
       const select = row.querySelector("select");
       select.value = draft.rules[i].split(":")[0];
       if (
-        ["Equal", "Parallel", "Perpendicular", "Turn"].includes(select.value)
+        [
+          "Equal",
+          "EqualParallel",
+          "EqualPerpendicular",
+          "Parallel",
+          "Perpendicular",
+          "Turn",
+        ].includes(select.value)
       ) {
         const ref = document.createElement("select");
         ref.setAttribute("aria-label", name + " reference edge");
@@ -434,7 +441,14 @@ export function featureEditor(getKernel, save) {
         draft.rules[i] =
           kind === "Angle"
             ? "Angle:0"
-            : ["Equal", "Parallel", "Perpendicular", "Turn"].includes(kind)
+            : [
+                  "Equal",
+                  "EqualParallel",
+                  "EqualPerpendicular",
+                  "Parallel",
+                  "Perpendicular",
+                  "Turn",
+                ].includes(kind)
               ? kind + ":" + (i ? 0 : 1) + (kind === "Turn" ? ":90" : "")
               : kind;
         renderFields();

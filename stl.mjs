@@ -55,7 +55,7 @@ export function importSTL(kernel, buffer) {
   return fromTriangles(kernel, positions(buffer));
 }
 export function fromTriangles(kernel, input) {
-  const { points, removed, flipped } = repair(input);
+  const { points, removed, flipped, patched } = repair(input);
   if (!points.every(Number.isFinite))
     throw Error("STL contains invalid coordinates.");
   const bounds = new Box3().setFromArray(points),
@@ -102,6 +102,7 @@ export function fromTriangles(kernel, input) {
       vertices,
       removed,
       flipped,
+      patched,
       faces,
       w: size.x,
       d: size.y,

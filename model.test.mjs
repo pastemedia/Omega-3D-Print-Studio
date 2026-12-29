@@ -894,3 +894,42 @@ for (const value of ["1x0", "0x", "0x0,0x0,0x0", "0x0,NaNx0", "0x0,Infinityx0"])
       /offset/,
     );
   });
+
+import { repair as repairSoup } from "./repair.mjs";
+test("isolated triangular gaps up to 1 mm close without filling larger openings", () => {
+  const gap = (size) => {
+    const a = [0, 0, 0],
+      b = [size, 0, 0],
+      c = [0, size, 0],
+      d = [0, 0, 3];
+    return [a, b, d, b, c, d, c, a, d].flat();
+  };
+  const result = repairSoup(gap(0.5));
+  assert.equal(result.patched, 1);
+  assert.equal(result.points.length, 36);
+  assert.equal(repairSoup(result.points).patched, 0);
+  assert.throws(() => repairSoup(gap(0.8)), /closed/);
+  assert.throws(() => repairSoup(gap(0.5).slice(0, 9)), /closed/);
+});
+import { repeatedCube } from "./driver.mjs";
+test("cube medians tolerate a single outlier per axis and preserve input", () => {
+  const values = [
+    [20, 19.9, 20.1],
+    [19, 20, 20.2],
+    [20.1, 21, 19.8],
+  ];
+  const { median, spread } = repeatedCube(values);
+  assert.deepEqual(median, [20, 20, 20.1]);
+  assert.deepEqual(
+    spread.map((n) => n.toFixed(2)),
+    ["1.10", "1.10", "0.40"],
+  );
+  assert.equal(values[0][0], 20);
+  assert.throws(() => repeatedCube(values.slice(1)));
+  assert.throws(() => repeatedCube([...values.slice(1), [10, 20, 20]]));
+});
+test("secondary support tool reserves wipe tower space", () => {
+  const mono = { ...slots, "#000000": 1 };
+  assert.ok(planPlate(dual, mono, 45, undefined, [2]).tower);
+  assert.throws(() => planPlate(dual, mono, 45, undefined, [3]), /tool/i);
+});
