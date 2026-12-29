@@ -71,7 +71,15 @@ function clip(poly, [a, b, c]) {
 
 export function turntableSolid(
   frames,
-  { size, threshold = 128, light = false, smooth = 0, carve = false, kernel },
+  {
+    size,
+    threshold = 128,
+    light = false,
+    smooth = 0,
+    carve = false,
+    axis = 0.5,
+    kernel,
+  },
 ) {
   if (
     !Array.isArray(frames) ||
@@ -86,6 +94,8 @@ export function turntableSolid(
     ![0, 1, 2, 3].includes(smooth)
   )
     throw Error("Choose 1–24 pictures and a size from 5 to 1000 mm.");
+  if (!Number.isFinite(axis) || axis <= 0 || axis >= 1)
+    throw Error("Set the axis inside the picture.");
   const views = frames.map((f, i) => {
     const angle =
       frames.length === 2
@@ -97,7 +107,10 @@ export function turntableSolid(
     } catch (e) {
       throw Error("View " + (i + 1) + " · " + e.message);
     }
+    const shift = ((axis - 0.5) * view.width) / view.rows.length;
+    if (shift) view.rows = view.rows.map((row) => row.map((x) => x - shift));
     return {
+      axis,
       ...view,
       a: Math.cos(angle),
       b: Math.sin(angle),
@@ -213,8 +226,8 @@ function carveViews(views, size, smooth, kernel) {
   const extent = bound + 2 * step;
   function field([x, y, z]) {
     let value = 0.5;
-    for (const { width: w, height, mask, top, rows, a, b } of views) {
-      const u = (x * a + y * b) * rows.length + w / 2 - 0.5,
+    for (const { width: w, height, mask, top, rows, axis, a, b } of views) {
+      const u = (x * a + y * b) * rows.length + w * axis - 0.5,
         v = top + (1 - z) * rows.length - 0.5;
       if (u < 0 || v < 0 || u >= w - 1 || v >= height - 1) return -step;
       const col = Math.floor(u),
@@ -259,4 +272,55 @@ function carveViews(views, size, smooth, kernel) {
     solid?.delete();
     raw.delete();
   }
+}
+
+// Opposite projections reverse the object's horizontal offsets. Adding
+// corresponding edges cancels those offsets, even for asymmetric objects.
+export function estimateAxis(frames, { threshold = 128, light = false } = {}) {
+  if (frames.length < 4 || frames.length > 24 || frames.length % 2)
+    throw Error(
+      "Auto axis needs an even set of 4–24 views. Choose centred or manual for this set.",
+    );
+  const views = frames.map((f, i) => {
+    try {
+      return profile(f, threshold, light, 0);
+    } catch (e) {
+      throw Error("View " + (i + 1) + " · " + e.message);
+    }
+  });
+  const pairs = [];
+  for (let i = 0; i < views.length / 2; i++) {
+    const a = views[i],
+      b = views[i + views.length / 2];
+    const scale = a.width / a.rows.length + b.width / b.rows.length;
+    const offsets = [];
+    for (let k = 0; k < 51; k++) {
+      const left = a.rows[Math.round((k * (a.rows.length - 1)) / 50)];
+      const right = b.rows[Math.round((k * (b.rows.length - 1)) / 50)];
+      for (let j = 0; j < 2; j++)
+        offsets.push((left[j] + right[1 - j]) / scale);
+    }
+    pairs.push(offsets);
+  }
+  const all = pairs.flat().sort((a, b) => a - b);
+  const mid = all.length / 2;
+  const shift = (all[mid - 1] + all[mid]) / 2;
+  for (const [i, pair] of pairs.entries()) {
+    const tolerance = Math.max(
+      0.015,
+      2 / Math.min(views[i].width, views[i + pairs.length].width),
+    );
+    if (
+      pair.filter((v) => Math.abs(v - shift) > tolerance).length >
+      pair.length * 0.2
+    )
+      throw Error(
+        "Views " +
+          (i + 1) +
+          " and " +
+          (i + 1 + pairs.length) +
+          " disagree. Check opposite angles and framing or use manual alignment.",
+      );
+  }
+  return 0.5 + shift;
 }

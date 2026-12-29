@@ -844,3 +844,9 @@ Subjective workflow review against Fusion's profile revolve and Metashape's mult
 The synthetic two-view sample has a 100 mm square front and a nominal 43.75 mm depth. The reconstructed depth was 43.45 mm. Preserving partial transparency reduced the exported mesh from 11,712 to 5,646 triangles. Each edge had two opposite uses. The connected closed mesh had Euler characteristic zero, consistent with one tunnel. The native slicer under Wine produced 500 nonempty layers. The eight-view regression also checks that opposing views retain the opening.
 
 Subjective 360° workflow score improved from 7/10 to 7.5/10 against the same Fusion and Metashape reference workflows. Visible openings and cancellation are now supported. Camera calibration, hidden detail and physical dimensional accuracy remain unverified or unsupported.
+
+### Turntable alignment in 1.63
+
+The 12-view browser fixture moved the axis from 50% to 59% of image width. Auto reported 59.0% and recovered the earlier 63.08 × 41.54 × 100 mm dimensions. A separate asymmetric fixture shifted the axis to 62.5%. Both reconstruction modes matched the centred reference dimensions within 0.01 mm on this synthetic test. The rejection test identified the inconsistent pair as views 2 and 6.
+
+Subjective 360° workflow rating against the same Fusion and Metashape references rose from 7.5/10 to 7.8/10. The added guides and manual correction make fixed framing easier to check. This estimate assumes a shared vertical axis and known angular spacing. It does not measure camera poses, compensate for lens distortion or establish physical print accuracy.

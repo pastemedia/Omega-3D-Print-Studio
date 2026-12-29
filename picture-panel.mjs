@@ -1,4 +1,4 @@
-import { turntableSolid } from "./turntable.mjs";
+import { turntableSolid, estimateAxis } from "./turntable.mjs";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mesh } from "./model.mjs";
@@ -43,6 +43,7 @@ export function picturePanel(bed, commit) {
   }
   function clear() {
     cancelJob?.();
+    $("photoFrames").classList.remove("aligned");
     model = null;
     apply.disabled = true;
     if (object) {
@@ -75,8 +76,20 @@ export function picturePanel(bed, commit) {
       const turn = mode === "turntable";
       if (!turn && images.length > 1)
         throw Error("Select one file for a flat panel.");
+      const frames = turn ? images.map(sample) : [];
+      const alignment = $("photoAlignment").value;
+      const axis =
+        !turn || frames.length === 1 || alignment === "centre"
+          ? 0.5
+          : alignment === "auto"
+            ? estimateAxis(frames, {
+                threshold: $("photoThreshold").valueAsNumber,
+                light: $("photoForeground").value === "light",
+              })
+            : $("photoAxis").valueAsNumber / 100;
       const body = turn
-        ? await construct(images.map(sample), {
+        ? await construct(frames, {
+            axis,
             size,
             threshold: $("photoThreshold").valueAsNumber,
             carve: $("photoShape").value === "carve",
@@ -93,6 +106,14 @@ export function picturePanel(bed, commit) {
             threshold: $("photoThreshold").valueAsNumber,
           });
       if (!body) return;
+      if (turn && frames.length > 1) {
+        $("photoFrames").classList.add("aligned");
+        for (const canvas of images)
+          canvas.parentElement.style.setProperty(
+            "--axis",
+            50 + 100 * (axis - 0.5) * Math.min(1, canvas.ratio) + "%",
+          );
+      }
       if (!turn) {
         // Preserve the original aspect ratio independently of raster rounding.
         const longest = Math.max(image.ratio, 1);
@@ -140,7 +161,10 @@ export function picturePanel(bed, commit) {
         (turn
           ? images.length === 1
             ? "Revolved · "
-            : images.length + " views · "
+            : images.length +
+              " views · Axis " +
+              (100 * axis).toFixed(1) +
+              "% · "
           : "") +
         dimensions.map((n) => n.toFixed(2)).join(" × ") +
         " mm · " +
@@ -235,6 +259,7 @@ export function picturePanel(bed, commit) {
   function updateOptions() {
     const turn = $("photoMode").value === "turntable";
     $("photoFrames").hidden = !turn;
+    $("axisRow").hidden = $("photoAlignment").value !== "manual";
     $("turnOptions").hidden = !turn;
     $("flatHelp").hidden = turn;
     for (const id of ["photoBase", "photoRise"])

@@ -107,11 +107,12 @@ try {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 100;
     const ctx = canvas.getContext("2d");
-    ctx.fillRect(20, 10, 60, 80);
+    ctx.fillRect(30, 10, 60, 80);
     return canvas.toDataURL().split(",")[1];
   });
   await page.locator("#photoMode").selectOption("turntable");
   await page.locator("#photoShape").selectOption("carve");
+  await page.locator("#photoAlignment").selectOption("auto");
   await page.locator("#photoFile").setInputFiles(
     Array.from({ length: 8 }, (_, i) => ({
       name: "view" + i + ".png",

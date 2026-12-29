@@ -1079,3 +1079,41 @@ test("eight full masks retain an opening visible from opposing views", async () 
   assert.ok(valid(plate(o)));
   assert.equal(o.vertices.length / 3 - o.faces.length / 6, 0);
 });
+
+import { estimateAxis } from "./turntable.mjs";
+test("paired alignment restores asymmetric projections in both construction modes", async () => {
+  const kernel = await Module();
+  kernel.setup();
+  function views(dx) {
+    return [1, 0, -1, 0].map((direction, i) => {
+      const frame = silhouette(i % 2 ? 8 : 10, dx);
+      for (let y = 2; y < 12; y++) {
+        const start = y * 24 * 4;
+        const row = frame.data.slice(start, start + 96);
+        frame.data.fill(0, start, start + 96);
+        frame.data.set(row.slice(12, 84), start + 12 + direction * 8);
+      }
+      return frame;
+    });
+  }
+  const frames = views(3);
+  const axis = estimateAxis(frames);
+  assert.equal(axis, 0.625);
+  for (const carve of [false, true]) {
+    const options = { size: 60, kernel, carve };
+    const ref = turntableSolid(views(0), options);
+    const fixed = turntableSolid(frames, { ...options, axis });
+    assert.ok(valid(plate(fixed)));
+    for (const key of ["w", "d", "h"])
+      assert.ok(Math.abs(fixed[key] - ref[key]) < 0.01);
+    assert.ok(Math.abs(fixed.w - 36) < 1);
+  }
+});
+test("alignment flags odd sets, inconsistent framing and invalid manual axes", () => {
+  const views = Array.from({ length: 8 }, () => silhouette(10));
+  assert.throws(() => estimateAxis(views.slice(1)), /even/);
+  views[1] = silhouette(10, 6);
+  assert.throws(() => estimateAxis(views), /Views 2 and 6/);
+  for (const axis of [0, NaN, 1])
+    assert.throws(() => turntableSolid(views, { size: 60, axis }), /axis/);
+});

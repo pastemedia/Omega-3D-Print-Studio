@@ -66,13 +66,20 @@ with sync_playwright() as p:
       for(let y=10;y<190;y++){
         const z=(y-10)/180;
         const r=(23+39*Math.exp(-((z-.68)**2)/.046)+9*Math.cos(6*z))*Math.hypot(Math.cos(t),.65*Math.sin(t));
-        ctx.fillRect(100-r,y,2*r,1)
+        ctx.fillRect(118-r,y,2*r,1)
       }
       return c.toDataURL().split(",")[1]
     })""")
     files=[dict(name=f"angle{i}.png",mimeType="image/png",buffer=base64.b64decode(v)) for i,v in enumerate(views)]
     page.set_input_files("#photoFile",files[::-1])
-    page.wait_for_selector('#photoStatus:has-text("12 views")')
+    page.select_option("#photoAlignment","manual")
+    page.fill("#photoAxis","59")
+    page.wait_for_selector('#photoStatus:has-text("59.0%")')
+    page.select_option("#photoAlignment","auto")
+    page.wait_for_selector("#photoApply:enabled")
+    assert "12 views" in page.inner_text("#photoStatus")
+    assert abs(float(page.inner_text("#photoStatus").split("Axis ")[1].split("%")[0])-59)<0.5
+    assert page.locator("#photoFrames.aligned").is_visible()
     assert not page.is_visible("#photoBase")
     assert page.locator("#photoFrames canvas").nth(2).get_attribute("title")=="3 · angle2.png"
     thumbs=page.locator("#photoFrames canvas")
@@ -101,6 +108,7 @@ with sync_playwright() as p:
         }
         return c.toDataURL().split(",")[1]
     })""")
+    page.select_option("#photoAlignment","centre")
     page.select_option("#photoShape","carve")
     page.set_input_files("#photoFile",[dict(name=f"{i}.png",mimeType="image/png",buffer=base64.b64decode(v)) for i,v in enumerate(masks)])
     page.wait_for_selector("#photoApply:enabled")

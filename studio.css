@@ -1416,3 +1416,5 @@ button {
 #photoFrames:not([hidden]) {display:flex;gap:6px;margin-top:10px;overflow-x:auto;max-width:min(624px,65vw)}
 #photoFrames span {flex:0 0 44px;font-size:11px;color:#abc1cf;text-align:center}
 #photoFrames canvas {position:static;display:block;width:44px;height:44px;object-fit:contain;background:#8094a3;border-radius:4px;margin-bottom:4px}
+#photoFrames.aligned span {position:relative}
+#photoFrames.aligned span::after {content:"";position:absolute;left:var(--axis);top:0;height:44px;border-left:1px dashed #ffcf60;pointer-events:none}

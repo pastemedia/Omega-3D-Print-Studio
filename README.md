@@ -1,6 +1,16 @@
-# Omega 3D Print Studio Pro 1.62.0
+# Omega 3D Print Studio Pro 1.63.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.62.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.63.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Turntable alignment in 1.63
+
+In **Picture to 3D → 360° → Rotation axis**, keep **Centre** for centred captures. For an off-centre turntable, choose **Auto** with an even set of 4–24 evenly spaced frames. Keep the camera fixed and level. Number the images in rotation order without repeating the starting angle.
+
+Auto compares mirrored outlines half a turn apart. A dashed guide on each thumbnail marks the shared axis. Check that it lines up with the turntable spindle. If a pair disagrees, check those image numbers for a missing frame, shadows or a different crop. **Manual** accepts the spindle position as a percentage of the image width from the left, including for odd sets. A single profile always revolves around its own midline.
+
+This corrects a shared horizontal offset. It cannot determine unknown camera angles or compensate for tilt, perspective or camera movement between shots.
+
+[Preview of a 12-view off-centre capture](docs/alignment.png)
 
 ## Openings in 1.62
 
