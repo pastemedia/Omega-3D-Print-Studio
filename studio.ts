@@ -1,6 +1,14 @@
 import init from "manifold-3d";
 import wasmBinary from "manifold-3d/manifold.wasm";
-import { combine, recombine, hollow, repairMesh } from "./boolean.mjs";
+import {
+  combine,
+  recombine,
+  hollow,
+  repairMesh,
+  mirrorSolid,
+  splitSolid,
+  createTextSolid,
+} from "./boolean.mjs";
 let kernel;
 init({ wasmBinary })
   .then((m) => {
@@ -26,6 +34,94 @@ import { materials } from "./process.mjs";
 import { importMesh, export3MF } from "./io.mjs";
 
 const $ = (id: string) => document.getElementById(id) as any;
+const builtInBeds = new Set(Object.keys(beds));
+const CUSTOM_BEDS_KEY = "omega3d-custom-beds";
+const SLICE_PREFS_KEY = "omega3d-slice-prefs";
+const RECOVERY_KEY = "omega3d-draft";
+const IDB_NAME = "omega3d-db";
+const IDB_STORE = "drafts";
+
+function loadCustomBeds() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CUSTOM_BEDS_KEY) || "{}");
+    if (raw && typeof raw === "object") {
+      for (const [name, size] of Object.entries(raw)) {
+        if (
+          typeof name === "string" &&
+          !builtInBeds.has(name) &&
+          Array.isArray(size) &&
+          size.length === 4 &&
+          [0, 1, 2].every(
+            (i) => Number.isFinite(size[i]) && size[i] >= 50 && size[i] <= 1000,
+          ) &&
+          ["FDM", "Resin"].includes(size[3])
+        ) {
+          beds[name] = size;
+        }
+      }
+    }
+  } catch {}
+}
+function saveCustomBeds() {
+  try {
+    const custom: Record<string, any> = {};
+    for (const [k, v] of Object.entries(beds)) {
+      if (!builtInBeds.has(k)) custom[k] = v;
+    }
+    localStorage.setItem(CUSTOM_BEDS_KEY, JSON.stringify(custom));
+  } catch {}
+}
+function rebuildPrinterSelect() {
+  const sel = $("printer");
+  if (!sel) return;
+  const cur = sel.value;
+  sel.replaceChildren();
+  for (const name of Object.keys(beds)) sel.add(new Option(name, name));
+  if (cur && Object.hasOwn(beds, cur)) sel.value = cur;
+}
+loadCustomBeds();
+
+// Lightweight IndexedDB autosave helper for large mesh64 projects
+function idbOpen(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") return reject(Error("No IndexedDB"));
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(IDB_STORE))
+        req.result.createObjectStore(IDB_STORE);
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function idbSet(val: { snap: string; ts: number }) {
+  try {
+    const db = await idbOpen();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.objectStore(IDB_STORE).put(val, "latest");
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {}
+}
+async function idbGet(): Promise<{ snap: string; ts: number } | null> {
+  try {
+    const db = await idbOpen();
+    const res = await new Promise<any>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, "readonly");
+      const r = tx.objectStore(IDB_STORE).get("latest");
+      r.onsuccess = () => resolve(r.result || null);
+      r.onerror = () => reject(r.error);
+    });
+    db.close();
+    return res && typeof res.snap === "string" ? res : null;
+  } catch {
+    return null;
+  }
+}
+
 const main = document.querySelector("main")!;
 const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -36,7 +132,8 @@ camera.up.set(0, 0, 1);
 const control = new OrbitControls(camera, renderer.domElement);
 const plate = new T.Group(),
   objects = new T.Group(),
-  overlay = new T.Group();
+  overlay = new T.Group(),
+  measureGroup = new T.Group();
 const sun = new T.DirectionalLight(0xfff6e8, 2.4),
   rim = new T.DirectionalLight(0xc2ecff, 2);
 sun.position.set(-120, -150, 240);
@@ -45,6 +142,7 @@ scene.add(
   plate,
   objects,
   overlay,
+  measureGroup,
   sun,
   rim,
   new T.HemisphereLight(0xffffff, 0x9ab7db, 1.3),
@@ -54,7 +152,18 @@ const gizmo = new TransformControls(camera, renderer.domElement);
 gizmo.setSpace("world");
 const gizmoHelper = gizmo.getHelper();
 scene.add(gizmoHelper);
-let gizmoMode: "select" | "translate" | "rotate" | "scale" = "select";
+type ViewportMode =
+  | "select"
+  | "translate"
+  | "rotate"
+  | "scale"
+  | "layflat"
+  | "measure";
+let gizmoMode: ViewportMode = "select";
+let shiftHeld = false;
+let measurePts: T.Vector3[] = [];
+let lastBedKey = "";
+let userEdited = false;
 
 function draw() {
   renderer.render(scene, camera);
@@ -68,21 +177,84 @@ new ResizeObserver(() => {
   draw();
 }).observe(main);
 
-let project = { version: 1, bed: "Prusa MK4S", parts: [part("Vase")] },
+let project: any = { version: 1, bed: "Prusa MK4S", parts: [part("Vase")] },
+  plates: any[][] = [project.parts],
+  activePlate = 0,
   projectName = "Plate",
   selected = 0;
 let past: string[] = [],
   future: string[] = [];
-const snapshot = () => JSON.stringify(project);
-const recovery = "omega3d-draft";
+
+function registerCustomBedFromProject(p: any) {
+  if (
+    p?.customBed &&
+    typeof p.customBed.name === "string" &&
+    Array.isArray(p.customBed.size) &&
+    !builtInBeds.has(p.customBed.name)
+  ) {
+    beds[p.customBed.name] = p.customBed.size;
+    saveCustomBeds();
+    rebuildPrinterSelect();
+  }
+}
+
+function syncProjectMeta() {
+  plates[activePlate] = project.parts;
+  if (plates.length > 1) project.plates = plates;
+  else delete project.plates;
+  if (!builtInBeds.has(project.bed) && beds[project.bed]) {
+    project.customBed = { name: project.bed, size: beds[project.bed] };
+  } else {
+    delete project.customBed;
+  }
+}
+function loadProjectState(p: any) {
+  registerCustomBedFromProject(p);
+  project = p;
+  if (Array.isArray(p.plates) && p.plates.length > 0) {
+    plates = p.plates;
+    activePlate = Math.min(activePlate, plates.length - 1);
+    plates[activePlate] = p.parts;
+  } else {
+    plates = [p.parts];
+    activePlate = 0;
+  }
+}
+const snapshot = () => {
+  syncProjectMeta();
+  return JSON.stringify(project);
+};
+
+let initialLsSnap = "";
 try {
-  const saved = JSON.parse(localStorage.getItem(recovery) || "null");
-  if (valid(saved)) project = saved;
+  const raw = localStorage.getItem(RECOVERY_KEY);
+  if (raw) {
+    const saved = JSON.parse(raw);
+    if (valid(saved)) {
+      loadProjectState(saved);
+      initialLsSnap = raw;
+    }
+  }
 } catch {}
+
+// Asynchronously check IndexedDB for a larger or newer recovery draft.
+idbGet().then((rec) => {
+  if (!rec || userEdited) return;
+  if (rec.snap === initialLsSnap) return;
+  try {
+    const saved = JSON.parse(rec.snap);
+    if (valid(saved) && (!initialLsSnap || rec.snap.length >= initialLsSnap.length)) {
+      loadProjectState(saved);
+      selected = 0;
+      refresh();
+      view();
+    }
+  } catch {}
+});
 
 const round2 = (n: number) => Math.round(n * 100) / 100 || 0;
 function wrapDeg(d: number) {
-  let a = ((d + 180) % 360 + 360) % 360 - 180;
+  let a = (((d + 180) % 360) + 360) % 360 - 180;
   if (Math.abs(a) < 0.005) a = 0;
   return round2(a);
 }
@@ -101,6 +273,7 @@ gizmo.addEventListener("mouseDown", () => {
   dragChanged = false;
   const o = project.parts[selected];
   dragStartDims = o ? { w: o.w, d: o.d, h: o.h } : null;
+  if ($("fieldError")) $("fieldError").textContent = "";
 });
 gizmo.addEventListener("objectChange", () => {
   const obj = gizmo.object;
@@ -113,14 +286,27 @@ gizmo.addEventListener("objectChange", () => {
     o.z = round2(Math.max(-1000, Math.min(1000, box.min.z)));
     dragChanged = true;
   } else if (gizmoMode === "rotate") {
+    const box = new T.Box3().setFromObject(obj, true);
+    const dz = o.z - box.min.z;
+    if (Math.abs(dz) > 1e-4) obj.position.z += dz;
     o.rx = wrapDeg((obj.rotation.x * 180) / Math.PI);
     o.ry = wrapDeg((obj.rotation.y * 180) / Math.PI);
     o.angle = wrapDeg((obj.rotation.z * 180) / Math.PI);
     dragChanged = true;
   } else if (gizmoMode === "scale" && dragStartDims) {
-    const nw = round2(Math.max(1, Math.min(1000, dragStartDims.w * Math.abs(obj.scale.x))));
-    const nd = round2(Math.max(1, Math.min(1000, dragStartDims.d * Math.abs(obj.scale.y))));
-    const nh = round2(Math.max(1, Math.min(1000, dragStartDims.h * Math.abs(obj.scale.z))));
+    let sx = Math.abs(obj.scale.x);
+    let sy = Math.abs(obj.scale.y);
+    let sz = Math.abs(obj.scale.z);
+    if (shiftHeld) {
+      const s = [sx, sy, sz].sort(
+        (a, b) => Math.abs(b - 1) - Math.abs(a - 1),
+      )[0];
+      sx = sy = sz = Math.max(0.01, s);
+      obj.scale.set(sx, sy, sz);
+    }
+    const nw = round2(Math.max(1, Math.min(1000, dragStartDims.w * sx)));
+    const nd = round2(Math.max(1, Math.min(1000, dragStartDims.d * sy)));
+    const nh = round2(Math.max(1, Math.min(1000, dragStartDims.h * sz)));
     const test = structuredClone(project);
     Object.assign(test.parts[selected], { w: nw, d: nd, h: nh });
     if (valid(test)) {
@@ -128,6 +314,10 @@ gizmo.addEventListener("objectChange", () => {
       o.d = nd;
       o.h = nh;
       dragChanged = true;
+      if ($("fieldError")) $("fieldError").textContent = "";
+    } else if ($("fieldError")) {
+      $("fieldError").textContent =
+        "Scale constrained by parametric geometry limits.";
     }
   }
   const status = check(objects.children, beds[project.bed]);
@@ -137,6 +327,7 @@ gizmo.addEventListener("objectChange", () => {
 });
 gizmo.addEventListener("mouseUp", () => {
   if (dragBefore && dragChanged && snapshot() !== dragBefore) {
+    userEdited = true;
     past.push(dragBefore);
     while (past.length > 80 || past.reduce((n, x) => n + x.length, 0) > 48000000)
       past.shift();
@@ -147,22 +338,42 @@ gizmo.addEventListener("mouseUp", () => {
   if (dragChanged) refresh();
 });
 
-function setGizmoMode(mode: "select" | "translate" | "rotate" | "scale") {
+function clearMeasure() {
+  measurePts = [];
+  clear(measureGroup);
+  $("measurePill").hidden = true;
+  $("measurePill").textContent = "";
+}
+function setGizmoMode(mode: ViewportMode) {
+  if (gizmoMode === "measure" && mode !== "measure") clearMeasure();
   gizmoMode = mode;
   for (const [m, id] of [
     ["select", "modeSelect"],
     ["translate", "modeTranslate"],
     ["rotate", "modeRotate"],
     ["scale", "modeScale"],
+    ["layflat", "modeLayFlat"],
+    ["measure", "modeMeasure"],
   ] as const) {
     $(id).classList.toggle("active", m === mode);
+  }
+  renderer.domElement.style.cursor =
+    mode === "layflat" || mode === "measure" ? "crosshair" : "";
+  if (mode === "measure") {
+    $("measurePill").hidden = false;
+    $("measurePill").textContent = "Click first point on a part";
   }
   syncGizmo();
   draw();
 }
 function syncGizmo() {
   const target = objects.children[selected];
-  if (gizmoMode === "select" || !target) {
+  if (
+    gizmoMode === "select" ||
+    gizmoMode === "layflat" ||
+    gizmoMode === "measure" ||
+    !target
+  ) {
     gizmo.detach();
   } else {
     gizmo.setMode(gizmoMode);
@@ -173,6 +384,8 @@ $("modeSelect").onclick = () => setGizmoMode("select");
 $("modeTranslate").onclick = () => setGizmoMode("translate");
 $("modeRotate").onclick = () => setGizmoMode("rotate");
 $("modeScale").onclick = () => setGizmoMode("scale");
+$("modeLayFlat").onclick = () => setGizmoMode("layflat");
+$("modeMeasure").onclick = () => setGizmoMode("measure");
 
 function view(direction = [0.72, -1, 0.76], focus = false) {
   const [w, d, h] = beds[project.bed],
@@ -201,13 +414,16 @@ $("front").onclick = () => view([0, -1, 0]);
 $("fit").onclick = () => view(undefined, true);
 
 function edit(fn: () => void) {
+  userEdited = true;
   const before = snapshot();
   past.push(before);
   while (past.length > 80 || past.reduce((n, x) => n + x.length, 0) > 48000000)
     past.shift();
   fn();
+  syncProjectMeta();
   if (snapshot().length > 16000000) {
-    project = JSON.parse(before);
+    const prev = JSON.parse(before);
+    loadProjectState(prev);
     past.pop();
     refresh();
     alert("Project exceeds the 16 MB geometry limit.");
@@ -218,8 +434,9 @@ function edit(fn: () => void) {
 }
 function historyStep(from: string[], to: string[]) {
   if (!from.length) return;
+  userEdited = true;
   to.push(snapshot());
-  project = JSON.parse(from.pop()!);
+  loadProjectState(JSON.parse(from.pop()!));
   refresh();
 }
 $("undo").onclick = () => historyStep(past, future);
@@ -239,73 +456,76 @@ function halfExtent(p) {
   m.material.dispose();
   return [size.x / 2, size.y / 2];
 }
-function add(o) {
-  if (project.parts.length >= 50)
-    return alert("50 parts per plate in this preview.");
-  edit(() => {
-    const [w, d] = beds[project.bed];
-    const [hx, hy] = halfExtent(o);
-    const pad = 2,
-      margin = 0.5;
-    if (project.parts.length) {
-      let best = null,
-        bestDist = Infinity;
-      const minX = -w / 2 + hx + margin,
-        maxX = w / 2 - hx - margin;
-      const minY = -d / 2 + hy + margin,
-        maxY = d / 2 - hy - margin;
-      const existing = project.parts.map((a) => ({ a, h: halfExtent(a) }));
-      for (let y = minY; y <= maxY + 1e-6; y += 2) {
-        const cy = Math.min(y, maxY);
-        for (let x = minX; x <= maxX + 1e-6; x += 2) {
-          const cx = Math.min(x, maxX);
-          if (
-            existing.every(
-              ({ a, h: [ahx, ahy] }) =>
-                Math.abs(a.x - cx) >= hx + ahx + pad ||
-                Math.abs(a.y - cy) >= hy + ahy + pad,
-            )
-          ) {
-            const dist = Math.hypot(cx - o.x, cy - o.y);
-            if (dist < bestDist) {
-              bestDist = dist;
-              best = [cx, cy];
-            }
+function placeNearFree(o, existingList) {
+  const [w, d] = beds[project.bed];
+  const [hx, hy] = halfExtent(o);
+  const pad = 2,
+    margin = 0.5;
+  if (existingList.length) {
+    let best = null,
+      bestDist = Infinity;
+    const minX = -w / 2 + hx + margin,
+      maxX = w / 2 - hx - margin;
+    const minY = -d / 2 + hy + margin,
+      maxY = d / 2 - hy - margin;
+    const existing = existingList.map((a) => ({ a, h: halfExtent(a) }));
+    for (let y = minY; y <= maxY + 1e-6; y += 2) {
+      const cy = Math.min(y, maxY);
+      for (let x = minX; x <= maxX + 1e-6; x += 2) {
+        const cx = Math.min(x, maxX);
+        if (
+          existing.every(
+            ({ a, h: [ahx, ahy] }) =>
+              Math.abs(a.x - cx) >= hx + ahx + pad ||
+              Math.abs(a.y - cy) >= hy + ahy + pad,
+          )
+        ) {
+          const dist = Math.hypot(cx - o.x, cy - o.y);
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = [cx, cy];
           }
         }
       }
-      if (best) {
-        o.x = round2(best[0]);
-        o.y = round2(best[1]);
-      } else if (project.parts.length === 1) {
-        const a = project.parts[0];
-        const [ahx, ahy] = halfExtent(a);
-        const spanX = 2 * ahx + 2 * hx + pad;
-        const spanY = 2 * ahy + 2 * hy + pad;
-        if (spanX <= w - 2 * margin && Math.max(hy, ahy) <= d / 2 - margin) {
-          const left = -spanX / 2;
-          a.x = round2(left + ahx);
-          a.y = 0;
-          o.x = round2(left + 2 * ahx + pad + hx);
-          o.y = 0;
-        } else if (
-          spanY <= d - 2 * margin &&
-          Math.max(hx, ahx) <= w / 2 - margin
-        ) {
-          const bottom = -spanY / 2;
-          a.x = 0;
-          a.y = round2(bottom + ahy);
-          o.x = 0;
-          o.y = round2(bottom + 2 * ahy + pad + hy);
-        } else {
-          o.x = round2(Math.min(maxX, Math.max(minX, o.x + 10)));
-          o.y = round2(Math.min(maxY, Math.max(minY, o.y + 10)));
-        }
+    }
+    if (best) {
+      o.x = round2(best[0]);
+      o.y = round2(best[1]);
+    } else if (existingList.length === 1) {
+      const a = existingList[0];
+      const [ahx, ahy] = halfExtent(a);
+      const spanX = 2 * ahx + 2 * hx + pad;
+      const spanY = 2 * ahy + 2 * hy + pad;
+      if (spanX <= w - 2 * margin && Math.max(hy, ahy) <= d / 2 - margin) {
+        const left = -spanX / 2;
+        a.x = round2(left + ahx);
+        a.y = 0;
+        o.x = round2(left + 2 * ahx + pad + hx);
+        o.y = 0;
+      } else if (
+        spanY <= d - 2 * margin &&
+        Math.max(hx, ahx) <= w / 2 - margin
+      ) {
+        const bottom = -spanY / 2;
+        a.x = 0;
+        a.y = round2(bottom + ahy);
+        o.x = 0;
+        o.y = round2(bottom + 2 * ahy + pad + hy);
       } else {
         o.x = round2(Math.min(maxX, Math.max(minX, o.x + 10)));
         o.y = round2(Math.min(maxY, Math.max(minY, o.y + 10)));
       }
+    } else {
+      o.x = round2(Math.min(maxX, Math.max(minX, o.x + 10)));
+      o.y = round2(Math.min(maxY, Math.max(minY, o.y + 10)));
     }
+  }
+}
+function add(o) {
+  if (project.parts.length >= 50)
+    return alert("50 parts per plate in this preview.");
+  edit(() => {
+    placeNearFree(o, project.parts);
     selected = project.parts.push(o) - 1;
   });
 }
@@ -362,7 +582,7 @@ function arrangePlate() {
       return placed;
     }
 
-    let placed = tryPack(3) || tryPack(2) || tryPack(1);
+    const placed = tryPack(3) || tryPack(2) || tryPack(1);
     if (placed) {
       let minX = Infinity,
         minY = Infinity,
@@ -383,7 +603,6 @@ function arrangePlate() {
       }
       return;
     }
-    // Fallback unbounded shelf pack
     const pad = 3;
     let curX = 0,
       curY = 0,
@@ -435,11 +654,102 @@ shapes.forEach((kind, i) => {
   b.onclick = () => add(part(kind));
   $("palette").append(b);
 });
-for (const name of Object.keys(beds)) $("printer").add(new Option(name, name));
+
+rebuildPrinterSelect();
 $("printer").onchange = (e) => {
   edit(() => (project.bed = e.target.value));
   view();
 };
+
+// 3D Text dialog
+const textDialog = $("textDialog");
+$("addTextBtn").onclick = () => {
+  textDialog.showModal();
+  $("txtValue").focus();
+};
+$("cancelText").onclick = () => textDialog.close();
+$("confirmText").onclick = () => {
+  try {
+    if (!kernel)
+      throw Error("Geometry engine unavailable. Try again after loading.");
+    const txt = $("txtValue").value;
+    const sizeMm = $("txtSize").valueAsNumber || 14;
+    const depthMm = $("txtDepth").valueAsNumber || 3;
+    const baseMm = Number.isFinite($("txtBase").valueAsNumber)
+      ? $("txtBase").valueAsNumber
+      : 2;
+    const solid = createTextSolid(kernel, txt, sizeMm, depthMm, baseMm, "#47cdb6");
+    textDialog.close();
+    add(solid);
+    view(undefined, true);
+  } catch (e) {
+    alert(e.message || "Could not create 3D text.");
+  }
+};
+
+// Custom Printer dialog
+const printerDialog = $("printerDialog");
+$("addPrinterBtn").onclick = () => {
+  printerDialog.showModal();
+  $("cpName").focus();
+};
+$("cancelPrinter").onclick = () => printerDialog.close();
+$("confirmPrinter").onclick = () => {
+  const name = ($("cpName").value || "").trim().slice(0, 32);
+  const w = Math.round($("cpW").valueAsNumber);
+  const d = Math.round($("cpD").valueAsNumber);
+  const h = Math.round($("cpH").valueAsNumber);
+  const type = $("cpType").value === "Resin" ? "Resin" : "FDM";
+  if (!name) return alert("Enter a printer name.");
+  if (builtInBeds.has(name)) return alert("Choose a unique name (not a built-in printer).");
+  if (![w, d, h].every((n) => Number.isFinite(n) && n >= 50 && n <= 1000))
+    return alert("Dimensions must be between 50 and 1000 mm.");
+  beds[name] = [w, d, h, type];
+  saveCustomBeds();
+  rebuildPrinterSelect();
+  printerDialog.close();
+  $("cpName").value = "";
+  edit(() => (project.bed = name));
+  view();
+};
+
+function renderPlateTabs() {
+  const el = $("plateTabs");
+  if (!el) return;
+  el.replaceChildren();
+  plates.forEach((_, idx) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = "Plate " + (idx + 1);
+    b.className = idx === activePlate ? "active" : "";
+    b.onclick = () => {
+      if (idx === activePlate) return;
+      plates[activePlate] = project.parts;
+      activePlate = idx;
+      project.parts = plates[activePlate];
+      selected = 0;
+      clearMeasure();
+      refresh();
+    };
+    el.append(b);
+  });
+  if (plates.length < 10) {
+    const addB = document.createElement("button");
+    addB.type = "button";
+    addB.textContent = "+";
+    addB.title = "Add plate";
+    addB.onclick = () => {
+      edit(() => {
+        plates[activePlate] = project.parts;
+        plates.push([]);
+        activePlate = plates.length - 1;
+        project.parts = plates[activePlate];
+        selected = 0;
+      });
+    };
+    el.append(addB);
+  }
+}
 
 function clear(group) {
   for (const item of group.children) {
@@ -504,6 +814,7 @@ function displayName(o, i) {
   return o.name || o.kind + " " + (i + 1);
 }
 function buildPlateCage(w: number, d: number, h: number) {
+  clear(plate);
   const base = new T.Mesh(
     new T.BoxGeometry(w, d, 3),
     new T.MeshStandardMaterial({ color: 0x252f3b }),
@@ -520,7 +831,6 @@ function buildPlateCage(w: number, d: number, h: number) {
   plate.add(
     new T.LineSegments(lines, new T.LineBasicMaterial({ color: 0x465563 })),
   );
-  // Subtle Z build-volume envelope cage
   const hx = w / 2,
     hy = d / 2;
   const cagePts = [
@@ -541,7 +851,6 @@ function buildPlateCage(w: number, d: number, h: number) {
       new T.LineBasicMaterial({ color: 0x3b4d61, transparent: true, opacity: 0.45 }),
     ),
   );
-  // Front edge indicator bar
   const frontGeo = new T.BufferGeometry();
   frontGeo.setAttribute(
     "position",
@@ -550,7 +859,6 @@ function buildPlateCage(w: number, d: number, h: number) {
   plate.add(
     new T.LineSegments(frontGeo, new T.LineBasicMaterial({ color: 0x54dfc2 })),
   );
-  // Origin X (red) and Y (green) axes
   const xGeo = new T.BufferGeometry();
   xGeo.setAttribute(
     "position",
@@ -569,75 +877,20 @@ function buildPlateCage(w: number, d: number, h: number) {
   );
 }
 
-function refresh() {
+function buildEditor() {
   const editor = $("editor");
   const editorAside = editor.closest("aside");
   const savedScroll = editorAside ? editorAside.scrollTop : 0;
   const active = document.activeElement as HTMLElement | null;
   const activeField =
     active && editor.contains(active) ? active.dataset.field || active.id : "";
-  selected = Math.max(0, Math.min(selected, project.parts.length - 1));
-  gizmo.detach();
-  toolHighlight = null;
-  clear(objects);
-  clear(plate);
-  clear(overlay);
-  const bed = beds[project.bed],
-    [w, d, h, type] = bed;
-  buildPlateCage(w, d, h);
-  $("parts").replaceChildren();
-  project.parts.forEach((o, i) => {
-    const item = mesh(o);
-    objects.add(item);
-    const box = new T.Box3().setFromObject(item, true);
-    const outOfBounds =
-      box.min.x < -w / 2 - 0.001 ||
-      box.max.x > w / 2 + 0.001 ||
-      box.min.y < -d / 2 - 0.001 ||
-      box.max.y > d / 2 + 0.001 ||
-      box.min.z < -0.001 ||
-      box.max.z > h + 0.001;
-    if (i === selected) {
-      item.material.emissive.set(0x163330);
-      overlay.add(new T.BoxHelper(item, outOfBounds ? 0xff6b6b : 0x5ee0c5));
-    } else if (outOfBounds) {
-      overlay.add(new T.BoxHelper(item, 0xff6b6b));
-    }
-    const b = document.createElement("button");
-    const swatch = document.createElement("i");
-    swatch.style.background = o.color;
-    b.append(swatch, displayName(o, i));
-    b.className = i === selected ? "active" : "";
-    b.onclick = () => {
-      selected = i;
-      refresh();
-    };
-    $("parts").append(b);
-  });
-  syncGizmo();
-  $("count").textContent = project.parts.length;
-  $("printer").value = project.bed;
-  $("size").textContent = type + "   •   " + [w, d, h].join(" × ") + " mm";
-  const status = check(objects.children, bed);
-  $("status").textContent = "●　" + status;
-  $("status").style.color =
-    status === "Within build volume" ? "#65e2bf" : "#ffc573";
-  const exportBlocked =
-    !objects.children.length || status === "Outside build volume";
-  $("exportBtn").disabled = exportBlocked;
-  $("exportBtn").title = exportBlocked ? status : "";
-  $("export3mf").disabled = exportBlocked;
-  $("export3mf").title = exportBlocked ? status : "";
-  const sliceBlocked = status !== "Within build volume";
-  $("slice").disabled = sliceBlocked;
-  $("slice").title = sliceBlocked
-    ? status + " — resolve before slicing"
-    : "";
-  $("arrange").disabled = project.parts.length < 2;
-  $("undo").disabled = !past.length;
-  $("redo").disabled = !future.length;
-  const o = project.parts[selected];
+  const openDetails = new Set<string>(
+    Array.from(editor.querySelectorAll("details[open]"))
+      .map((d: any) => d.id)
+      .filter(Boolean),
+  );
   editor.replaceChildren();
+  const o = project.parts[selected];
   if (o) {
     const titleEl = document.createElement("h2");
     titleEl.textContent = displayName(o, selected);
@@ -784,7 +1037,11 @@ function refresh() {
     if (o.kind === "Bracket")
       fields("Profile & edge · mm", ["wall", "bevel"], ["Wall", "Bevel"]);
     fields("Position · mm", ["x", "y", "z"], ["X", "Y", "Base Z"]);
-    fields("Rotation · degrees", ["rx", "ry", "angle"], ["Rot X", "Rot Y", "Z axis"]);
+    fields(
+      "Rotation · degrees",
+      ["rx", "ry", "angle"],
+      ["Rot X", "Rot Y", "Z axis"],
+    );
     if (o.kind === "Vase") fields("Vase twist · degrees", ["twist"], ["Twist"]);
     editor.insertAdjacentHTML(
       "beforeend",
@@ -815,6 +1072,95 @@ function refresh() {
       });
     $("drop").disabled = Math.abs(o.z) < 0.0005;
     $("drop").onclick = () => edit(() => (o.z = 0));
+
+    // Collapsible Split / Mirror / Array tools
+    editor.insertAdjacentHTML(
+      "beforeend",
+      '<details class="tool-box" id="transformBox"><summary>Split / Mirror / Array</summary>' +
+        '<section><button id="mirX" type="button">Mir X</button><button id="mirY" type="button">Mir Y</button><button id="mirZ" type="button">Mir Z</button></section>' +
+        '<section><label>Split offset<input type="number" id="splitOffset" value="0" step="1"/></label><label style="display:flex;align-items:center;gap:4px;padding-top:14px"><input type="checkbox" id="splitPins" checked style="width:auto"/> Pins</label></section>' +
+        '<section><button id="splitZ" type="button">Split Z</button><button id="splitX" type="button">Split X</button></section>' +
+        '<section><label>Array<select id="arrayMode"><option value="grid">Grid</option><option value="circle">Circle</option></select></label><label>Count<input type="number" id="arrayCount" value="4" min="2" max="12"/></label><label>Gap mm<input type="number" id="arrayGap" value="6" min="1" max="200"/></label></section>' +
+        '<button id="arrayBtn" type="button">Create array</button></details>',
+    );
+    const doMirror = (axis: "x" | "y" | "z") => {
+      try {
+        if (!kernel)
+          throw Error("Geometry engine unavailable. Try again after loading.");
+        const res = mirrorSolid(kernel, o, axis);
+        edit(() => (project.parts[selected] = res));
+      } catch (e) {
+        $("fieldError").textContent = e.message || "Could not mirror part.";
+      }
+    };
+    $("mirX").onclick = () => doMirror("x");
+    $("mirY").onclick = () => doMirror("y");
+    $("mirZ").onclick = () => doMirror("z");
+    const doSplit = (axis: "z" | "x") => {
+      try {
+        if (!kernel)
+          throw Error("Geometry engine unavailable. Try again after loading.");
+        const off = $("splitOffset").valueAsNumber || 0;
+        const pins = $("splitPins").checked;
+        const [a, b] = splitSolid(kernel, o, axis, off, pins);
+        edit(() => {
+          project.parts.splice(selected, 1, a, b);
+          selected = Math.min(selected, project.parts.length - 1);
+        });
+      } catch (e) {
+        $("fieldError").textContent = e.message || "Could not split part.";
+      }
+    };
+    $("splitZ").onclick = () => doSplit("z");
+    $("splitX").onclick = () => doSplit("x");
+    $("arrayBtn").onclick = () => {
+      const mode = $("arrayMode").value;
+      const count = Math.max(
+        2,
+        Math.min(12, Math.round($("arrayCount").valueAsNumber || 4)),
+      );
+      const gap = Math.max(1, $("arrayGap").valueAsNumber || 6);
+      if (project.parts.length + count - 1 > 50)
+        return ($("fieldError").textContent =
+          "Array would exceed 50 parts per plate.");
+      const [hx, hy] = halfExtent(o);
+      edit(() => {
+        if (mode === "grid") {
+          const cols = Math.ceil(Math.sqrt(count));
+          const sx = hx * 2 + gap;
+          const sy = hy * 2 + gap;
+          for (let k = 1; k < count; k++) {
+            const c = k % cols;
+            const r = Math.floor(k / cols);
+            const dup = structuredClone(o);
+            dup.x = round2(Math.max(-1000, Math.min(1000, o.x + c * sx)));
+            dup.y = round2(Math.max(-1000, Math.min(1000, o.y + r * sy)));
+            project.parts.push(dup);
+          }
+        } else {
+          const radius = Math.max(
+            hx + hy + gap,
+            ((Math.max(hx, hy) * 2 + gap) * count) / (2 * Math.PI),
+          );
+          const cx = o.x;
+          const cy = o.y;
+          o.x = round2(Math.max(-1000, Math.min(1000, cx + radius)));
+          o.y = round2(cy);
+          for (let k = 1; k < count; k++) {
+            const ang = (k * 2 * Math.PI) / count;
+            const dup = structuredClone(o);
+            dup.x = round2(
+              Math.max(-1000, Math.min(1000, cx + Math.cos(ang) * radius)),
+            );
+            dup.y = round2(
+              Math.max(-1000, Math.min(1000, cy + Math.sin(ang) * radius)),
+            );
+            dup.angle = wrapDeg((o.angle || 0) + (ang * 180) / Math.PI);
+            project.parts.push(dup);
+          }
+        }
+      });
+    };
 
     // Collapsible Hollow & drain tool
     editor.insertAdjacentHTML(
@@ -856,7 +1202,8 @@ function refresh() {
           });
           edit(() => (project.parts[selected] = updated));
         } catch (e) {
-          $("fieldError").textContent = e.message || "Could not recompute Boolean.";
+          $("fieldError").textContent =
+            e.message || "Could not recompute Boolean.";
         }
       };
       $("unpackBtn").onclick = () => {
@@ -901,17 +1248,123 @@ function refresh() {
     $("copy").onclick = () => add(structuredClone(o));
     $("remove").onclick = () => edit(() => project.parts.splice(selected, 1));
   }
+  for (const id of openDetails) {
+    const d = $(id);
+    if (d && d.tagName === "DETAILS") d.open = true;
+  }
   if (editorAside) editorAside.scrollTop = savedScroll;
   if (activeField) {
     const restore =
       editor.querySelector(`[data-field="${activeField}"]`) || $(activeField);
     if (restore && !restore.disabled) restore.focus({ preventScroll: true });
   }
+}
+
+function updateSelectionVisuals() {
+  selected = Math.max(0, Math.min(selected, project.parts.length - 1));
+  const bed = beds[project.bed],
+    [w, d, h] = bed;
+  toolHighlight = null;
+  clear(overlay);
+  const partBtns = $("parts").children;
+  objects.children.forEach((item: any, i) => {
+    const box = new T.Box3().setFromObject(item, true);
+    const outOfBounds =
+      box.min.x < -w / 2 - 0.001 ||
+      box.max.x > w / 2 + 0.001 ||
+      box.min.y < -d / 2 - 0.001 ||
+      box.max.y > d / 2 + 0.001 ||
+      box.min.z < -0.001 ||
+      box.max.z > h + 0.001;
+    item.material.emissive.set(i === selected ? 0x163330 : 0x000000);
+    if (i === selected) {
+      overlay.add(new T.BoxHelper(item, outOfBounds ? 0xff6b6b : 0x5ee0c5));
+    } else if (outOfBounds) {
+      overlay.add(new T.BoxHelper(item, 0xff6b6b));
+    }
+    if (partBtns[i]) partBtns[i].className = i === selected ? "active" : "";
+  });
+  syncGizmo();
+  buildEditor();
   draw();
+}
+
+function refresh() {
+  selected = Math.max(0, Math.min(selected, project.parts.length - 1));
+  syncProjectMeta();
+  renderPlateTabs();
+  gizmo.detach();
+  toolHighlight = null;
+  clear(objects);
+  clear(overlay);
+  const bed = beds[project.bed],
+    [w, d, h, type] = bed;
+  const bedKey = [project.bed, w, d, h].join("|");
+  if (bedKey !== lastBedKey) {
+    buildPlateCage(w, d, h);
+    lastBedKey = bedKey;
+  }
+  $("parts").replaceChildren();
+  project.parts.forEach((o, i) => {
+    const item = mesh(o);
+    objects.add(item);
+    const box = new T.Box3().setFromObject(item, true);
+    const outOfBounds =
+      box.min.x < -w / 2 - 0.001 ||
+      box.max.x > w / 2 + 0.001 ||
+      box.min.y < -d / 2 - 0.001 ||
+      box.max.y > d / 2 + 0.001 ||
+      box.min.z < -0.001 ||
+      box.max.z > h + 0.001;
+    if (i === selected) {
+      item.material.emissive.set(0x163330);
+      overlay.add(new T.BoxHelper(item, outOfBounds ? 0xff6b6b : 0x5ee0c5));
+    } else if (outOfBounds) {
+      overlay.add(new T.BoxHelper(item, 0xff6b6b));
+    }
+    const b = document.createElement("button");
+    const swatch = document.createElement("i");
+    swatch.style.background = o.color;
+    b.append(swatch, displayName(o, i));
+    b.className = i === selected ? "active" : "";
+    b.onclick = () => {
+      if (selected === i) return;
+      selected = i;
+      updateSelectionVisuals();
+    };
+    $("parts").append(b);
+  });
+  syncGizmo();
+  $("count").textContent = project.parts.length;
+  $("printer").value = project.bed;
+  $("size").textContent = type + "   •   " + [w, d, h].join(" × ") + " mm";
+  const status = check(objects.children, bed);
+  $("status").textContent = "●　" + status;
+  $("status").style.color =
+    status === "Within build volume" ? "#65e2bf" : "#ffc573";
+  const exportBlocked =
+    !objects.children.length || status === "Outside build volume";
+  $("exportBtn").disabled = exportBlocked;
+  $("exportBtn").title = exportBlocked ? status : "";
+  $("export3mf").disabled = exportBlocked;
+  $("export3mf").title = exportBlocked ? status : "";
+  const sliceBlocked = status !== "Within build volume";
+  $("slice").disabled = sliceBlocked;
+  $("slice").title = sliceBlocked
+    ? status + " — resolve before slicing"
+    : "";
+  $("arrange").disabled = project.parts.length < 2;
+  $("undo").disabled = !past.length;
+  $("redo").disabled = !future.length;
+  buildEditor();
+  draw();
+  const snap = snapshot();
+  idbSet({ snap, ts: Date.now() });
   try {
-    localStorage.setItem(recovery, snapshot());
+    if (snap.length < 3_500_000) localStorage.setItem(RECOVERY_KEY, snap);
+    else localStorage.removeItem(RECOVERY_KEY);
   } catch {
-    $("status").textContent += " · Autosave unavailable";
+    $("status").textContent += " · IndexedDB autosave active";
   }
 }
 
@@ -929,9 +1382,72 @@ renderer.domElement.onclick = (e) => {
     camera,
   );
   const hit = ray.intersectObjects(objects.children)[0];
-  if (hit) {
-    selected = objects.children.indexOf(hit.object);
-    refresh();
+  if (!hit) return;
+  if (gizmoMode === "layflat" && hit.face) {
+    const idx = objects.children.indexOf(hit.object);
+    const o = project.parts[idx];
+    if (!o) return;
+    const n = hit.face.normal
+      .clone()
+      .transformDirection(hit.object.matrixWorld)
+      .normalize();
+    const qAlign = new T.Quaternion().setFromUnitVectors(
+      n,
+      new T.Vector3(0, 0, -1),
+    );
+    const qFinal = qAlign.multiply(hit.object.quaternion.clone());
+    const euler = new T.Euler().setFromQuaternion(qFinal, "XYZ");
+    selected = idx;
+    edit(() => {
+      o.rx = wrapDeg((euler.x * 180) / Math.PI);
+      o.ry = wrapDeg((euler.y * 180) / Math.PI);
+      o.angle = wrapDeg((euler.z * 180) / Math.PI);
+      o.z = 0;
+    });
+    setGizmoMode("select");
+    return;
+  }
+  if (gizmoMode === "measure") {
+    const pt = hit.point.clone();
+    if (measurePts.length >= 2) {
+      measurePts = [pt];
+      clear(measureGroup);
+    } else {
+      measurePts.push(pt);
+    }
+    const dot = new T.Mesh(
+      new T.SphereGeometry(1.1, 14, 10),
+      new T.MeshBasicMaterial({ color: 0x5ee0c5, depthTest: false }),
+    );
+    dot.position.copy(pt);
+    dot.renderOrder = 999;
+    measureGroup.add(dot);
+    if (measurePts.length === 2) {
+      const [a, b] = measurePts;
+      const geo = new T.BufferGeometry().setFromPoints([a, b]);
+      const line = new T.Line(
+        geo,
+        new T.LineBasicMaterial({ color: 0x5ee0c5, depthTest: false }),
+      );
+      line.renderOrder = 998;
+      measureGroup.add(line);
+      const dist = a.distanceTo(b);
+      const dx = Math.abs(b.x - a.x);
+      const dy = Math.abs(b.y - a.y);
+      const dz = Math.abs(b.z - a.z);
+      $("measurePill").textContent =
+        `Distance: ${dist.toFixed(2)} mm (ΔX ${dx.toFixed(1)}, ΔY ${dy.toFixed(1)}, ΔZ ${dz.toFixed(1)})`;
+    } else {
+      $("measurePill").textContent = "Point 1 set — click second point";
+    }
+    $("measurePill").hidden = false;
+    draw();
+    return;
+  }
+  const idx = objects.children.indexOf(hit.object);
+  if (idx >= 0 && idx !== selected) {
+    selected = idx;
+    updateSelectionVisuals();
   }
 };
 function download(ext, data) {
@@ -950,7 +1466,7 @@ async function handleProjectFile(f: File) {
     if (!valid(data)) throw Error();
     projectName = f.name.replace(/\.omega3d$/i, "") || "Plate";
     edit(() => {
-      project = data;
+      loadProjectState(data);
       selected = 0;
     });
     view();
@@ -971,6 +1487,7 @@ async function handleMeshFile(f: File) {
 }
 $("fresh").onclick = () => {
   projectName = "Plate";
+  clearMeasure();
   edit(() => (project.parts = []));
   view();
 };
@@ -988,7 +1505,7 @@ $("importFile").onchange = async (e) => {
   if (f) await handleMeshFile(f);
 };
 
-// Drag-and-drop import for .stl, .obj, .3mf, and .omega3d
+// Drag-and-drop import for .stl, .obj, .3mf, .svg, and .omega3d
 let dragDepth = 0;
 window.addEventListener("dragenter", (e) => {
   if (!e.dataTransfer?.types?.includes("Files")) return;
@@ -1011,8 +1528,11 @@ window.addEventListener("drop", async (e) => {
   const files = Array.from(e.dataTransfer?.files || []);
   for (const f of files) {
     if (/\.omega3d$/i.test(f.name)) await handleProjectFile(f);
-    else if (/\.(stl|obj|3mf)$/i.test(f.name)) await handleMeshFile(f);
-    else alert("Unsupported file: " + f.name + ". Use .stl, .obj, .3mf or .omega3d.");
+    else if (/\.(stl|obj|3mf|svg)$/i.test(f.name)) await handleMeshFile(f);
+    else
+      alert(
+        "Unsupported file: " + f.name + ". Use .stl, .obj, .3mf, .svg or .omega3d.",
+      );
   }
 });
 
@@ -1051,12 +1571,13 @@ refresh();
 view();
 
 window.addEventListener("keydown", (e) => {
-  const dialogOpen = $("slicing").open;
+  if (e.key === "Shift") shiftHeld = true;
+  const dialogOpen = $("slicing").open || textDialog.open || printerDialog.open;
   const inForm =
     e.target instanceof HTMLInputElement ||
     e.target instanceof HTMLSelectElement ||
     e.target instanceof HTMLTextAreaElement;
-  if (dialogOpen) {
+  if ($("slicing").open) {
     if (!inForm && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
       e.preventDefault();
       const s = $("layer");
@@ -1071,13 +1592,15 @@ window.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (inForm) return;
+  if (dialogOpen || inForm) return;
   const mod = e.ctrlKey || e.metaKey;
   const key = e.key.toLowerCase();
   if (!mod) {
     if (key === "g") return setGizmoMode("translate");
     if (key === "r") return setGizmoMode("rotate");
     if (key === "s") return setGizmoMode("scale");
+    if (key === "f") return setGizmoMode("layflat");
+    if (key === "m") return setGizmoMode("measure");
     if (key === "escape") return setGizmoMode("select");
   }
   const action = mod
@@ -1092,11 +1615,169 @@ window.addEventListener("keydown", (e) => {
     $(action)?.click();
   }
 });
+window.addEventListener("keyup", (e) => {
+  if (e.key === "Shift") shiftHeld = false;
+});
+window.addEventListener("blur", () => (shiftHeld = false));
+
+const PREF_IDS = [
+  "material",
+  "infill",
+  "pattern",
+  "walls",
+  "adhesion",
+  "seam",
+  "supportStyle",
+  "retract",
+  "zhop",
+  "cooling",
+  "adaptiveLayers",
+  "normal",
+  "bottom",
+  "base",
+  "liftMm",
+  "liftSpeed",
+  "restSec",
+  "aa",
+];
+function loadSlicePrefs() {
+  try {
+    const prefs = JSON.parse(localStorage.getItem(SLICE_PREFS_KEY) || "null");
+    if (!prefs || typeof prefs !== "object") return;
+    for (const id of PREF_IDS) {
+      if (!(id in prefs)) continue;
+      const el = $(id);
+      if (!el) continue;
+      if (el.type === "checkbox") el.checked = Boolean(prefs[id]);
+      else if (el.tagName === "SELECT") {
+        if (Array.from(el.options).some((opt: any) => opt.value === String(prefs[id])))
+          el.value = String(prefs[id]);
+      } else if (Number.isFinite(Number(prefs[id]))) {
+        el.value = String(prefs[id]);
+      }
+    }
+  } catch {}
+}
+function saveSlicePrefs() {
+  try {
+    const prefs: Record<string, any> = {};
+    for (const id of PREF_IDS) {
+      const el = $(id);
+      if (!el) continue;
+      prefs[id] = el.type === "checkbox" ? el.checked : el.value;
+    }
+    localStorage.setItem(SLICE_PREFS_KEY, JSON.stringify(prefs));
+  } catch {}
+}
 
 let worker: Worker | null = null,
   reqId = 0,
   lastStep = 0,
   exporting = false;
+let tpRenderer: T.WebGLRenderer | null = null,
+  tpScene: T.Scene | null = null,
+  tpCamera: T.PerspectiveCamera | null = null,
+  tpControls: OrbitControls | null = null,
+  tpLayersGroup: T.Group | null = null,
+  tpLoaded = false,
+  tpRafKey = "";
+
+function disposeToolpath3D() {
+  if (tpLayersGroup) {
+    for (const g of tpLayersGroup.children) {
+      clear(g);
+    }
+    tpLayersGroup.clear();
+  }
+  if (tpScene) clear(tpScene);
+  tpControls?.dispose();
+  tpRenderer?.dispose();
+  tpRenderer = null;
+  tpScene = null;
+  tpCamera = null;
+  tpControls = null;
+  tpLayersGroup = null;
+  tpLoaded = false;
+  tpRafKey = "";
+  $("preview3d").replaceChildren();
+}
+function renderToolpath3D() {
+  if (tpRenderer && tpScene && tpCamera) tpRenderer.render(tpScene, tpCamera);
+}
+function ensureToolpath3D(bed) {
+  if (tpRenderer) return;
+  const host = $("preview3d");
+  const w = Math.max(320, host.clientWidth || 720);
+  const h = Math.max(300, host.clientHeight || 540);
+  tpRenderer = new T.WebGLRenderer({ antialias: true });
+  tpRenderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  tpRenderer.setSize(w, h);
+  tpRenderer.setClearColor(0x0d131a, 1);
+  host.replaceChildren(tpRenderer.domElement);
+  tpScene = new T.Scene();
+  tpCamera = new T.PerspectiveCamera(40, w / h, 0.5, 5000);
+  tpCamera.up.set(0, 0, 1);
+  tpCamera.position.set(bed[0] * 0.75, -bed[1] * 1.15, Math.max(bed[0], bed[1]) * 0.7);
+  tpControls = new OrbitControls(tpCamera, tpRenderer.domElement);
+  tpControls.target.set(0, 0, 20);
+  tpControls.addEventListener("change", renderToolpath3D);
+  tpControls.update();
+  const bedGeo = new T.BufferGeometry().setFromPoints([
+    new T.Vector3(-bed[0] / 2, -bed[1] / 2, 0),
+    new T.Vector3(bed[0] / 2, -bed[1] / 2, 0),
+    new T.Vector3(bed[0] / 2, bed[1] / 2, 0),
+    new T.Vector3(-bed[0] / 2, bed[1] / 2, 0),
+    new T.Vector3(-bed[0] / 2, -bed[1] / 2, 0),
+  ]);
+  tpScene.add(new T.Line(bedGeo, new T.LineBasicMaterial({ color: 0x4f6073 })));
+  tpLayersGroup = new T.Group();
+  tpScene.add(tpLayersGroup);
+}
+function addPathSegments(group: T.Group, list, z: number, color: number) {
+  if (!list?.length) return;
+  const pts: number[] = [];
+  for (const path of list) {
+    for (let i = 1; i < path.length; i++) {
+      pts.push(path[i - 1][0], path[i - 1][1], z, path[i][0], path[i][1], z);
+    }
+  }
+  if (!pts.length) return;
+  const geo = new T.BufferGeometry();
+  geo.setAttribute("position", new T.Float32BufferAttribute(pts, 3));
+  group.add(new T.LineSegments(geo, new T.LineBasicMaterial({ color })));
+}
+function populateToolpath3D(layers3d, bed, maxZ) {
+  ensureToolpath3D(bed);
+  if (!tpLayersGroup) return;
+  for (const g of tpLayersGroup.children) clear(g);
+  tpLayersGroup.clear();
+  for (const layer of layers3d) {
+    const g = new T.Group();
+    g.userData.z = layer.z;
+    addPathSegments(g, layer.brim, layer.z, 0x3b82f6);
+    addPathSegments(g, layer.infill, layer.z, 0x74b9ff);
+    addPathSegments(g, layer.bridges, layer.z, 0xf472b6);
+    addPathSegments(g, layer.walls, layer.z, 0x54dfc2);
+    addPathSegments(g, layer.supports, layer.z, 0xffb458);
+    g.visible = layer.z <= maxZ + 0.001;
+    tpLayersGroup.add(g);
+  }
+  if (layers3d.length && tpControls && tpCamera) {
+    const topZ = layers3d[layers3d.length - 1].z;
+    tpControls.target.set(0, 0, Math.min(40, topZ * 0.45));
+    tpControls.update();
+  }
+  tpLoaded = true;
+  renderToolpath3D();
+}
+function clipToolpath3D(maxZ: number) {
+  if (!tpLayersGroup || !tpLoaded) return;
+  for (const g of tpLayersGroup.children) {
+    g.visible = (g.userData.z ?? 0) <= maxZ + 0.001;
+  }
+  renderToolpath3D();
+}
+
 const dialog = $("slicing");
 $("closeSlice").onclick = () => dialog.close();
 dialog.onclose = () => {
@@ -1104,14 +1785,24 @@ dialog.onclose = () => {
   worker = null;
   lastStep = 0;
   exporting = false;
+  disposeToolpath3D();
 };
+
 $("slice").onclick = () => {
   const bed = beds[project.bed],
     resin = bed[3] === "Resin";
+  loadSlicePrefs();
   $("mode").textContent = bed[3] + " layer preview";
   $("machine").textContent = project.bed;
   $("fdm").hidden = resin;
   $("resin").hidden = !resin;
+  $("exportGoo").hidden = !resin;
+  $("view2d").classList.add("active");
+  $("view3d").classList.remove("active");
+  $("view3d").hidden = false;
+  $("preview").hidden = false;
+  $("preview3d").hidden = true;
+  $("editSupports").checked = false;
   $("gcodeBox").hidden = resin || !$("showGcode").checked;
   $("height").replaceChildren(
     ...(resin ? [0.05, 0.025, 0.1] : [0.2, 0.1, 0.15, 0.25, 0.3]).map(
@@ -1119,7 +1810,7 @@ $("slice").onclick = () => {
     ),
   );
   $("warning").textContent = resin
-    ? "Exposure metadata only. Masks are 0.1 mm inspection images without machine encoding."
+    ? "Simulation only. Masks and .goo export use preview pixel scaling without full printer validation."
     : "Simulation only. Includes heating, fan, retraction and motion. Unverified firmware. Do not run on hardware.";
   $("generate").textContent = resin
     ? "Export PNG stack"
@@ -1138,6 +1829,7 @@ $("slice").onclick = () => {
     "retract",
     "zhop",
     "cooling",
+    "adaptiveLayers",
     "showTravel",
     "showGcode",
     "layer",
@@ -1152,9 +1844,18 @@ $("slice").onclick = () => {
     "aa",
     "supports",
     "supportStyle",
+    "editSupports",
     "fitPreview",
+    "exportGoo",
+    "view2d",
+    "view3d",
   ];
-  let lastData = null;
+  let lastData: any = null;
+  let lastPreviewView: { cx: number; cy: number; scale: number } | null = null;
+  let manualAdd: { X: number; Y: number }[] = [];
+  let manualRemove: { X: number; Y: number }[] = [];
+  let activeView: "2d" | "3d" = "2d";
+
   function setControlsDisabled(disabled) {
     for (const id of controlIds) $(id).disabled = disabled;
   }
@@ -1174,9 +1875,9 @@ $("slice").onclick = () => {
       cy = (by0 + by1) / 2;
       scale = Math.min(cw / bw, ch / bh) * 0.9;
     }
+    lastPreviewView = { cx, cy, scale };
     const tx = (x) => canvas.width / 2 + (x - cx) * scale;
     const ty = (y) => canvas.height / 2 - (y - cy) * scale;
-    // Build plate grid and outline
     ctx.save();
     ctx.strokeStyle = "#222c38";
     ctx.lineWidth = 1;
@@ -1201,7 +1902,6 @@ $("slice").onclick = () => {
     ctx.fillStyle = "#8a9bb0";
     ctx.font = '11px "Segoe UI", Arial, sans-serif';
     ctx.fillText(bed[0] + " × " + bed[1] + " mm", 12, canvas.height - 10);
-    // Compact legend
     if (!resin) {
       const items = [
         ["#54dfc2", "Walls"],
@@ -1269,6 +1969,63 @@ $("slice").onclick = () => {
     ctx.fillStyle = ctx.strokeStyle = "#ffb458";
     if (resin) ctx.fill();
     else ctx.stroke();
+
+    // Show interactive post handles when editing supports
+    if ($("editSupports").checked && data.postCoords?.length) {
+      ctx.save();
+      for (const p of data.postCoords) {
+        ctx.beginPath();
+        ctx.arc(tx(p.X), ty(p.Y), 4, 0, Math.PI * 2);
+        ctx.strokeStyle = p.manual ? "#54dfc2" : "#ffb458";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+  function currentSettings() {
+    const adhVal = $("adhesion").value;
+    const adhesion = adhVal.startsWith("brim") ? "brim" : adhVal;
+    const brim = adhVal === "brim8" ? 8 : adhVal === "brim4" ? 4 : 0;
+    return {
+      supports: $("supports").checked,
+      supportStyle: $("supportStyle").value,
+      manualAdd,
+      manualRemove,
+      material: $("material").value,
+      walls: +$("walls").value,
+      pattern: $("pattern").value,
+      adhesion,
+      brim,
+      seam: $("seam").value,
+      bridges: true,
+      retract: $("retract").valueAsNumber,
+      zhop: $("zhop").valueAsNumber,
+      cooling: $("cooling").checked,
+      adaptiveLayers: !resin && $("adaptiveLayers").checked,
+      includeGcode: !resin && $("showGcode").checked,
+      normal: $("normal").valueAsNumber,
+      bottom: $("bottom").valueAsNumber,
+      base: $("base").valueAsNumber,
+      liftMm: $("liftMm").valueAsNumber,
+      liftSpeed: $("liftSpeed").valueAsNumber,
+      restSec: $("restSec").valueAsNumber,
+      aa: $("aa").checked,
+    };
+  }
+  function toolpathKey() {
+    return [
+      $("height").value,
+      $("infill").value,
+      $("pattern").value,
+      $("walls").value,
+      $("adhesion").value,
+      $("supports").checked ? 1 : 0,
+      $("supportStyle").value,
+      $("adaptiveLayers").checked ? 1 : 0,
+      manualAdd.length,
+      manualRemove.length,
+    ].join("|");
   }
   function attachWorker() {
     worker = new Worker("slicer.js");
@@ -1301,16 +2058,28 @@ $("slice").onclick = () => {
       $("generate").disabled = false;
       setControlsDisabled(false);
       $("progress").textContent = "";
+      if (data.toolpath3d) {
+        if (data.count) slider.max = data.count;
+        const curZ =
+          lastData?.zMm ?? Number(slider.value) * Number($("height").value);
+        populateToolpath3D(data.toolpath3d, data.bed || bed, curZ);
+        tpRafKey = toolpathKey();
+        return;
+      }
       if (data.result) {
-        download(
-          resin
-            ? "masks.zip"
-            : project.bed.replaceAll(" ", "-") +
-                "." +
-                $("material").value +
-                ".simulation.gcode",
-          data.result,
-        );
+        if (data.format === "goo") {
+          download(project.bed.replaceAll(" ", "-") + ".goo", data.result);
+        } else {
+          download(
+            resin
+              ? "masks.zip"
+              : project.bed.replaceAll(" ", "-") +
+                  "." +
+                  $("material").value +
+                  ".simulation.gcode",
+            data.result,
+          );
+        }
         return;
       }
       lastData = data;
@@ -1331,8 +2100,7 @@ $("slice").onclick = () => {
             `⚠ ${sc} sealed suction cup${sc === 1 ? "" : "s"} detected (first ~layer ${data.suctionCups.layers[0]}). Try Hollow & drain or Auto-orient.`;
         } else {
           $("preflight").className = "ok";
-          $("preflight").textContent =
-            "✓ No sealed suction cups detected.";
+          $("preflight").textContent = "✓ No sealed suction cups detected.";
         }
       } else {
         const est = data.fdmEst
@@ -1363,14 +2131,19 @@ $("slice").onclick = () => {
       }
       slider.max = data.count;
       slider.value = data.index + 1;
+      const zDisplay =
+        typeof data.zMm === "number"
+          ? data.zMm
+          : slider.value * $("height").value;
       $("layerInfo").textContent =
         "Layer " +
         slider.value +
         " / " +
         data.count +
         "   ·   Z " +
-        (slider.value * $("height").value).toFixed(3) +
+        zDisplay.toFixed(3) +
         " mm" +
+        (data.adaptive ? " (adaptive)" : "") +
         (resin
           ? " · " +
             (data.index < data.timing.base
@@ -1379,9 +2152,12 @@ $("slice").onclick = () => {
             " s exposure"
           : "");
       renderPreview(data);
+      if (activeView === "3d" && tpLoaded) {
+        clipToolpath3D(zDisplay);
+      }
     };
   }
-  function request(exportAll = false) {
+  function request(opts: { exportAll?: boolean; exportGoo?: boolean; getToolpath3d?: boolean } = {}) {
     if (!worker || exporting) {
       worker?.terminate();
       attachWorker();
@@ -1390,44 +2166,79 @@ $("slice").onclick = () => {
     const step = +$("height").value;
     const needProject = !lastStep || lastStep !== step;
     if (needProject) lastStep = step;
-    exporting = exportAll;
+    exporting = Boolean(opts.exportAll || opts.exportGoo);
     $("generate").disabled = true;
-    $("progress").textContent = exportAll ? "Generating…" : "Calculating…";
-    if (exportAll) setControlsDisabled(true);
-    const adhVal = $("adhesion").value;
-    const adhesion = adhVal.startsWith("brim") ? "brim" : adhVal;
-    const brim = adhVal === "brim8" ? 8 : adhVal === "brim4" ? 4 : 0;
+    $("progress").textContent = opts.exportGoo
+      ? "Encoding .goo…"
+      : opts.exportAll
+        ? "Generating…"
+        : opts.getToolpath3d
+          ? "Building 3D toolpath…"
+          : "Calculating…";
+    if (exporting) setControlsDisabled(true);
+    saveSlicePrefs();
     worker!.postMessage({
       reqId: id,
       project: needProject ? project : undefined,
       step,
       index: +slider.value - 1,
       infill: +$("infill").value,
-      settings: {
-        supports: $("supports").checked,
-        supportStyle: $("supportStyle").value,
-        material: $("material").value,
-        walls: +$("walls").value,
-        pattern: $("pattern").value,
-        adhesion,
-        brim,
-        seam: $("seam").value,
-        bridges: true,
-        retract: $("retract").valueAsNumber,
-        zhop: $("zhop").valueAsNumber,
-        cooling: $("cooling").checked,
-        includeGcode: !resin && $("showGcode").checked,
-        normal: $("normal").valueAsNumber,
-        bottom: $("bottom").valueAsNumber,
-        base: $("base").valueAsNumber,
-        liftMm: $("liftMm").valueAsNumber,
-        liftSpeed: $("liftSpeed").valueAsNumber,
-        restSec: $("restSec").valueAsNumber,
-        aa: $("aa").checked,
-      },
-      exportAll,
+      settings: currentSettings(),
+      exportAll: Boolean(opts.exportAll),
+      exportGoo: Boolean(opts.exportGoo),
+      getToolpath3d: Boolean(opts.getToolpath3d),
     });
   }
+
+  $("view2d").onclick = () => {
+    activeView = "2d";
+    $("view2d").classList.add("active");
+    $("view3d").classList.remove("active");
+    $("preview").hidden = false;
+    $("preview3d").hidden = true;
+    if (lastData) renderPreview(lastData);
+  };
+  $("view3d").onclick = () => {
+    activeView = "3d";
+    $("view3d").classList.add("active");
+    $("view2d").classList.remove("active");
+    $("preview").hidden = true;
+    $("preview3d").hidden = false;
+    ensureToolpath3D(bed);
+    if (!tpLoaded || tpRafKey !== toolpathKey()) {
+      request({ getToolpath3d: true });
+    } else {
+      const zVal = lastData?.zMm ?? Number(slider.value) * Number($("height").value);
+      clipToolpath3D(zVal);
+    }
+  };
+
+  canvas.onclick = (e) => {
+    if (!$("editSupports").checked || !lastData || !lastPreviewView) return;
+    const rect = canvas.getBoundingClientRect();
+    const px = (e.clientX - rect.left) * (canvas.width / rect.width);
+    const py = (e.clientY - rect.top) * (canvas.height / rect.height);
+    const mmX =
+      lastPreviewView.cx + (px - canvas.width / 2) / lastPreviewView.scale;
+    const mmY =
+      lastPreviewView.cy - (py - canvas.height / 2) / lastPreviewView.scale;
+    if (Math.abs(mmX) > bed[0] / 2 || Math.abs(mmY) > bed[1] / 2) return;
+    const hit = (lastData.postCoords || []).find(
+      (p) => Math.hypot(p.X - mmX, p.Y - mmY) < 2.5,
+    );
+    if (hit) {
+      const addIdx = manualAdd.findIndex(
+        (a) => Math.hypot(a.X - hit.X, a.Y - hit.Y) < 2.5,
+      );
+      if (addIdx >= 0) manualAdd.splice(addIdx, 1);
+      else manualRemove.push({ X: hit.X, Y: hit.Y });
+    } else {
+      manualAdd.push({ X: round2(mmX), Y: round2(mmY) });
+    }
+    tpLoaded = false;
+    request();
+  };
+
   $("material").onchange = () => {
     const m = materials[$("material").value];
     if (m) $("retract").value = String(m.retract);
@@ -1435,6 +2246,10 @@ $("slice").onclick = () => {
   };
   $("fitPreview").checked = false;
   $("fitPreview").onchange = () => {
+    if (lastData) renderPreview(lastData);
+  };
+  $("editSupports").onchange = () => {
+    canvas.style.cursor = $("editSupports").checked ? "crosshair" : "";
     if (lastData) renderPreview(lastData);
   };
   $("showTravel").onchange = () => {
@@ -1472,14 +2287,32 @@ $("slice").onclick = () => {
     "retract",
     "zhop",
     "cooling",
+    "adaptiveLayers",
   ])
-    $(id).onchange = () => request();
+    $(id).onchange = () => {
+      if (activeView === "3d") {
+        tpLoaded = false;
+        request({ getToolpath3d: true });
+      } else {
+        request();
+      }
+    };
   slider.value = 1;
   slider.oninput =
     $("height").onchange =
     $("infill").onchange =
-      () => request();
-  $("generate").onclick = () => request(true);
+      (e) => {
+        if (e.target === slider && activeView === "3d" && tpLoaded) {
+          request();
+        } else if (e.target !== slider && activeView === "3d") {
+          tpLoaded = false;
+          request({ getToolpath3d: true });
+        } else {
+          request();
+        }
+      };
+  $("generate").onclick = () => request({ exportAll: true });
+  $("exportGoo").onclick = () => request({ exportGoo: true });
   dialog.showModal();
   request();
 };

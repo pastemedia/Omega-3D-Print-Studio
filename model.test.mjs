@@ -537,3 +537,282 @@ test("3MF export embeds print metadata XML tags", () => {
   assert.ok(xml.includes('<metadata name="Material">PETG</metadata>'));
   assert.equal(importMesh("meta.3mf", zip3mf.buffer).length, 1);
 });
+
+import { zipSync, strToU8 } from "fflate";
+import { mirrorSolid, splitSolid, createTextSolid } from "./boolean.mjs";
+import { computeAdaptiveLayers } from "./slice.mjs";
+import {
+  encodeGoo,
+  decodeGooHeader,
+  rleEncodeLayer,
+  rleDecodeLayer,
+} from "./goo.mjs";
+
+test("v0.6.0: multi-part resin suction cups never mask sealed cavity with another part's vented hole", async () => {
+  const kernel = await Module();
+  kernel.setup();
+  const ventedPlate = { ...part("Plate"), w: 46, d: 38, x: -35 };
+  const sealedBox = hollow(
+    kernel,
+    { ...part("Box"), w: 30, d: 30, h: 30, x: 40 },
+    2.5,
+    0,
+  );
+  const job = prepare(
+    { version: 1, bed: "Mars 5 Ultra", parts: [ventedPlate, sealedBox] },
+    0.1,
+  );
+  const sc = detectSuctionCups(job, layerContours);
+  assert.ok(sc.count >= 1, `Expected >=1 suction cup, got ${sc.count}`);
+});
+
+test("v0.6.0: tree supports avoid interior part contours", () => {
+  const job = prepare(plate({ ...part("Box"), w: 30, d: 30, h: 30 }), 0.2);
+  const posts = [{ X: 0, Y: 0, h: 20, steep: true }];
+  const avoid = [
+    [
+      [-15, -15],
+      [15, -15],
+      [15, 15],
+      [-15, 15],
+    ],
+  ];
+  const segs = supportLayer(job, 10, posts, "tree", avoid);
+  assert.ok(Array.isArray(segs) && segs.length > 0);
+  // Every routed point should stay clear of the interior of the keep-out square
+  for (const s of segs) {
+    for (const [x, y] of s) {
+      const inside = x > -14.5 && x < 14.5 && y > -14.5 && y < 14.5;
+      assert.equal(inside, false, `Tree point (${x}, ${y}) collided inside part`);
+    }
+  }
+});
+
+test("v0.6.0: smart hollow cuts bottom drain hole on Ring and reduces volume", async () => {
+  const kernel = await Module();
+  kernel.setup();
+  const ring = { ...part("Ring"), w: 50, d: 50, h: 22 };
+  const origVol = analyzePart(ring).volumeCm3;
+  const hNoDrain = hollow(kernel, ring, 2.0, 0);
+  const hDrain = hollow(kernel, ring, 2.0, 4.0);
+  assert.equal(analyzePart(hDrain).watertight, true);
+  assert.ok(analyzePart(hDrain).volumeCm3 < origVol * 0.9);
+  assert.ok(
+    analyzePart(hDrain).volumeCm3 < analyzePart(hNoDrain).volumeCm3,
+    "Expected bottom drain hole on Ring to remove material",
+  );
+});
+
+test("v0.6.0: recombine preserves user post-combine position and rotation", async () => {
+  const kernel = await Module();
+  kernel.setup();
+  const a = part("Box");
+  const b = { ...part("Box"), x: 12 };
+  const sub = combine(kernel, a, b, "subtract");
+  sub.x += 25;
+  sub.y -= 10;
+  sub.z = 5;
+  sub.rx = 15;
+  sub.ry = -20;
+  sub.angle = 30;
+  sub.name = "CustomBool";
+  const updated = recombine(kernel, sub, { op: "intersect" });
+  assert.equal(updated.name, "CustomBool");
+  assert.equal(updated.rx, 15);
+  assert.equal(updated.ry, -20);
+  assert.equal(updated.angle, 30);
+  assert.equal(updated.z, 5);
+  assert.ok(Math.abs(updated.y - -10) < 0.05);
+});
+
+test("v0.6.0: 3MF unit=inch, comment stripping, p:path sub-models, and meter-scale STL auto-scale", () => {
+  const inchModel = `<?xml version="1.0" encoding="UTF-8"?>
+  <!-- leading comment -->
+  <model unit="inch" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+    <resources>
+      <object id="1" name="InchCube" type="model">
+        <mesh>
+          <vertices>
+            <vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="1" y="1" z="0"/><vertex x="0" y="1" z="0"/>
+            <vertex x="0" y="0" z="1"/><vertex x="1" y="0" z="1"/><vertex x="1" y="1" z="1"/><vertex x="0" y="1" z="1"/>
+          </vertices>
+          <triangles>
+            <triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="3" v3="2"/>
+            <triangle v1="4" v2="5" v3="6"/><triangle v1="4" v2="6" v3="7"/>
+            <triangle v1="0" v2="1" v3="5"/><triangle v1="0" v2="5" v3="4"/>
+            <triangle v1="1" v2="2" v3="6"/><triangle v1="1" v2="6" v3="5"/>
+            <triangle v1="2" v2="3" v3="7"/><triangle v1="2" v2="7" v3="6"/>
+            <triangle v1="3" v2="0" v3="4"/><triangle v1="3" v2="4" v3="7"/>
+          </triangles>
+        </mesh>
+      </object>
+    </resources>
+    <build><item objectid="1"/></build>
+  </model>`;
+  const inchZip = zipSync({ "3D/3dmodel.model": strToU8(inchModel) });
+  const [cube] = importMesh("inch.3mf", inchZip.buffer);
+  assert.ok(Math.abs(cube.w - 25.4) < 0.05, `Expected 25.4 mm, got ${cube.w}`);
+
+  // External p:path sub-model
+  const rootModel = `<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06">
+    <resources>
+      <object id="2" type="model"><components><component p:path="/3D/Objects/sub.model" objectid="1"/></components></object>
+    </resources>
+    <build><item objectid="2"/></build>
+  </model>`;
+  const subModel = `<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+    <resources><object id="1" name="SubPart" type="model"><mesh>
+      <vertices>
+        <vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="10" y="10" z="0"/><vertex x="0" y="10" z="0"/>
+        <vertex x="0" y="0" z="10"/><vertex x="10" y="0" z="10"/><vertex x="10" y="10" z="10"/><vertex x="0" y="10" z="10"/>
+      </vertices>
+      <triangles>
+        <triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="3" v3="2"/>
+        <triangle v1="4" v2="5" v3="6"/><triangle v1="4" v2="6" v3="7"/>
+        <triangle v1="0" v2="1" v3="5"/><triangle v1="0" v2="5" v3="4"/>
+        <triangle v1="1" v2="2" v3="6"/><triangle v1="1" v2="6" v3="5"/>
+        <triangle v1="2" v2="3" v3="7"/><triangle v1="2" v2="7" v3="6"/>
+        <triangle v1="3" v2="0" v3="4"/><triangle v1="3" v2="4" v3="7"/>
+      </triangles>
+    </mesh></object></resources>
+  </model>`;
+  const extZip = zipSync({
+    "3D/3dmodel.model": strToU8(rootModel),
+    "3D/Objects/sub.model": strToU8(subModel),
+  });
+  const extParts = importMesh("ext.3mf", extZip.buffer);
+  assert.equal(extParts.length, 1);
+  assert.ok(Math.abs(extParts[0].w - 10) < 0.05);
+
+  // Meter-scale ASCII STL (0.05 m cube -> 50 mm)
+  const stlMesh = new STLExporter().parse(
+    mesh({ ...part("Box"), w: 0.05, d: 0.05, h: 0.05 }),
+    { binary: true },
+  );
+  const [scaled] = importMesh("meters.stl", stlMesh.buffer);
+  assert.ok(Math.abs(scaled.w - 50) < 0.1, `Expected 50 mm, got ${scaled.w}`);
+});
+
+test("v0.6.0: merged brim union, combing travel, and adaptive layers", () => {
+  const b1 = { ...part("Box"), w: 20, d: 20, h: 10, x: -12 };
+  const b2 = { ...part("Box"), w: 20, d: 20, h: 10, x: 12 };
+  const job = prepare({ version: 1, bed: "Prusa MK4S", parts: [b1, b2] }, 0.2);
+  const det = layerDetail(job, 0, 20, { adhesion: "brim", brim: 4 });
+  assert.ok(det.brim.length > 0);
+  // 2 parts 4 mm apart with 4 mm brim merge into fewer loops than 2*numRings
+  const merged = layerDetail(job, 0, 20, { adhesion: "skirt" });
+  assert.equal(merged.brim.length, 2, "Adjacent parts share unified skirt loops");
+
+  // Combing suppresses retraction for short internal travel moves
+  const boxJob = prepare(plate({ ...part("Box"), w: 20, d: 20, h: 4 }), 0.2);
+  const paths = [
+    [
+      [-6, 0],
+      [-2, 0],
+    ],
+    [
+      [2, 0],
+      [6, 0],
+    ],
+  ];
+  const contours = [
+    [
+      [-10, -10],
+      [10, -10],
+      [10, 10],
+      [-10, 10],
+    ],
+  ];
+  const gComb = gcode(boxJob, 5, paths, {
+    retract: 0.8,
+    combing: true,
+    partContours: contours,
+  });
+  const gNoComb = gcode(boxJob, 5, paths, {
+    retract: 0.8,
+    combing: false,
+    partContours: contours,
+  });
+  assert.ok(
+    (gComb.match(/G1 E-/g) || []).length <=
+      (gNoComb.match(/G1 E-/g) || []).length,
+  );
+
+  // Adaptive layers on Sphere produce thinner layers near poles than equator
+  const sJob = prepare(plate({ ...part("Sphere"), w: 24, d: 24, h: 24 }), 0.2);
+  const sched = computeAdaptiveLayers(sJob, 0.2);
+  assert.ok(sched.length > sJob.count);
+  assert.ok(sched.some((s) => s.h < 0.19));
+  assert.ok(sched.some((s) => Math.abs(s.h - 0.2) < 1e-6));
+});
+
+test("v0.6.0: splitSolid with alignment pins, mirrorSolid, and createTextSolid", async () => {
+  const kernel = await Module();
+  kernel.setup();
+  const box = { ...part("Box"), w: 40, d: 30, h: 24 };
+  const [a, b] = splitSolid(kernel, box, "z", 0, true);
+  assert.ok(valid(plate(a)) && valid(plate(b)));
+  assert.equal(analyzePart(a).watertight, true);
+  assert.equal(analyzePart(b).watertight, true);
+  assert.ok(a.h > 12, "Half A should include alignment pin height");
+
+  const mir = mirrorSolid(kernel, box, "x");
+  assert.equal(analyzePart(mir).watertight, true);
+
+  const txt = createTextSolid(kernel, "HI", 14, 3, 2, "#47cdb6");
+  assert.ok(valid(plate(txt)));
+  assert.equal(analyzePart(txt).watertight, true);
+  assert.ok(txt.h >= 4.9);
+});
+
+test("v0.6.0: Elegoo .goo V3.0 binary header and RLE encode/decode round-trip", () => {
+  const pxW = 40,
+    pxH = 30;
+  const g0 = new Uint8Array(pxW * pxH);
+  g0.fill(0);
+  for (let i = 100; i < 450; i++) g0[i] = 255;
+  for (let i = 450; i < 520; i++) g0[i] = 128;
+  const enc = rleEncodeLayer(g0);
+  const dec = rleDecodeLayer(enc, g0.length);
+  const expected = g0.map((v) => (v >= 128 ? 255 : 0));
+  assert.deepEqual(dec, expected);
+
+  const goo = encodeGoo({
+    printer: "Mars 5 Ultra",
+    bed: [153, 77, 165, "Resin"],
+    step: 0.05,
+    layers: [g0, g0],
+    settings: { normal: 2.5, bottom: 30, base: 1, liftMm: 5, liftSpeed: 60, restSec: 1 },
+    resX: pxW,
+    resY: pxH,
+  });
+  const hdr = decodeGooHeader(goo);
+  assert.equal(hdr.version, "3.0");
+  assert.equal(hdr.layerCount, 2);
+  assert.equal(hdr.resX, pxW);
+  assert.equal(hdr.resY, pxH);
+  assert.equal(hdr.baseLayers, 1);
+  assert.ok(Math.abs(hdr.normalExposure - 2.5) < 0.01);
+  assert.ok(Math.abs(hdr.bottomExposure - 30) < 0.01);
+  assert.ok(Math.abs(hdr.layerHeight - 0.05) < 0.001);
+  assert.ok(goo.byteLength > hdr.layersOffset);
+});
+
+test("v0.6.0: custom printer profile validates, slices, and allows custom simulation header", () => {
+  const custom = {
+    version: 1,
+    bed: "My CoreXY",
+    customBed: { name: "My CoreXY", size: [300, 300, 350, "FDM"] },
+    parts: [part("Box")],
+  };
+  assert.equal(valid(custom), true);
+  const job = prepare(custom, 0.2);
+  assert.deepEqual(job.bed, [300, 300, 350, "FDM"]);
+  const det = layerDetail(job, 0, 20);
+  assert.ok(det.paths.length > 0);
+  assert.throws(() => header("My CoreXY", materials.PLA));
+  const h = header("My CoreXY", materials.PLA, true);
+  assert.ok(h.includes("M140 S60"));
+  assert.ok(h.includes("M109 S210"));
+});
+

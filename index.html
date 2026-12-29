@@ -18,19 +18,22 @@
         id="importBtn"
       >
         Import 3D</button
-      ><input hidden type="file" id="importFile" accept=".stl,.obj,.3mf" /><button
-        id="save"
-      >
-        Save</button
-      ><span></span><button id="undo">↶ Undo</button
-      ><button id="redo">↷ Redo</button
+      ><input
+        hidden
+        type="file"
+        id="importFile"
+        accept=".stl,.obj,.3mf,.svg"
+      /><button id="save">Save</button><span></span
+      ><button id="undo">↶ Undo</button><button id="redo">↷ Redo</button
       ><button id="export3mf">Export 3MF</button
       ><button class="primary" id="exportBtn">Export STL ↗</button>
     </header>
     <aside>
       <h3>Add shape</h3>
       <section id="palette"></section>
+      <button id="addTextBtn" class="wide-btn">+ 3D Text</button>
       <hr />
+      <div id="plateTabs" aria-label="Plates"></div>
       <h3>Objects <output id="count"></output></h3>
       <div id="parts"></div>
     </aside>
@@ -40,24 +43,33 @@
           Select</button
         ><button id="modeTranslate" title="Move gizmo (G)">Move</button
         ><button id="modeRotate" title="Rotate gizmo (R)">Rotate</button
-        ><button id="modeScale" title="Scale gizmo (S)">Scale</button
-        ><em class="sep"></em
-        ><button id="home">Isometric</button><button id="topView">Top</button
-        ><button id="front">Front</button><button id="fit">Fit part</button
+        ><button id="modeScale" title="Scale gizmo (S, hold Shift for uniform)">
+          Scale</button
+        ><button id="modeLayFlat" title="Click a face to lay flat on bed (F)">
+          Lay flat</button
+        ><button id="modeMeasure" title="Click two points to measure (M)">
+          Measure</button
+        ><em class="sep"></em><button id="home">Iso</button
+        ><button id="topView">Top</button><button id="front">Front</button
+        ><button id="fit">Fit</button
         ><button id="arrange" title="Pack all parts cleanly on the plate">
-          Auto-arrange
+          Arrange
         </button>
       </div>
+      <div id="measurePill" hidden></div>
       <div id="dropOverlay" hidden>
-        Drop .stl, .obj, .3mf or .omega3d to import
+        Drop .stl, .obj, .3mf, .svg or .omega3d to import
       </div>
       <div id="hint">
-        Drag to orbit · Right drag to pan · G/R/S gizmos · Drop files to import
+        Orbit · Right-pan · G/R/S gizmos · F lay flat · M measure · Drop files
       </div>
     </main>
     <aside>
       <h3>Printer</h3>
-      <select id="printer" aria-label="Printer"></select>
+      <div class="printer-row">
+        <select id="printer" aria-label="Printer"></select
+        ><button id="addPrinterBtn" title="Add custom printer profile">+</button>
+      </div>
       <p id="size"></p>
       <button id="slice" class="primary">Slice plate →</button>
       <hr />
@@ -66,11 +78,16 @@
     <dialog id="slicing">
       <section>
         <h2 id="mode"></h2>
+        <div class="view-toggle">
+          <button id="view2d" type="button" class="active">2D Layer</button
+          ><button id="view3d" type="button">3D Toolpath</button>
+        </div>
         <span></span><button id="closeSlice">Close</button>
       </section>
       <div class="layout">
         <div>
           <canvas id="preview" width="720" height="600"></canvas>
+          <div id="preview3d" hidden></div>
           <div class="layer-nav">
             <button id="prevLayer" type="button" aria-label="Previous layer">
               ‹</button
@@ -162,6 +179,10 @@
             <label
               ><input type="checkbox" id="cooling" checked /> Cooling fan</label
             >
+            <label
+              ><input type="checkbox" id="adaptiveLayers" /> Adaptive
+              layers</label
+            >
             <label><input type="checkbox" id="showTravel" /> Show travel</label>
             <label
               ><input type="checkbox" id="showGcode" /> Inspect G-code</label
@@ -240,19 +261,97 @@
             >
           </section>
           <label
+            ><input type="checkbox" id="editSupports" /> Edit supports (click
+            2D)</label
+          >
+          <label
             ><input type="checkbox" id="fitPreview" /> Zoom to parts</label
           >
           <p id="summary"></p>
           <p id="preflight" hidden></p>
           <p id="warning"></p>
           <button id="generate" class="primary"></button>
+          <button id="exportGoo" hidden>Export .goo (beta)</button>
           <p id="progress" role="status"></p>
         </div>
       </div>
     </dialog>
+    <dialog id="textDialog" class="mini-dialog">
+      <h2>Add 3D Text</h2>
+      <label
+        >Text (A–Z, 0–9, - . _ !)<input
+          type="text"
+          id="txtValue"
+          value="OMEGA"
+          maxlength="16"
+      /></label>
+      <section>
+        <label
+          >Height (mm)<input
+            type="number"
+            id="txtSize"
+            value="14"
+            min="4"
+            max="80"
+        /></label>
+        <label
+          >Depth (mm)<input
+            type="number"
+            id="txtDepth"
+            value="3"
+            min="1"
+            max="20"
+            step="0.5"
+        /></label>
+        <label
+          >Base (mm)<input
+            type="number"
+            id="txtBase"
+            value="2"
+            min="0"
+            max="10"
+            step="0.5"
+        /></label>
+      </section>
+      <section class="dialog-actions">
+        <button id="cancelText" type="button">Cancel</button>
+        <button id="confirmText" type="button" class="primary">Create</button>
+      </section>
+    </dialog>
+    <dialog id="printerDialog" class="mini-dialog">
+      <h2>Custom Printer</h2>
+      <label
+        >Name<input
+          type="text"
+          id="cpName"
+          placeholder="My CoreXY"
+          maxlength="32"
+      /></label>
+      <section>
+        <label
+          >X (mm)<input type="number" id="cpW" value="250" min="50" max="1000"
+        /></label>
+        <label
+          >Y (mm)<input type="number" id="cpD" value="250" min="50" max="1000"
+        /></label>
+        <label
+          >Z (mm)<input type="number" id="cpH" value="250" min="50" max="1000"
+        /></label>
+      </section>
+      <label
+        >Type<select id="cpType">
+          <option value="FDM">FDM</option>
+          <option value="Resin">Resin</option>
+        </select></label
+      >
+      <section class="dialog-actions">
+        <button id="cancelPrinter" type="button">Cancel</button>
+        <button id="confirmPrinter" type="button" class="primary">Add</button>
+      </section>
+    </dialog>
     <footer>
       <div id="status" role="status" aria-live="polite"></div>
-      <span></span>Millimetres　 /　 Offline　 /　 v0.5.0
+      <span></span>Millimetres　 /　 Offline　 /　 v0.6.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

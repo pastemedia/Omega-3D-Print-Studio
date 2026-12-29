@@ -339,6 +339,10 @@ dialog::backdrop {
   vertical-align: middle;
   accent-color: #54dfc2;
 }
+#preview[hidden],
+#preview3d[hidden] {
+  display: none;
+}
 #preview {
   position: static;
   width: 100%;
@@ -444,6 +448,88 @@ details.tool-box button {
 #slicing {
   max-height: 95vh;
   overflow: auto;
+}
+.wide-btn {
+  width: 100%;
+  margin-top: 8px;
+  font-size: 12px;
+  padding: 6px 8px;
+}
+#plateTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+#plateTabs button {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+.printer-row {
+  display: flex;
+  gap: 5px;
+  align-items: stretch;
+}
+.printer-row select {
+  margin-bottom: 0;
+  flex: 1;
+}
+.printer-row button {
+  padding: 0 10px;
+  font-size: 16px;
+  line-height: 1;
+}
+#measurePill {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 5px 12px;
+  background: #13171de8;
+  border: 1px solid #54dfc2;
+  border-radius: 999px;
+  color: #77ead2;
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.view-toggle {
+  display: flex;
+  gap: 4px;
+  margin-left: 14px;
+}
+.view-toggle button {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+#preview3d {
+  width: 100%;
+  height: 540px;
+  position: relative;
+  background: #10151c;
+  border: 1px solid #2b3542;
+  border-radius: 8px;
+  overflow: hidden;
+}
+#exportGoo {
+  width: 100%;
+  margin-top: 6px;
+}
+.mini-dialog {
+  width: min(380px, 92vw);
+}
+.mini-dialog label {
+  margin-top: 10px;
+}
+.mini-dialog section {
+  margin-top: 6px;
+  flex-wrap: nowrap;
+}
+.dialog-actions {
+  justify-content: flex-end;
+  margin-top: 14px;
+  gap: 8px;
 }
 @media (max-width: 1120px) {
   body {

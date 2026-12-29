@@ -1,6 +1,7 @@
 import * as T from "three";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
+import { SVGLoader } from "three/addons/loaders/SVGLoader.js";
 import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
 import { part, packMesh, valid } from "./model.mjs";
 
@@ -30,6 +31,23 @@ function normalizeColor(c) {
   const m = c.trim().match(/^#?([0-9a-f]{6})([0-9a-f]{2})?$/i);
   return m ? "#" + m[1].toLowerCase() : "#47cdb6";
 }
+
+const UNIT_TO_MM = {
+  millimeter: 1,
+  millimetre: 1,
+  mm: 1,
+  centimeter: 10,
+  centimetre: 10,
+  cm: 10,
+  meter: 1000,
+  metre: 1000,
+  m: 1000,
+  inch: 25.4,
+  in: 25.4,
+  foot: 304.8,
+  ft: 304.8,
+  micron: 0.001,
+};
 
 function weldGeometry(positions, rawIndices) {
   const map = new Map();
@@ -74,23 +92,33 @@ function buildSolidPart(vertices, faces, name, color = "#47cdb6") {
   if (vertices.length < 12 || faces.length < 12)
     throw Error("Mesh contains too few triangles.");
   const box = new T.Box3().setFromArray(vertices);
-  const size = box.getSize(new T.Vector3());
-  const center = box.getCenter(new T.Vector3());
+  let size = box.getSize(new T.Vector3());
+  let center = box.getCenter(new T.Vector3());
   if (
     !Number.isFinite(size.x + size.y + size.z) ||
-    Math.min(size.x, size.y, size.z) < 0.01
+    Math.min(size.x, size.y, size.z) <= 0
   )
     throw Error("Mesh has zero thickness or invalid coordinates.");
+  let unitScale = 1;
+  const maxDim = Math.max(size.x, size.y, size.z);
+  if (maxDim < 1 && maxDim >= 0.0005) {
+    // Likely metres -> convert to mm automatically.
+    unitScale = 1000;
+  } else if (maxDim > 1000 && maxDim <= 100000) {
+    // Oversized mesh -> fit proportionally to 180 mm max extent.
+    unitScale = 180 / maxDim;
+  }
+  const scaled = new Float32Array(vertices.length);
+  for (let i = 0; i < vertices.length; i += 3) {
+    scaled[i] = (vertices[i] - center.x) * unitScale;
+    scaled[i + 1] = (vertices[i + 1] - center.y) * unitScale;
+    scaled[i + 2] = (vertices[i + 2] - center.z) * unitScale;
+  }
+  size.multiplyScalar(unitScale);
   if (Math.max(size.x, size.y, size.z) > 1000)
     throw Error("Imported part exceeds the 1000 mm size limit.");
-  if (Math.min(size.x, size.y, size.z) < 1)
-    throw Error("Imported part must be at least 1 mm on each axis.");
-  const centered = new Float32Array(vertices.length);
-  for (let i = 0; i < vertices.length; i += 3) {
-    centered[i] = vertices[i] - center.x;
-    centered[i + 1] = vertices[i + 1] - center.y;
-    centered[i + 2] = vertices[i + 2] - center.z;
-  }
+  if (Math.min(size.x, size.y, size.z) < 0.01)
+    throw Error("Mesh has zero thickness or invalid coordinates.");
   const cleanName = (name || "Imported")
     .replace(/\.[^.]+$/, "")
     .trim()
@@ -102,10 +130,10 @@ function buildSolidPart(vertices, faces, name, color = "#47cdb6") {
     x: 0,
     y: 0,
     z: 0,
-    w: round3(size.x),
-    d: round3(size.y),
-    h: round3(size.z),
-    mesh64: packMesh(centered, faces),
+    w: Math.max(1, round3(size.x)),
+    d: Math.max(1, round3(size.y)),
+    h: Math.max(1, round3(size.z)),
+    mesh64: packMesh(scaled, faces),
   };
   if (!valid({ version: 1, bed: "Prusa MK4S", parts: [out] }))
     throw Error("Imported mesh exceeds supported geometry limits.");
@@ -135,7 +163,6 @@ function parse3MFTransform(str) {
   if (!str) return null;
   const nums = str.trim().split(/\s+/).map(Number);
   if (nums.length !== 12 || nums.some((n) => !Number.isFinite(n))) return null;
-  // 3MF 3x4 affine row-major -> Three.js Matrix4
   return new T.Matrix4().set(
     nums[0],
     nums[3],
@@ -156,13 +183,11 @@ function parse3MFTransform(str) {
   );
 }
 
-function parse3MF(arrayBuffer, fallbackName) {
-  const files = unzipSync(new Uint8Array(arrayBuffer));
-  const modelKey = Object.keys(files).find(
-    (k) => k.toLowerCase() === "3d/3dmodel.model",
-  );
-  if (!modelKey) throw Error("Invalid 3MF archive: missing 3D/3dmodel.model.");
-  const xml = strFromU8(files[modelKey]);
+function parseModelObjects(xmlRaw, fallbackName, modelPath) {
+  const xml = xmlRaw.replace(/<!--[\s\S]*?-->/g, "");
+  const modelTag = xml.match(/<model\b([^>]*)>/i);
+  const unitName = modelTag ? getAttr(modelTag[1], "unit").toLowerCase() : "";
+  const unitScale = UNIT_TO_MM[unitName] ?? 1;
 
   const palettes = new Map();
   for (const m of xml.matchAll(
@@ -193,15 +218,16 @@ function parse3MF(arrayBuffer, fallbackName) {
     const pid = getAttr(attrs, "pid");
     const pindex = Number(getAttr(attrs, "pindex") || "0");
     const color = palettes.get(pid)?.[pindex] || "#47cdb6";
+    const key = modelPath + "#" + id;
     const meshMatch = body.match(/<mesh\b[^>]*>([\s\S]*?)<\/mesh>/i);
     if (meshMatch) {
       const meshXml = meshMatch[1];
       const verts = [];
       for (const v of meshXml.matchAll(/<vertex\b([^>]*)\/?>/gi)) {
         verts.push(
-          Number(getAttr(v[1], "x")),
-          Number(getAttr(v[1], "y")),
-          Number(getAttr(v[1], "z")),
+          Number(getAttr(v[1], "x")) * unitScale,
+          Number(getAttr(v[1], "y")) * unitScale,
+          Number(getAttr(v[1], "z")) * unitScale,
         );
       }
       const faces = [];
@@ -212,22 +238,61 @@ function parse3MF(arrayBuffer, fallbackName) {
           Number(getAttr(t[1], "v3")),
         );
       }
-      objectsMap.set(id, { type: "mesh", name, color, verts, faces });
+      objectsMap.set(key, { type: "mesh", name, color, verts, faces });
     } else {
       const components = [];
       for (const c of body.matchAll(/<component\b([^>]*)\/?>/gi)) {
+        const subPath = getAttr(c[1], "p:path");
+        const normPath = subPath
+          ? subPath.replace(/^\/+/, "").toLowerCase()
+          : modelPath;
         components.push({
           objectid: getAttr(c[1], "objectid"),
+          path: normPath,
           matrix: parse3MFTransform(getAttr(c[1], "transform")),
         });
       }
       if (components.length)
-        objectsMap.set(id, { type: "comp", name, color, components });
+        objectsMap.set(key, { type: "comp", name, color, components });
+    }
+  }
+  return { xml, unitScale, objectsMap };
+}
+
+function parse3MF(arrayBuffer, fallbackName) {
+  const files = unzipSync(new Uint8Array(arrayBuffer));
+  const filesByLower = new Map();
+  for (const k of Object.keys(files))
+    filesByLower.set(k.replace(/^\/+/, "").toLowerCase(), files[k]);
+  const modelKey = [...filesByLower.keys()].find(
+    (k) => k === "3d/3dmodel.model",
+  );
+  if (!modelKey) throw Error("Invalid 3MF archive: missing 3D/3dmodel.model.");
+
+  const loadedModels = new Map();
+  const allObjects = new Map();
+  function ensureModel(lowerPath) {
+    if (loadedModels.has(lowerPath)) return loadedModels.get(lowerPath);
+    const bytes = filesByLower.get(lowerPath);
+    if (!bytes) return null;
+    const parsed = parseModelObjects(strFromU8(bytes), fallbackName, lowerPath);
+    loadedModels.set(lowerPath, parsed);
+    for (const [k, v] of parsed.objectsMap) allObjects.set(k, v);
+    return parsed;
+  }
+
+  const root = ensureModel(modelKey);
+  // Preload any external sub-model files referenced via p:path (OrcaSlicer/Bambu Studio format).
+  for (const obj of [...allObjects.values()]) {
+    if (obj.type === "comp") {
+      for (const c of obj.components) {
+        if (c.path !== modelKey) ensureModel(c.path);
+      }
     }
   }
 
-  function resolveObj(id, mat, outVerts, outFaces) {
-    const entry = objectsMap.get(id);
+  function resolveObj(path, id, mat, outVerts, outFaces) {
+    const entry = allObjects.get(path + "#" + id);
     if (!entry) return null;
     if (entry.type === "mesh") {
       const base = outVerts.length / 3;
@@ -241,33 +306,42 @@ function parse3MF(arrayBuffer, fallbackName) {
         outFaces.push(base + entry.faces[i]);
       return entry;
     }
+    let lastInfo = entry;
     for (const c of entry.components) {
+      if (c.path !== path) ensureModel(c.path);
       const next =
         mat && c.matrix
           ? mat.clone().multiply(c.matrix)
           : c.matrix || mat || null;
-      resolveObj(c.objectid, next, outVerts, outFaces);
+      const child = resolveObj(c.path, c.objectid, next, outVerts, outFaces);
+      if (child && entry.name === fallbackName) lastInfo = child;
     }
-    return entry;
+    return lastInfo;
   }
 
-  const buildMatch = xml.match(/<build\b[^>]*>([\s\S]*?)<\/build>/i);
+  const buildMatch = root.xml.match(/<build\b[^>]*>([\s\S]*?)<\/build>/i);
   const items = [];
   if (buildMatch) {
     for (const it of buildMatch[1].matchAll(/<item\b([^>]*)\/?>/gi)) {
       const id = getAttr(it[1], "objectid");
       const mat = parse3MFTransform(getAttr(it[1], "transform"));
+      if (mat && root.unitScale !== 1) {
+        mat.elements[12] *= root.unitScale;
+        mat.elements[13] *= root.unitScale;
+        mat.elements[14] *= root.unitScale;
+      }
       const verts = [],
         faces = [];
-      const info = resolveObj(id, mat, verts, faces);
+      const info = resolveObj(modelKey, id, mat, verts, faces);
       if (info && faces.length >= 12) items.push({ info, verts, faces });
     }
   }
   if (!items.length) {
-    for (const [id] of objectsMap) {
+    for (const [key] of allObjects) {
+      const [p, id] = key.split("#");
       const verts = [],
         faces = [];
-      const info = resolveObj(id, null, verts, faces);
+      const info = resolveObj(p, id, null, verts, faces);
       if (info && info.type === "mesh" && faces.length >= 12)
         items.push({ info, verts, faces });
     }
@@ -276,15 +350,49 @@ function parse3MF(arrayBuffer, fallbackName) {
   return items.map(({ info, verts, faces }, idx) => {
     const welded = weldGeometry(verts, faces);
     const label =
-      info.name || (items.length > 1 ? `${fallbackName} ${idx + 1}` : fallbackName);
+      info.name ||
+      (items.length > 1 ? `${fallbackName} ${idx + 1}` : fallbackName);
     return buildSolidPart(welded.vertices, welded.faces, label, info.color);
   });
+}
+
+function parseSVG(arrayBuffer, fallbackName) {
+  if (typeof DOMParser === "undefined")
+    throw Error("SVG import requires a browser environment.");
+  const text = new TextDecoder().decode(arrayBuffer);
+  const data = new SVGLoader().parse(text);
+  const positions = [];
+  const tmp = new T.Vector3();
+  for (const path of data.paths) {
+    for (const shape of SVGLoader.createShapes(path)) {
+      const g = new T.ExtrudeGeometry(shape, {
+        depth: 4,
+        curveSegments: 16,
+        bevelEnabled: false,
+      });
+      const pos = g.attributes.position;
+      const idx = g.index;
+      const count = idx ? idx.count : pos.count;
+      for (let i = 0; i < count; i++) {
+        const k = idx ? idx.getX(i) : i;
+        tmp.fromBufferAttribute(pos, k);
+        // Flip Y from SVG screen coordinates to CAD Z-up XY plane
+        positions.push(tmp.x, -tmp.y, tmp.z);
+      }
+      g.dispose();
+    }
+  }
+  if (positions.length < 36)
+    throw Error("No fillable closed shapes found in SVG.");
+  const welded = weldGeometry(positions, null);
+  return [buildSolidPart(welded.vertices, welded.faces, fallbackName)];
 }
 
 export function importMesh(filename, arrayBuffer) {
   const ext = (filename.split(".").pop() || "").toLowerCase();
   const baseName = filename.replace(/\.[^.]+$/, "").trim() || "Imported";
   if (ext === "3mf") return parse3MF(arrayBuffer, baseName);
+  if (ext === "svg") return parseSVG(arrayBuffer, baseName);
   if (ext === "stl") {
     const g = new STLLoader().parse(arrayBuffer);
     const pos = g.attributes?.position?.array;
@@ -301,7 +409,7 @@ export function importMesh(filename, arrayBuffer) {
     const welded = weldGeometry(pos, null);
     return [buildSolidPart(welded.vertices, welded.faces, baseName)];
   }
-  throw Error("Unsupported file format. Use .stl, .obj, or .3mf.");
+  throw Error("Unsupported file format. Use .stl, .obj, .3mf, or .svg.");
 }
 
 export function export3MF(project, objects, printMeta = {}) {
@@ -365,7 +473,7 @@ export function export3MF(project, objects, printMeta = {}) {
   const modelXml =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n` +
-    `  <metadata name="Application">Omega 3D Print Studio Pro 0.5.0</metadata>\n` +
+    `  <metadata name="Application">Omega 3D Print Studio Pro 0.6.0</metadata>\n` +
     (extraMeta ? extraMeta + "\n" : "") +
     `  <resources>\n` +
     `    <basematerials id="1">\n${materialsXml}\n    </basematerials>\n` +

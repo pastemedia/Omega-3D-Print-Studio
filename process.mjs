@@ -200,8 +200,15 @@ function circlePath(cx, cy, r, segs = 12) {
   return path;
 }
 
-export function supportLayer(job, i, posts, style = "columns") {
+export function supportLayer(job, i, posts, style = "columns", avoidPolys = null) {
   const z = (i + 0.5) * job.step;
+  const insideAnyPart = (px, py) => {
+    if (!avoidPolys?.length) return false;
+    let depth = 0;
+    for (const poly of avoidPolys)
+      if (pointInPoly(px, py, poly)) depth++;
+    return depth % 2 === 1;
+  };
   if (style === "tree" && posts.length) {
     let trees = treeCache.get(posts);
     if (!trees) {
@@ -215,14 +222,51 @@ export function supportLayer(job, i, posts, style = "columns") {
       );
       if (!active.length) continue;
       if (z <= tr.splitZ) {
+        let tx = tr.tx,
+          ty = tr.ty;
+        if (insideAnyPart(tx, ty)) {
+          // Route trunk outward clear of part contours.
+          const stepR = 2;
+          let moved = false;
+          for (let rad = stepR; rad <= 16 && !moved; rad += stepR) {
+            for (let k = 0; k < 8; k++) {
+              const ang = (k * Math.PI) / 4;
+              const cx = tx + rad * Math.cos(ang);
+              const cy = ty + rad * Math.sin(ang);
+              if (!insideAnyPart(cx, cy)) {
+                tx = cx;
+                ty = cy;
+                moved = true;
+                break;
+              }
+            }
+          }
+        }
         const r = Math.min(1.8, 0.9 + active.length * 0.08);
-        paths.push(circlePath(tr.tx, tr.ty, r));
+        paths.push(circlePath(tx, ty, r));
       } else {
         for (const b of active) {
           const span = Math.max(0.1, b.h - tr.splitZ);
           const t = Math.max(0, Math.min(1, (z - tr.splitZ) / span));
-          const x = tr.tx + (b.X - tr.tx) * t;
-          const y = tr.ty + (b.Y - tr.ty) * t;
+          let x = tr.tx + (b.X - tr.tx) * t;
+          let y = tr.ty + (b.Y - tr.ty) * t;
+          if (insideAnyPart(x, y)) {
+            if (!insideAnyPart(b.X, b.Y)) {
+              x = b.X;
+              y = b.Y;
+            } else {
+              for (let k = 0; k < 8; k++) {
+                const ang = (k * Math.PI) / 4;
+                const cx = x + 3 * Math.cos(ang);
+                const cy = y + 3 * Math.sin(ang);
+                if (!insideAnyPart(cx, cy)) {
+                  x = cx;
+                  y = cy;
+                  break;
+                }
+              }
+            }
+          }
           const remaining = b.h - z;
           const r = job.resin
             ? Math.min(0.65, 0.18 + remaining * 0.35)
@@ -262,10 +306,21 @@ function pointInPoly(px, py, poly) {
   return inside;
 }
 
+function polyCentroid(poly) {
+  let sx = 0,
+    sy = 0;
+  for (const p of poly) {
+    sx += p[0];
+    sy += p[1];
+  }
+  return [sx / (poly.length || 1), sy / (poly.length || 1)];
+}
+
 export function detectSuctionCups(job, getContoursFn) {
   if (!job?.resin) return { count: 0, layers: [] };
-  function hasInteriorHole(contours) {
-    if (!contours || contours.length < 2) return false;
+  function holeInfos(contours) {
+    const holes = [];
+    if (!contours || contours.length < 2) return holes;
     for (let a = 0; a < contours.length; a++) {
       const p = contours[a][0];
       if (!p) continue;
@@ -273,17 +328,28 @@ export function detectSuctionCups(job, getContoursFn) {
       for (let b = 0; b < contours.length; b++) {
         if (a !== b && pointInPoly(p[0], p[1], contours[b])) depth++;
       }
-      if (depth % 2 === 1) return true;
+      if (depth % 2 === 1) {
+        const c = polyCentroid(contours[a]);
+        holes.push({ x: c[0], y: c[1], poly: contours[a] });
+      }
     }
-    return false;
+    return holes;
   }
+  const matchDist = 6;
+  const connected = (a, b) =>
+    Math.hypot(a.x - b.x, a.y - b.y) <= matchDist ||
+    pointInPoly(a.x, a.y, b.poly) ||
+    pointInPoly(b.x, b.y, a.poly);
+  const connectedAny = (h, list) => list.some((q) => connected(h, q));
+
   const stride = Math.max(1, Math.ceil(job.count / 60));
-  let prevHadHole = false;
+  let vented = [];
   try {
-    prevHadHole = hasInteriorHole(getContoursFn(job, 0));
+    vented = holeInfos(getContoursFn(job, 0));
   } catch {}
-  let inSealedCavity = false;
-  let sealedStreak = 0;
+  let prevHoles = vented.slice();
+  // Active unvented cavities: { x, y, poly, streak, counted }
+  let active = [];
   const cupLayers = [];
   let cups = 0;
   for (let i = 1; i < job.count - 1; i += stride) {
@@ -293,22 +359,36 @@ export function detectSuctionCups(job, getContoursFn) {
     } catch {
       continue;
     }
-    const hole = hasInteriorHole(contours);
-    if (hole && !prevHadHole) {
-      // Cavity opened on top of a closed solid layer -> suction cup!
-      inSealedCavity = true;
-      sealedStreak = 1;
-    } else if (hole && inSealedCavity) {
-      sealedStreak++;
-      if (sealedStreak === 3) cups++;
-      if (sealedStreak >= 3) cupLayers.push(i + 1);
-    } else if (!hole) {
-      inSealedCavity = false;
-      sealedStreak = 0;
+    const holes = holeInfos(contours);
+    const nextActive = [];
+    const nextVented = [];
+    for (const h of holes) {
+      if (connectedAny(h, vented)) {
+        nextVented.push(h);
+        continue;
+      }
+      const match = active.find((c) => connected(h, c));
+      if (match) {
+        match.x = h.x;
+        match.y = h.y;
+        match.poly = h.poly;
+        match.streak++;
+        if (match.streak === 3 && !match.counted) {
+          match.counted = true;
+          cups++;
+        }
+        if (match.counted) cupLayers.push(i + 1);
+        nextActive.push(match);
+      } else if (!connectedAny(h, prevHoles)) {
+        // Brand-new cavity opened above solid material -> potential suction cup!
+        nextActive.push({ x: h.x, y: h.y, poly: h.poly, streak: 1, counted: false });
+      }
     }
-    prevHadHole = hole;
+    vented = nextVented;
+    active = nextActive;
+    prevHoles = holes;
   }
-  return { count: cups, layers: cupLayers };
+  return { count: cups, layers: [...new Set(cupLayers)] };
 }
 
 export function exposure(settings, count) {
@@ -361,11 +441,17 @@ const startup = {
     "M220 S100\nM221 S100\nM140 S{BED}\nM104 S150\nM190 S{BED}\nG28\nM420 S1\nM109 S{NOZZLE_E}",
   "Kobra S1": "G9111 bedTemp={BED} extruderTemp={NOZZLE}",
 };
-export function header(name, mat = materials.PLA) {
-  if (!Object.hasOwn(startup, name))
+export function header(name, mat = materials.PLA, allowCustom = false) {
+  let tmpl;
+  if (Object.hasOwn(startup, name)) {
+    tmpl = startup[name];
+  } else if (allowCustom) {
+    tmpl = "M140 S{BED}\nM104 S{NOZZLE}\nM190 S{BED}\nG28\nM109 S{NOZZLE}";
+  } else {
     throw Error("No validated G-code mapping for this selection");
+  }
   const m = typeof mat === "string" ? materials[mat] || materials.PLA : mat;
-  const body = startup[name]
+  const body = tmpl
     .replaceAll("{BED}", String(m.bed))
     .replaceAll("{NOZZLE}", String(m.nozzle))
     .replaceAll("{NOZZLE_E}", String(m.name === "PLA" ? 205 : m.nozzle));

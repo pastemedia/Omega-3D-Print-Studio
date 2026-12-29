@@ -149,14 +149,38 @@ function validPart(o, depth = 0) {
   return true;
 }
 export function valid(p) {
-  return (
-    p?.version === 1 &&
-    typeof p.bed === "string" &&
-    Object.hasOwn(beds, p.bed) &&
-    Array.isArray(p.parts) &&
-    p.parts.length <= 50 &&
-    p.parts.every((o) => validPart(o, 0))
-  );
+  if (p?.version !== 1 || typeof p.bed !== "string" || !Array.isArray(p.parts))
+    return false;
+  const knownBed =
+    Object.hasOwn(beds, p.bed) ||
+    (p.customBed &&
+      p.customBed.name === p.bed &&
+      Array.isArray(p.customBed.size) &&
+      p.customBed.size.length === 4 &&
+      [0, 1, 2].every(
+        (i) =>
+          Number.isFinite(p.customBed.size[i]) &&
+          p.customBed.size[i] >= 50 &&
+          p.customBed.size[i] <= 1000,
+      ) &&
+      ["FDM", "Resin"].includes(p.customBed.size[3]));
+  if (!knownBed || p.parts.length > 50) return false;
+  if (!p.parts.every((o) => validPart(o, 0))) return false;
+  if (p.plates !== undefined) {
+    if (
+      !Array.isArray(p.plates) ||
+      p.plates.length === 0 ||
+      p.plates.length > 10 ||
+      !p.plates.every(
+        (pl) =>
+          Array.isArray(pl) &&
+          pl.length <= 50 &&
+          pl.every((o) => validPart(o, 0)),
+      )
+    )
+      return false;
+  }
+  return true;
 }
 function vase(twist) {
   const vertices = [],
@@ -455,7 +479,18 @@ function validSolid(o, depth = 0) {
   const size = new T.Box3().setFromArray(v).getSize(new T.Vector3());
   return Math.min(size.x, size.y, size.z) > 0.0001;
 }
+const analysisCache = new WeakMap();
+function analysisSig(o) {
+  return [
+    o.kind, o.w, o.d, o.h, o.x, o.y, o.z, o.rx || 0, o.ry || 0, o.angle,
+    o.twist, o.bore, o.inset, o.radius, o.pcd, o.bolt, o.holes, o.teeth,
+    o.wall, o.bevel || 0, o.mesh64?.length || 0,
+  ].join("|");
+}
 export function analyzePart(o) {
+  const sig = analysisSig(o);
+  const cached = analysisCache.get(o);
+  if (cached && cached.sig === sig) return cached.val;
   const m = mesh(o);
   m.updateMatrixWorld();
   const g = m.geometry;
@@ -531,7 +566,7 @@ export function analyzePart(o) {
   }
   g.dispose();
   m.material.dispose();
-  return {
+  const val = {
     triangles: triCount,
     volumeCm3: Math.abs(vol) / 1000,
     watertight: openEdges === 0 && nonManifoldEdges === 0,
@@ -542,6 +577,8 @@ export function analyzePart(o) {
       totalArea > 0 ? Math.round((overhangArea / totalArea) * 1000) / 10 : 0,
     maxOverhangDeg: Math.round(maxOverhangDeg),
   };
+  analysisCache.set(o, { sig, val });
+  return val;
 }
 export function meshStats(o) {
   const { triangles, volumeCm3 } = analyzePart(o);

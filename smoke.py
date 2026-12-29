@@ -1,8 +1,10 @@
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-import struct, json
+import struct, json, shutil
+chrome = next((p for p in ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', shutil.which('chromium'), shutil.which('google-chrome')] if p and Path(p).is_file()), None)
+assert chrome, 'Chromium or Google Chrome executable not found'
 with sync_playwright() as p:
-    browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox','--enable-unsafe-swiftshader'])
+    browser=p.chromium.launch(executable_path=chrome,args=['--no-sandbox','--enable-unsafe-swiftshader'])
     page=browser.new_page(viewport={'width':1320,'height':820})
     page.on('pageerror',lambda e:print(e))
     page.set_default_timeout(30000)
