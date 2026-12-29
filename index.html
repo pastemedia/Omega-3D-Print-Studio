@@ -42,6 +42,7 @@
       /><button id="importSTL" title="STL · OBJ · STEP · 3MF">
         Import model ↑
       </button>
+      <button id="photoOpen">Picture to 3D</button>
       <button id="export3">Export colour 3MF</button>
       <details id="sculpt">
         <summary>Sculpt &amp; hollow</summary>
@@ -1255,8 +1256,91 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.59.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.60.0
     </footer>
     <script type="module" src="bundle.js"></script>
+    <dialog id="photoDialog" aria-labelledby="photoTitle">
+      <section>
+        <h2 id="photoTitle">Picture to 3D</h2>
+        <span></span><button id="photoClose">Cancel</button
+        ><button id="photoApply" class="primary" disabled>Add to plate</button>
+      </section>
+      <div class="layout">
+        <div>
+          <div id="photoStage"></div>
+          <p id="photoStatus" role="status">
+            Choose a PNG, JPEG or WebP picture.
+          </p>
+        </div>
+        <div id="photoOptions">
+          <label
+            >Picture · processed locally<input
+              id="photoFile"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+          /></label>
+          <label
+            >Surface<select id="photoMode">
+              <option value="relief">Relief · raise light areas</option>
+              <option value="lithophane">Lithophane · thicken shadows</option>
+              <option value="logo">Logo · raise dark areas</option>
+            </select></label
+          >
+          <label hidden id="photoThresholdRow"
+            >Darkness cutoff<input
+              id="photoThreshold"
+              type="range"
+              min="1"
+              max="254"
+              value="128"
+          /></label>
+          <label
+            >Longest side · mm<input
+              id="photoSize"
+              type="number"
+              value="100"
+              min="5"
+              max="1000"
+              step="any"
+          /></label>
+          <label
+            >Base · mm<input
+              id="photoBase"
+              type="number"
+              min="1"
+              max="25"
+              step=".1"
+              value="1.2"
+          /></label>
+          <label
+            >Height variation · mm<input
+              id="photoRise"
+              type="number"
+              min=".1"
+              max="50"
+              step=".1"
+              value="2.4"
+          /></label>
+          <label
+            >Detail<select id="photoResolution">
+              <option value="80">Draft · 80 samples</option>
+              <option selected value="144">Standard · 144 samples</option>
+              <option value="216">Fine · 216 samples</option>
+            </select></label
+          >
+          <label
+            >Smoothing<select id="photoSmooth">
+              <option value="0">Off · sharp detail</option>
+              <option value="1" selected>Light</option>
+              <option value="3">Strong · reduce grain</option>
+            </select></label
+          >
+          <p>
+            Drag to rotate. Scroll to zoom. Brightness sets height above a flat
+            base. Transparent areas stay flat.
+          </p>
+        </div>
+      </div>
+    </dialog>
   </body>
 </html>

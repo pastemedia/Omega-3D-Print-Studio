@@ -74,6 +74,32 @@ try {
   await page.locator("#slice").click();
   await page.waitForSelector("#generate:enabled");
   await page.locator("#closeSlice").click();
+  await page.locator("#fresh").click();
+  await page.locator("#photoOpen").click();
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 128;
+    canvas.height = 64;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, 64, 64);
+    return canvas.toDataURL().split(",")[1];
+  });
+  await page
+    .locator("#photoFile")
+    .setInputFiles({
+      name: "panel.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(png, "base64"),
+    });
+  await page.locator("#photoApply:enabled").waitFor();
+  assert.match(
+    await page.locator("#photoStatus").innerText(),
+    /100\.00 × 50\.00/,
+  );
+  await page.locator("#photoApply").click();
+  assert.equal(await page.locator("#count").innerText(), "1");
+  console.log("Installed app converted PNG to a solid offline");
   assert.deepEqual(errors, []);
   console.log("Installed preview generated an offline layer preview");
 } finally {

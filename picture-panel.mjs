@@ -1,0 +1,159 @@
+import * as T from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { mesh } from "./model.mjs";
+import { pictureSolid } from "./picture.mjs";
+
+export function picturePanel(bed, commit) {
+  const $ = (id) => document.getElementById(id);
+  const dialog = $("photoDialog"),
+    file = $("photoFile"),
+    stage = $("photoStage"),
+    status = $("photoStatus"),
+    apply = $("photoApply");
+  let image,
+    model,
+    object,
+    renderer,
+    camera,
+    controls,
+    scene,
+    timer,
+    revision = 0;
+  const draw = () => renderer.render(scene, camera);
+  function clear() {
+    model = null;
+    apply.disabled = true;
+    if (object) {
+      scene.remove(object);
+      object.geometry.dispose();
+      object.material.dispose();
+      object = null;
+      draw();
+    }
+  }
+  function rebuild() {
+    clearTimeout(timer);
+    clear();
+    if (!image) return;
+    try {
+      const mode = $("photoMode").value;
+      const size = $("photoSize").valueAsNumber;
+      const resolution = Number($("photoResolution").value);
+      const scale = resolution / Math.max(image.width, image.height);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(2, Math.round(image.width * scale));
+      canvas.height = Math.max(2, Math.round(image.height * scale));
+      const ctx = canvas.getContext("2d");
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const body = pictureSolid(
+        ctx.getImageData(0, 0, canvas.width, canvas.height),
+        {
+          size,
+          base: $("photoBase").valueAsNumber,
+          rise: $("photoRise").valueAsNumber,
+          mode,
+          smooth: Number($("photoSmooth").value),
+          threshold: $("photoThreshold").valueAsNumber,
+        },
+      );
+      // Preserve the original aspect ratio independently of raster rounding.
+      const longest = Math.max(image.width, image.height);
+      body.w = (size * image.width) / longest;
+      body.d = (size * image.height) / longest;
+      if (Math.min(body.w, body.d) < 1)
+        throw Error("The short side must reach 1 mm.");
+      if (!renderer) {
+        renderer = new T.WebGLRenderer({ antialias: true });
+        stage.append(renderer.domElement);
+        scene = new T.Scene();
+        scene.background = new T.Color(0x111a24);
+        camera = new T.PerspectiveCamera(35, 1, 0.001, 100);
+        camera.up.set(0, 0, 1);
+        camera.position.set(0.45, -0.9, 2);
+        const key = new T.DirectionalLight(0xfff4db, 3);
+        key.position.set(-3, 2, 1.5);
+        scene.add(key, new T.HemisphereLight(0xe6f6ff, 0x75879b, 1.2));
+        controls = new OrbitControls(camera, renderer.domElement);
+        controls.addEventListener("change", draw);
+      }
+      camera.aspect = stage.clientWidth / stage.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(stage.clientWidth, stage.clientHeight, false);
+      object = mesh(body);
+      object.position.set(0, 0, 0);
+      object.scale.setScalar(
+        Math.min(1, camera.aspect) / Math.max(size, body.h),
+      );
+      scene.add(object);
+      draw();
+      const dimensions = [body.w, body.d, body.h];
+      const fits = dimensions.every((n, i) => n <= bed()[i]);
+      status.textContent =
+        dimensions.map((n) => n.toFixed(2)).join(" × ") +
+        " mm · " +
+        (body.faces.length / 3).toLocaleString() +
+        " triangles" +
+        (fits ? "" : " · Reduce size to fit the selected printer.");
+      model = body;
+      apply.disabled = !fits;
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  }
+  $("photoOpen").onclick = () => {
+    $("photoSize").value = Math.max(
+      5,
+      Math.min(100, Math.floor(Math.min(...bed().slice(0, 2)))),
+    );
+    dialog.showModal();
+    controls?.reset();
+  };
+  $("photoClose").onclick = () => dialog.close();
+  dialog.onclose = () => {
+    revision++;
+    clearTimeout(timer);
+    clear();
+    image?.close();
+    image = null;
+    file.value = "";
+    status.textContent = "Choose a PNG, JPEG or WebP picture.";
+  };
+  file.onchange = async () => {
+    const id = ++revision;
+    const source = file.files[0];
+    clear();
+    image?.close();
+    image = null;
+    if (!source) return;
+    try {
+      if (
+        !["image/png", "image/jpeg", "image/webp"].includes(source.type) ||
+        source.size > 24000000
+      )
+        throw Error("Choose a PNG, JPEG or WebP file up to 24 MB.");
+      status.textContent = "Reading picture…";
+      const bitmap = await createImageBitmap(source, {
+        imageOrientation: "from-image",
+      });
+      if (revision !== id) {
+        bitmap.close();
+        return;
+      }
+      image = bitmap;
+      rebuild();
+    } catch (error) {
+      if (revision === id) status.textContent = error.message;
+    }
+  };
+  dialog.oninput = (e) => {
+    if (e.target === file) return;
+    $("photoThresholdRow").hidden = $("photoMode").value !== "logo";
+    apply.disabled = true;
+    clearTimeout(timer);
+    timer = setTimeout(rebuild, 120);
+  };
+  apply.onclick = () => {
+    if (model && !apply.disabled && commit(model)) dialog.close();
+  };
+}

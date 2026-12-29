@@ -1,3 +1,4 @@
+import { picturePanel } from "./picture-panel.mjs";
 import { headEnvelope } from "./nozzle-review.mjs";
 import { checkProposedEdit } from "./guard-panel.mjs";
 import { reviewAssembly } from "./assembly-review.mjs";
@@ -2904,3 +2905,12 @@ motionPanel(() => ({ project, index: selected, objects }), download);
 
 materialPanel(() => ({ project, selected, objects }), edit, download);
 inspectionPanel(() => project.parts[selected], download);
+
+picturePanel(
+  () => beds[project.bed],
+  (body) => {
+    if (!add(body)) return false;
+    view(undefined, true);
+    return true;
+  },
+);

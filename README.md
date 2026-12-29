@@ -1,6 +1,20 @@
-# Omega 3D Print Studio Pro 1.59.0
+# Omega 3D Print Studio Pro 1.60.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.59.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.60.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Picture to 3D in 1.60
+
+Open **Picture to 3D** under Import model and choose a PNG, JPEG or WebP up to 24 MB. Conversion runs locally. Drag the preview to rotate and scroll to zoom.
+
+- **Relief** raises lighter areas. Try a grayscale height map.
+- **Lithophane** makes dark areas thicker for viewing with light behind the panel.
+- **Logo** raises pixels below the selected brightness threshold.
+
+Set the longest side, base thickness and height variation in millimetres. Choose the detail level and smoothing. The image aspect ratio stays fixed and transparent pixels retain the base. Select **Add to plate**, check placement and export STL or 3MF. The saved project stores the generated solid. Keep the original image to regenerate it with different settings.
+
+This makes a flat-backed height field. It cannot infer hidden surfaces or true depth from one photograph. The three detail levels sample 80, 144 or 216 points on the longest axis. Review the layer preview before printing.
+
+![Picture to 3D with a mountain relief](docs/picture.png)
 
 ## Oriented CAD operations in 1.59
 

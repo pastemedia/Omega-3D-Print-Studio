@@ -1402,3 +1402,14 @@ button {
   min-width: 0;
   width: 100%;
 }
+#photoOpen {width:100%;margin:7px 0;color:#62e5c7}
+#photoStage {height:min(54vh,450px);position:relative;border-radius:10px;background:#111a24;overflow:hidden}
+#photoStage canvas {width:100%;height:100%;cursor:grab}
+#photoOptions label:not([hidden]) {display:block;margin-bottom:9px}
+#photoOptions input,#photoOptions select {display:block;width:100%;margin-top:4px}
+#photoOptions p,#photoStatus {line-height:1.55;color:#a7bac9}
+#photoOptions [hidden], #slaDensityLabel[hidden] {display:none}
+
+#photoFile::file-selector-button {background:#28434b;color:#9ff4e2;border:0;border-radius:5px;padding:7px 10px;margin-right:8px;cursor:pointer}
+#photoDialog {max-height:92vh;overflow:auto}
+#photoOptions p {font-size:12px}

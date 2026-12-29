@@ -933,3 +933,58 @@ test("secondary support tool reserves wipe tower space", () => {
   assert.ok(planPlate(dual, mono, 45, undefined, [2]).tower);
   assert.throws(() => planPlate(dual, mono, 45, undefined, [3]), /tool/i);
 });
+
+import { pictureSolid } from "./picture.mjs";
+const gradient = {
+  width: 3,
+  height: 2,
+  data: new Uint8ClampedArray(
+    [0, 127, 255, 255, 127, 0].flatMap((n) => [n, n, n, 255]),
+  ),
+};
+const options = { size: 60, base: 1, rise: 2, mode: "relief" };
+for (const mode of ["relief", "lithophane", "logo"])
+  test(mode + " produces a sealed, sliceable solid", () => {
+    const o = pictureSolid(gradient, { ...options, mode });
+    assert.ok(valid(plate(o)));
+    assert.deepEqual([o.w, o.d], [60, 40]);
+    const edges = new Map();
+    for (let i = 0; i < o.faces.length; i += 3)
+      for (let j = 0; j < 3; j++) {
+        const a = o.faces[i + j],
+          b = o.faces[i + ((j + 1) % 3)];
+        const key = a + ":" + b;
+        assert.ok(!edges.has(key));
+        edges.set(key, true);
+      }
+    for (const edge of edges.keys())
+      assert.ok(edges.has(edge.split(":").reverse().join(":")));
+    assert.ok(Math.abs(o.vertices[2] - (mode === "relief" ? 1 : 3)) < 1e-6);
+    assert.ok(layer(prepare(plate(o), 0.2), 1).length);
+  });
+test("picture handles alpha and rejects invalid images", () => {
+  const data = gradient.data.slice();
+  data[11] = 0;
+  assert.equal(pictureSolid({ ...gradient, data }, options).vertices[8], 1);
+  assert.throws(() => pictureSolid(gradient, { ...options, rise: NaN }));
+  assert.throws(
+    () =>
+      pictureSolid({ ...gradient, data: new Uint8ClampedArray(24) }, options),
+    /contrast/,
+  );
+});
+test("fine detail stays inside project geometry limits", () => {
+  const data = new Uint8ClampedArray(216 * 216 * 4).fill(255);
+  data[3] = 0;
+  const solid = pictureSolid({ width: 216, height: 216, data }, options);
+  assert.ok(valid(plate(solid)));
+  assert.ok(solid.faces.length <= 300000);
+});
+test("photo smoothing reduces peaks and keeps transparent regions flat", () => {
+  const data = gradient.data.slice();
+  data[3] = 0;
+  const o = pictureSolid({ ...gradient, data }, { ...options, smooth: 1 });
+  assert.ok(o.h < 3 && o.h > 1);
+  assert.equal(o.vertices[2], 1);
+  assert.throws(() => pictureSolid(gradient, { ...options, smooth: 4 }));
+});
