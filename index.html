@@ -31,9 +31,13 @@
     <aside>
       <h3>Add shape</h3>
       <section id="palette"></section>
-      <div class="action-pair">
+      <div class="action-grid">
         <button id="addTextBtn" class="wide-btn">+ 3D Text</button>
         <button id="addReliefBtn" class="wide-btn">+ Relief</button>
+        <button id="addSketchBtn" class="wide-btn">+ Sketch</button>
+        <button id="addLoftBtn" class="wide-btn">+ Loft</button>
+        <button id="addPipeBtn" class="wide-btn">+ Pipe</button>
+        <button id="addWrapBtn" class="wide-btn">+ Cyl Wrap</button>
       </div>
       <hr />
       <div id="plateTabs" aria-label="Plates"></div>
@@ -453,9 +457,313 @@
         <button id="confirmPrinter" type="button" class="primary">Add</button>
       </section>
     </dialog>
+    <dialog id="sketchDialog" class="mini-dialog sketch-dialog">
+      <h2>2D Profile Sketcher</h2>
+      <section>
+        <label
+          >Preset<select id="skPreset">
+            <option value="bracket">L-Bracket (Extrude)</option>
+            <option value="shaft">Stepped Shaft (Revolve)</option>
+            <option value="pulley">V-Belt Pulley (Revolve)</option>
+            <option value="goblet">Goblet / Trophy (Revolve)</option>
+            <option value="cam">Cam Lobe (Extrude)</option>
+          </select></label
+        >
+        <label
+          >Mode<select id="skMode">
+            <option value="extrude" selected>Extrude</option>
+            <option value="revolve">Revolve (Lathe)</option>
+          </select></label
+        >
+      </section>
+      <canvas id="sketchCanvas" width="380" height="250"></canvas>
+      <div class="sketch-bar">
+        <button id="skUndo" type="button">Undo pt</button>
+        <button id="skClear" type="button">Clear</button>
+        <label><input type="checkbox" id="skSnap" checked /> Snap 2mm</label>
+        <span id="skCoords">0, 0 mm</span>
+      </div>
+      <section id="skExtrudeOpts">
+        <label
+          >Height<input
+            type="number"
+            id="skHeight"
+            value="12"
+            min="1"
+            max="250"
+        /></label>
+        <label
+          >Twist °<input
+            type="number"
+            id="skTwist"
+            value="0"
+            min="-360"
+            max="360"
+        /></label>
+        <label
+          >Top scale<input
+            type="number"
+            id="skScaleTop"
+            value="1"
+            min="0.1"
+            max="3"
+            step="0.1"
+        /></label>
+      </section>
+      <section id="skRevolveOpts" hidden>
+        <label
+          >Angle °<input
+            type="number"
+            id="skRevDeg"
+            value="360"
+            min="15"
+            max="360"
+            step="15"
+        /></label>
+        <label
+          >Segments<input
+            type="number"
+            id="skRevSeg"
+            value="48"
+            min="12"
+            max="96"
+            step="4"
+        /></label>
+      </section>
+      <section class="dialog-actions">
+        <button id="cancelSketch" type="button">Cancel</button>
+        <button id="confirmSketch" type="button" class="primary">Create</button>
+      </section>
+    </dialog>
+    <dialog id="loftDialog" class="mini-dialog">
+      <h2>Loft Transition</h2>
+      <section>
+        <label
+          >Bottom<select id="lfBotShape">
+            <option value="square" selected>Square</option>
+            <option value="circle">Circle</option>
+            <option value="rounded">Rounded</option>
+            <option value="hex">Hex</option>
+            <option value="oct">Oct</option>
+            <option value="star">Star</option>
+            <option value="dshape">D-Shape</option>
+          </select></label
+        >
+        <label
+          >Bot X<input type="number" id="lfBotW" value="40" min="4" max="240"
+        /></label>
+        <label
+          >Bot Y<input type="number" id="lfBotD" value="40" min="4" max="240"
+        /></label>
+      </section>
+      <section>
+        <label
+          >Top<select id="lfTopShape">
+            <option value="circle" selected>Circle</option>
+            <option value="square">Square</option>
+            <option value="rounded">Rounded</option>
+            <option value="hex">Hex</option>
+            <option value="oct">Oct</option>
+            <option value="star">Star</option>
+            <option value="dshape">D-Shape</option>
+          </select></label
+        >
+        <label
+          >Top X<input type="number" id="lfTopW" value="24" min="4" max="240"
+        /></label>
+        <label
+          >Top Y<input type="number" id="lfTopD" value="24" min="4" max="240"
+        /></label>
+      </section>
+      <section>
+        <label
+          >Height<input type="number" id="lfHeight" value="45" min="2" max="240"
+        /></label>
+        <label
+          >Twist °<input
+            type="number"
+            id="lfTwist"
+            value="0"
+            min="-360"
+            max="360"
+        /></label>
+        <label
+          >Wall<input
+            type="number"
+            id="lfWall"
+            value="0"
+            min="0"
+            max="20"
+            step="0.5"
+        /></label>
+      </section>
+      <section class="dialog-actions">
+        <button id="cancelLoft" type="button">Cancel</button>
+        <button id="confirmLoft" type="button" class="primary">Create</button>
+      </section>
+    </dialog>
+    <dialog id="pipeDialog" class="mini-dialog">
+      <h2>Curved Pipe / Sweep</h2>
+      <section>
+        <label
+          >Path<select id="ppPreset">
+            <option value="elbow90" selected>90° Elbow</option>
+            <option value="ubend180">180° U-Bend</option>
+            <option value="scurve">S-Curve Duct</option>
+            <option value="handle">Arch Handle</option>
+            <option value="coil">Helical Coil</option>
+          </select></label
+        >
+        <label
+          >Profile<select id="ppProfile">
+            <option value="circle" selected>Circle</option>
+            <option value="square">Square</option>
+            <option value="hex">Hex</option>
+          </select></label
+        >
+      </section>
+      <section>
+        <label
+          >Outer Ø<input
+            type="number"
+            id="ppDia"
+            value="20"
+            min="4"
+            max="100"
+        /></label>
+        <label
+          >Wall<input
+            type="number"
+            id="ppWall"
+            value="2.5"
+            min="0"
+            max="40"
+            step="0.5"
+        /></label>
+        <label
+          >Bend R<input
+            type="number"
+            id="ppRadius"
+            value="28"
+            min="4"
+            max="120"
+        /></label>
+        <label
+          >Length<input
+            type="number"
+            id="ppLength"
+            value="50"
+            min="15"
+            max="220"
+        /></label>
+      </section>
+      <section class="dialog-actions">
+        <button id="cancelPipe" type="button">Cancel</button>
+        <button id="confirmPipe" type="button" class="primary">Create</button>
+      </section>
+    </dialog>
+    <dialog id="wrapDialog" class="mini-dialog">
+      <h2>Cylindrical Surface Wrap</h2>
+      <section>
+        <label
+          >Content<select id="wrMode">
+            <option value="text" selected>Vector / .ttf Text</option>
+            <option value="image">Image / Motif</option>
+          </select></label
+        >
+        <label
+          >Effect<select id="wrEffect">
+            <option value="emboss" selected>Emboss (raised)</option>
+            <option value="deboss">Deboss (engraved)</option>
+          </select></label
+        >
+      </section>
+      <section>
+        <label
+          >Cyl Ø<input type="number" id="wrDia" value="54" min="16" max="200"
+        /></label>
+        <label
+          >Height<input
+            type="number"
+            id="wrHeight"
+            value="50"
+            min="10"
+            max="200"
+        /></label>
+        <label
+          >Wall<input
+            type="number"
+            id="wrWall"
+            value="3"
+            min="0"
+            max="80"
+            step="0.5"
+        /></label>
+        <label
+          >Depth<input
+            type="number"
+            id="wrDepth"
+            value="1.6"
+            min="0.4"
+            max="6"
+            step="0.2"
+        /></label>
+      </section>
+      <div id="wrTextOpts">
+        <label
+          >Text<input type="text" id="wrText" value="OMEGA" maxlength="32"
+        /></label>
+        <section>
+          <label
+            >Font<select id="wrFont">
+              <option value="sans" selected>Sans Bold</option>
+              <option value="serif">Serif Bold</option>
+              <option value="mono">Mono Bold</option>
+            </select></label
+          >
+          <label
+            >Size<input
+              type="number"
+              id="wrFontSize"
+              value="12"
+              min="4"
+              max="60"
+          /></label>
+        </section>
+      </div>
+      <div id="wrImgOpts" hidden>
+        <section>
+          <button id="pickWrapImgBtn" type="button">Choose Motif…</button>
+          <input
+            type="file"
+            id="wrapImgFile"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+          />
+          <label
+            >Arc °<input
+              type="number"
+              id="wrArc"
+              value="180"
+              min="30"
+              max="360"
+              step="15"
+          /></label>
+        </section>
+        <small id="wrapImgInfo">PNG, JPG or WebP motif</small>
+      </div>
+      <label class="wrap-check"
+        ><input type="checkbox" id="wrBase" checked /> Include base
+        cylinder</label
+      >
+      <section class="dialog-actions">
+        <button id="cancelWrap" type="button">Cancel</button>
+        <button id="confirmWrap" type="button" class="primary">Create</button>
+      </section>
+    </dialog>
     <footer>
       <div id="status" role="status" aria-live="polite"></div>
-      <span></span>Millimetres　 /　 Offline　 /　 v0.7.0
+      <span></span>Millimetres　 /　 Offline　 /　 v0.8.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

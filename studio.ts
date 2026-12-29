@@ -34,6 +34,13 @@ import { materials } from "./process.mjs";
 import { importMesh, export3MF } from "./io.mjs";
 import { parseTTF } from "./fonts.mjs";
 import { createReliefSolid } from "./relief.mjs";
+import {
+  SKETCH_PRESETS,
+  createSketchSolid,
+  createLoftSolid,
+  createPipeSolid,
+  createCylindricalWrapSolid,
+} from "./cad.mjs";
 
 const $ = (id: string) => document.getElementById(id) as any;
 const builtInBeds = new Set(Object.keys(beds));
@@ -721,13 +728,9 @@ $("confirmText").onclick = () => {
 const reliefDialog = $("reliefDialog");
 let loadedRelief: { gray: Uint8Array; imgW: number; imgH: number; name: string } | null =
   null;
-async function loadReliefImage(f: File) {
-  if (f.size > 25_000_000) {
-    alert("Image exceeds 25 MB limit.");
-    return;
-  }
+async function extractGrayscaleFromFile(f: File, maxDim = 256) {
+  if (f.size > 25_000_000) throw Error("Image exceeds 25 MB limit.");
   const bmp = await createImageBitmap(f);
-  const maxDim = 256;
   const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
   const w = Math.max(16, Math.round(bmp.width * scale));
   const h = Math.max(16, Math.round(bmp.height * scale));
@@ -749,21 +752,26 @@ async function loadReliefImage(f: File) {
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
     gray[i] = Math.round(lum * a + 255 * (1 - a));
   }
-  loadedRelief = {
+  return {
     gray,
     imgW: w,
     imgH: h,
-    name: f.name.replace(/\.[^.]+$/, "") || "Relief",
+    name: f.name.replace(/\.[^.]+$/, "") || "Motif",
+    canvas: off,
   };
+}
+async function loadReliefImage(f: File) {
+  const res = await extractGrayscaleFromFile(f, 256);
+  loadedRelief = res;
   const pv = $("reliefPreview") as HTMLCanvasElement;
   const pctx = pv.getContext("2d")!;
   pctx.fillStyle = "#10151c";
   pctx.fillRect(0, 0, pv.width, pv.height);
-  const ps = Math.min(pv.width / w, pv.height / h);
-  const dw = w * ps,
-    dh = h * ps;
-  pctx.drawImage(off, (pv.width - dw) / 2, (pv.height - dh) / 2, dw, dh);
-  $("reliefInfo").textContent = `${f.name} (${w}×${h} px sampled)`;
+  const ps = Math.min(pv.width / res.imgW, pv.height / res.imgH);
+  const dw = res.imgW * ps,
+    dh = res.imgH * ps;
+  pctx.drawImage(res.canvas, (pv.width - dw) / 2, (pv.height - dh) / 2, dw, dh);
+  $("reliefInfo").textContent = `${f.name} (${res.imgW}×${res.imgH} px sampled)`;
   if (!reliefDialog.open) reliefDialog.showModal();
 }
 $("addReliefBtn").onclick = () => reliefDialog.showModal();
@@ -808,6 +816,313 @@ $("confirmRelief").onclick = () => {
     alert(e.message || "Could not generate relief solid.");
   }
 };
+
+// 2D Profile Sketcher dialog (Extrude & 360° Revolve)
+const sketchDialog = $("sketchDialog");
+const skCanvas = $("sketchCanvas") as HTMLCanvasElement;
+const skCtx = skCanvas.getContext("2d")!;
+let skPoints: [number, number][] = SKETCH_PRESETS.bracket.points.map((p) => [
+  p[0],
+  p[1],
+]);
+let skDragIdx = -1;
+const SK_SCALE = 3.2; // px per mm
+const SK_OX = 140; // origin x (revolve axis)
+const SK_OY = 215; // origin y (z = 0 / bottom)
+const skToPx = (x: number, y: number) => [
+  SK_OX + x * SK_SCALE,
+  SK_OY - y * SK_SCALE,
+];
+const skToMm = (px: number, py: number): [number, number] => {
+  let x = (px - SK_OX) / SK_SCALE;
+  let y = (SK_OY - py) / SK_SCALE;
+  if ($("skSnap").checked) {
+    x = Math.round(x / 2) * 2;
+    y = Math.round(y / 2) * 2;
+  } else {
+    x = Math.round(x * 2) / 2;
+    y = Math.round(y * 2) / 2;
+  }
+  return [x, y];
+};
+function syncSketchModeUI() {
+  const rev = $("skMode").value === "revolve";
+  $("skExtrudeOpts").hidden = rev;
+  $("skRevolveOpts").hidden = !rev;
+  drawSketch();
+}
+function drawSketch() {
+  const W = skCanvas.width,
+    H = skCanvas.height;
+  skCtx.clearRect(0, 0, W, H);
+  // Subtle mm grid (every 10 mm)
+  skCtx.strokeStyle = "#1d2631";
+  skCtx.lineWidth = 1;
+  skCtx.beginPath();
+  for (let gx = -40; gx <= 80; gx += 10) {
+    const [px] = skToPx(gx, 0);
+    skCtx.moveTo(px, 0);
+    skCtx.lineTo(px, H);
+  }
+  for (let gy = -20; gy <= 80; gy += 10) {
+    const [, py] = skToPx(0, gy);
+    skCtx.moveTo(0, py);
+    skCtx.lineTo(W, py);
+  }
+  skCtx.stroke();
+  // Axes
+  skCtx.strokeStyle = "#3e4e63";
+  skCtx.beginPath();
+  skCtx.moveTo(0, SK_OY);
+  skCtx.lineTo(W, SK_OY);
+  skCtx.stroke();
+  // Revolve / Y axis
+  skCtx.save();
+  const isRev = $("skMode").value === "revolve";
+  skCtx.strokeStyle = isRev ? "#ffb458" : "#3e4e63";
+  if (isRev) skCtx.setLineDash([5, 4]);
+  skCtx.beginPath();
+  skCtx.moveTo(SK_OX, 0);
+  skCtx.lineTo(SK_OX, H);
+  skCtx.stroke();
+  skCtx.restore();
+  if (isRev) {
+    skCtx.fillStyle = "#ffb458";
+    skCtx.font = "10px sans-serif";
+    skCtx.fillText("Axis", SK_OX + 4, 12);
+  }
+  if (skPoints.length) {
+    skCtx.beginPath();
+    skPoints.forEach(([x, y], i) => {
+      const [px, py] = skToPx(x, y);
+      if (i === 0) skCtx.moveTo(px, py);
+      else skCtx.lineTo(px, py);
+    });
+    if (skPoints.length >= 3) {
+      skCtx.closePath();
+      skCtx.fillStyle = "rgba(84, 223, 194, 0.16)";
+      skCtx.fill();
+    }
+    skCtx.strokeStyle = "#54dfc2";
+    skCtx.lineWidth = 2;
+    skCtx.stroke();
+    skPoints.forEach(([x, y], i) => {
+      const [px, py] = skToPx(x, y);
+      skCtx.beginPath();
+      skCtx.arc(px, py, i === skDragIdx ? 5 : 3.5, 0, Math.PI * 2);
+      skCtx.fillStyle = i === 0 ? "#ffb458" : "#77ead2";
+      skCtx.fill();
+    });
+  }
+}
+function skCanvasCoords(e: PointerEvent) {
+  const rect = skCanvas.getBoundingClientRect();
+  return [
+    (e.clientX - rect.left) * (skCanvas.width / rect.width),
+    (e.clientY - rect.top) * (skCanvas.height / rect.height),
+  ];
+}
+skCanvas.onpointerdown = (e) => {
+  const [px, py] = skCanvasCoords(e);
+  const hit = skPoints.findIndex(([x, y]) => {
+    const [vx, vy] = skToPx(x, y);
+    return Math.hypot(vx - px, vy - py) <= 9;
+  });
+  if (hit >= 0) {
+    skDragIdx = hit;
+    skCanvas.setPointerCapture(e.pointerId);
+    drawSketch();
+  } else {
+    skPoints.push(skToMm(px, py));
+    drawSketch();
+  }
+};
+skCanvas.onpointermove = (e) => {
+  const [px, py] = skCanvasCoords(e);
+  const [mx, my] = skToMm(px, py);
+  $("skCoords").textContent = `${mx}, ${my} mm`;
+  if (skDragIdx >= 0) {
+    skPoints[skDragIdx] = [mx, my];
+    drawSketch();
+  }
+};
+skCanvas.onpointerup = () => {
+  skDragIdx = -1;
+  drawSketch();
+};
+$("skPreset").onchange = () => {
+  const p = SKETCH_PRESETS[$("skPreset").value];
+  if (p) {
+    skPoints = p.points.map((pt) => [pt[0], pt[1]]);
+    $("skMode").value = p.mode;
+    syncSketchModeUI();
+  }
+};
+$("skMode").onchange = syncSketchModeUI;
+$("skUndo").onclick = () => {
+  skPoints.pop();
+  drawSketch();
+};
+$("skClear").onclick = () => {
+  skPoints = [];
+  drawSketch();
+};
+$("addSketchBtn").onclick = () => {
+  sketchDialog.showModal();
+  syncSketchModeUI();
+};
+$("cancelSketch").onclick = () => sketchDialog.close();
+$("confirmSketch").onclick = () => {
+  try {
+    if (!kernel)
+      throw Error("Geometry engine unavailable. Try again after loading.");
+    const mode = $("skMode").value;
+    const presetName = $("skPreset").options[$("skPreset").selectedIndex]?.text
+      ?.split(" (")[0];
+    const solid = createSketchSolid(kernel, {
+      points: skPoints,
+      mode,
+      heightMm: $("skHeight").valueAsNumber || 12,
+      twistDeg: $("skTwist").valueAsNumber || 0,
+      scaleTop: $("skScaleTop").valueAsNumber || 1,
+      revolveDeg: $("skRevDeg").valueAsNumber || 360,
+      segments: $("skRevSeg").valueAsNumber || 48,
+      color: mode === "revolve" ? "#74b9ff" : "#47cdb6",
+      name: (mode === "revolve" ? "Revolve: " : "Extrude: ") + (presetName || "Sketch"),
+    });
+    sketchDialog.close();
+    add(solid);
+    view(undefined, true);
+  } catch (e) {
+    alert(e.message || "Could not create sketch solid.");
+  }
+};
+
+// Loft dialog
+const loftDialog = $("loftDialog");
+$("addLoftBtn").onclick = () => loftDialog.showModal();
+$("cancelLoft").onclick = () => loftDialog.close();
+$("confirmLoft").onclick = () => {
+  try {
+    const bs = $("lfBotShape").value;
+    const ts = $("lfTopShape").value;
+    const solid = createLoftSolid({
+      bottomShape: bs,
+      bottomW: $("lfBotW").valueAsNumber || 40,
+      bottomD: $("lfBotD").valueAsNumber || 40,
+      topShape: ts,
+      topW: $("lfTopW").valueAsNumber || 24,
+      topD: $("lfTopD").valueAsNumber || 24,
+      heightMm: $("lfHeight").valueAsNumber || 45,
+      twistDeg: $("lfTwist").valueAsNumber || 0,
+      wallMm: Number.isFinite($("lfWall").valueAsNumber)
+        ? $("lfWall").valueAsNumber
+        : 0,
+      color: "#54b8df",
+      name: `Loft: ${bs}→${ts}`,
+    });
+    loftDialog.close();
+    add(solid);
+    view(undefined, true);
+  } catch (e) {
+    alert(e.message || "Could not create loft solid.");
+  }
+};
+
+// Curved Pipe / Sweep dialog
+const pipeDialog = $("pipeDialog");
+$("addPipeBtn").onclick = () => pipeDialog.showModal();
+$("cancelPipe").onclick = () => pipeDialog.close();
+$("confirmPipe").onclick = () => {
+  try {
+    const preset = $("ppPreset").value;
+    const solid = createPipeSolid({
+      pathPreset: preset,
+      profile: $("ppProfile").value,
+      outerDia: $("ppDia").valueAsNumber || 20,
+      wallMm: Number.isFinite($("ppWall").valueAsNumber)
+        ? $("ppWall").valueAsNumber
+        : 2.5,
+      radiusMm: $("ppRadius").valueAsNumber || 28,
+      lengthMm: $("ppLength").valueAsNumber || 50,
+      color: "#54b8df",
+      name: "Pipe: " + preset,
+    });
+    pipeDialog.close();
+    add(solid);
+    view(undefined, true);
+  } catch (e) {
+    alert(e.message || "Could not create pipe solid.");
+  }
+};
+
+// Cylindrical Surface Wrap dialog
+const wrapDialog = $("wrapDialog");
+let loadedWrapImg: { gray: Uint8Array; imgW: number; imgH: number; name: string } | null =
+  null;
+function syncWrapModeUI() {
+  const isImg = $("wrMode").value === "image";
+  $("wrTextOpts").hidden = isImg;
+  $("wrImgOpts").hidden = !isImg;
+}
+$("wrMode").onchange = syncWrapModeUI;
+$("addWrapBtn").onclick = () => {
+  syncWrapModeUI();
+  wrapDialog.showModal();
+};
+$("pickWrapImgBtn").onclick = () => $("wrapImgFile").click();
+$("wrapImgFile").onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  try {
+    const res = await extractGrayscaleFromFile(f, 200);
+    loadedWrapImg = res;
+    $("wrapImgInfo").textContent = `${f.name} (${res.imgW}×${res.imgH} px)`;
+  } catch (err) {
+    alert(err.message || "Could not read motif image.");
+  }
+};
+$("cancelWrap").onclick = () => wrapDialog.close();
+$("confirmWrap").onclick = () => {
+  try {
+    if (!kernel)
+      throw Error("Geometry engine unavailable. Try again after loading.");
+    const mode = $("wrMode").value;
+    const effect = $("wrEffect").value;
+    const fontKey = $("wrFont").value || "sans";
+    const solid = createCylindricalWrapSolid(kernel, {
+      mode,
+      effect,
+      cylDia: $("wrDia").valueAsNumber || 54,
+      cylHeight: $("wrHeight").valueAsNumber || 50,
+      wallMm: Number.isFinite($("wrWall").valueAsNumber)
+        ? $("wrWall").valueAsNumber
+        : 3,
+      depthMm: $("wrDepth").valueAsNumber || 1.6,
+      text: $("wrText").value,
+      font: customFont || fontKey,
+      fontSize: $("wrFontSize").valueAsNumber || 12,
+      gray: loadedWrapImg?.gray || null,
+      imgW: loadedWrapImg?.imgW || 0,
+      imgH: loadedWrapImg?.imgH || 0,
+      arcDeg: $("wrArc").valueAsNumber || 180,
+      includeBase: $("wrBase").checked,
+      color: "#e0a96d",
+      name:
+        (effect === "emboss" ? "Emboss: " : "Deboss: ") +
+        (mode === "image"
+          ? loadedWrapImg?.name || "Motif"
+          : $("wrText").value.trim() || "Wrap"),
+    });
+    wrapDialog.close();
+    add(solid);
+    view(undefined, true);
+  } catch (e) {
+    alert(e.message || "Could not create cylindrical wrap solid.");
+  }
+};
+
 
 // Custom Printer dialog
 const printerDialog = $("printerDialog");
@@ -1797,6 +2112,10 @@ window.addEventListener("keydown", (e) => {
     $("slicing").open ||
     textDialog.open ||
     reliefDialog.open ||
+    sketchDialog.open ||
+    loftDialog.open ||
+    pipeDialog.open ||
+    wrapDialog.open ||
     printerDialog.open;
   const inForm =
     e.target instanceof HTMLInputElement ||

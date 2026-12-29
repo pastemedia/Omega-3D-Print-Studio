@@ -985,4 +985,172 @@ test("v0.7.0: ISO metric Bolt, headless stud, and threaded HexNut are watertight
   assert.equal(valid(plate({ ...m10Nut, pitch: 5 })), false);
 });
 
+import {
+  SKETCH_PRESETS,
+  createSketchSolid,
+  createLoftSolid,
+  createPipeSolid,
+  createCylindricalWrapSolid,
+} from "./cad.mjs";
+
+test("v0.8.0: 2D Profile Sketcher Extrude and Revolve presets are watertight and sliceable", async () => {
+  const kernel = await Module();
+  kernel.setup();
+  const cases = [
+    ["bracket extrude + twist", { ...SKETCH_PRESETS.bracket, heightMm: 14, twistDeg: 15, scaleTop: 0.85 }],
+    ["shaft revolve", { ...SKETCH_PRESETS.shaft, revolveDeg: 360 }],
+    ["pulley revolve", { ...SKETCH_PRESETS.pulley, revolveDeg: 360 }],
+    ["goblet revolve", { ...SKETCH_PRESETS.goblet, revolveDeg: 360 }],
+    ["partial 180 revolve", { ...SKETCH_PRESETS.shaft, revolveDeg: 180 }],
+  ];
+  for (const [label, opts] of cases) {
+    const s = createSketchSolid(kernel, opts);
+    assert.ok(valid(plate(s)), `${label} should be valid`);
+    const a = analyzePart(s);
+    assert.equal(a.watertight, true, `${label} must be watertight`);
+    assert.equal(a.openEdges, 0, `${label} openEdges`);
+    assert.equal(a.nonManifoldEdges, 0, `${label} nonManifoldEdges`);
+    const job = prepare(plate(s), 0.2);
+    assert.ok(layerDetail(job, 5, 20).paths.length > 0, `${label} should slice`);
+  }
+});
+
+test("v0.8.0: Loft solids (solid, twisted, hollow duct, hex-to-star) are watertight and sliceable", () => {
+  const cases = [
+    ["solid square->circle twist", { bottomShape: "square", topShape: "circle", twistDeg: 30, wallMm: 0 }],
+    ["hollow duct square->circle", { bottomShape: "square", topShape: "circle", wallMm: 2.5 }],
+    ["solid hex->star", { bottomShape: "hex", topShape: "star", wallMm: 0 }],
+  ];
+  for (const [label, opts] of cases) {
+    const s = createLoftSolid({
+      bottomW: 40,
+      bottomD: 40,
+      topW: 24,
+      topD: 24,
+      heightMm: 36,
+      ...opts,
+    });
+    assert.ok(valid(plate(s)), `${label} should be valid`);
+    const a = analyzePart(s);
+    assert.equal(a.watertight, true, `${label} must be watertight`);
+    assert.equal(a.openEdges, 0, `${label} openEdges`);
+    assert.equal(a.nonManifoldEdges, 0, `${label} nonManifoldEdges`);
+    const job = prepare(plate(s), 0.2);
+    assert.ok(layerDetail(job, 10, 20).paths.length > 0);
+  }
+});
+
+test("v0.8.0: Curved Pipe/Sweep presets (elbow, u-bend, s-curve, handle, coil) are watertight", () => {
+  const cases = [
+    ["hollow elbow90", { pathPreset: "elbow90", profile: "circle", wallMm: 2.5 }],
+    ["solid handle", { pathPreset: "handle", profile: "hex", wallMm: 0 }],
+    ["hollow ubend180", { pathPreset: "ubend180", profile: "circle", wallMm: 2.0 }],
+    ["hollow scurve", { pathPreset: "scurve", profile: "square", wallMm: 2.0 }],
+    ["solid coil", { pathPreset: "coil", profile: "circle", wallMm: 0, outerDia: 10, radiusMm: 20, lengthMm: 45 }],
+  ];
+  for (const [label, opts] of cases) {
+    const s = createPipeSolid(opts);
+    assert.ok(valid(plate(s)), `${label} should be valid`);
+    const a = analyzePart(s);
+    assert.equal(a.watertight, true, `${label} must be watertight`);
+    assert.equal(a.openEdges, 0, `${label} openEdges`);
+    assert.equal(a.nonManifoldEdges, 0, `${label} nonManifoldEdges`);
+  }
+});
+
+test("v0.8.0: Cylindrical Surface Wrap text and motif image emboss/deboss are watertight", async () => {
+  const kernel = await Module();
+  kernel.setup();
+  const baseSolid = createCylindricalWrapSolid(kernel, {
+    mode: "text",
+    effect: "emboss",
+    cylDia: 48,
+    cylHeight: 40,
+    wallMm: 3,
+    depthMm: 1.5,
+    text: "HI",
+    font: "sans",
+    fontSize: 12,
+  });
+  const debossed = createCylindricalWrapSolid(kernel, {
+    mode: "text",
+    effect: "deboss",
+    cylDia: 48,
+    cylHeight: 40,
+    wallMm: 3,
+    depthMm: 1.2,
+    text: "HI",
+    font: "sans",
+    fontSize: 12,
+  });
+  const bandOnly = createCylindricalWrapSolid(kernel, {
+    mode: "text",
+    effect: "emboss",
+    cylDia: 48,
+    cylHeight: 40,
+    wallMm: 3,
+    depthMm: 1.5,
+    text: "HI",
+    includeBase: false,
+  });
+  assert.ok(
+    analyzePart(baseSolid).volumeCm3 > analyzePart(debossed).volumeCm3,
+    "Embossed cylinder volume must exceed debossed cylinder volume",
+  );
+  for (const [label, s] of [
+    ["text emboss", baseSolid],
+    ["text deboss", debossed],
+    ["text band only", bandOnly],
+  ]) {
+    assert.ok(valid(plate(s)), `${label} should be valid`);
+    const a = analyzePart(s);
+    assert.equal(a.watertight, true, `${label} must be watertight`);
+    assert.equal(a.openEdges, 0, `${label} openEdges`);
+    assert.equal(a.nonManifoldEdges, 0, `${label} nonManifoldEdges`);
+  }
+
+  // Image motif wrap (hollow emboss sleeve + solid deboss cylinder)
+  const w = 32,
+    h = 16;
+  const gray = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) gray[y * w + x] = x > 8 && x < 24 && y > 3 && y < 13 ? 255 : 0;
+
+  const imgEmboss = createCylindricalWrapSolid(kernel, {
+    mode: "image",
+    effect: "emboss",
+    cylDia: 46,
+    cylHeight: 36,
+    wallMm: 3,
+    depthMm: 1.6,
+    gray,
+    imgW: w,
+    imgH: h,
+    arcDeg: 180,
+  });
+  const imgDeboss = createCylindricalWrapSolid(kernel, {
+    mode: "image",
+    effect: "deboss",
+    cylDia: 46,
+    cylHeight: 36,
+    wallMm: 0,
+    depthMm: 1.5,
+    gray,
+    imgW: w,
+    imgH: h,
+    arcDeg: 180,
+  });
+  for (const [label, s] of [
+    ["image emboss sleeve", imgEmboss],
+    ["image deboss solid", imgDeboss],
+  ]) {
+    assert.ok(valid(plate(s)), `${label} should be valid`);
+    const a = analyzePart(s);
+    assert.equal(a.watertight, true, `${label} must be watertight`);
+    assert.equal(a.openEdges, 0, `${label} openEdges`);
+    assert.equal(a.nonManifoldEdges, 0, `${label} nonManifoldEdges`);
+  }
+});
+
+
 
