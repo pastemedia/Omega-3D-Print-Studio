@@ -1256,7 +1256,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.61.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.62.0
     </footer>
     <script type="module" src="bundle.js"></script>
     <dialog id="photoDialog" aria-labelledby="photoTitle">
@@ -1297,6 +1297,14 @@
           >
           <div hidden id="turnOptions">
             <label
+              >Shape<select id="photoShape">
+                <option value="outer">Outer profile · fill gaps</option>
+                <option value="carve">
+                  Full silhouettes · preserve openings
+                </option>
+              </select></label
+            >
+            <label
               >Foreground<select id="photoForeground">
                 <option value="dark">Dark on light</option>
                 <option value="light">Light on dark</option>
@@ -1310,7 +1318,8 @@
             </p>
             <p>
               Keep the axis centred, camera level and background clear on every
-              side. Holes and recesses fill in. Drag to orbit.
+              side. Full silhouettes need 2–24 views. Hidden recesses fill in.
+              Drag to orbit.
             </p>
           </div>
           <label hidden id="photoThresholdRow"

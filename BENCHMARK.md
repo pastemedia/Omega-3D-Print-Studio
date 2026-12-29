@@ -838,3 +838,9 @@ The exported [mountain sample](examples/Mountain-relief.stl) had 28,598 triangle
 The 12-view synthetic browser fixture produced a 63.08 × 41.54 × 100 mm solid. All 56,160 edges of its binary STL had exactly two opposing uses. The native slicer under Wine returned 500 nonempty layers. The regression suite checks 1, 2, 8 and 24 views, including a cylinder volume tolerance of 0.1%. These are software checks on controlled silhouettes. Physical accuracy remains unmeasured.
 
 Subjective workflow review against Fusion's profile revolve and Metashape's multi-view capture workflow gave the first prototype 6/10 and the revised workflow 7/10. Improvements include an ordered thumbnail strip, per-view mask errors and front lighting. Missing capabilities include calibrated cameras, reconstruction of concavities and texture mapping.
+
+### Full silhouettes in 1.62
+
+The synthetic two-view sample has a 100 mm square front and a nominal 43.75 mm depth. The reconstructed depth was 43.45 mm. Preserving partial transparency reduced the exported mesh from 11,712 to 5,646 triangles. Each edge had two opposite uses. The connected closed mesh had Euler characteristic zero, consistent with one tunnel. The native slicer under Wine produced 500 nonempty layers. The eight-view regression also checks that opposing views retain the opening.
+
+Subjective 360° workflow score improved from 7/10 to 7.5/10 against the same Fusion and Metashape reference workflows. Visible openings and cancellation are now supported. Camera calibration, hidden detail and physical dimensional accuracy remain unverified or unsupported.

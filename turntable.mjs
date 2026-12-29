@@ -8,6 +8,7 @@ function profile({ width, height, data }, threshold, light, smooth) {
     data.length !== width * height * 4
   )
     throw Error("Invalid turntable frame.");
+  const mask = new Float32Array(width * height);
   let rows = [];
   for (let y = 0; y < height; y++) {
     let left = width,
@@ -15,10 +16,10 @@ function profile({ width, height, data }, threshold, light, smooth) {
     for (let x = 0; x < width; x++) {
       const i = 4 * (y * width + x),
         value = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
-      if (
-        data[i + 3] >= 128 &&
-        (light ? value >= threshold : value < threshold)
-      ) {
+      // Keep subpixel coverage at transparent contours for the volume field.
+      if (light ? value >= threshold : value < threshold)
+        mask[y * width + x] = data[i + 3] / 255;
+      if (mask[y * width + x] >= 0.5) {
         left = Math.min(left, x);
         right = x + 1;
       }
@@ -30,7 +31,8 @@ function profile({ width, height, data }, threshold, light, smooth) {
     rows.push(right ? [left - width / 2, right - width / 2] : null);
   }
   while (rows.length && !rows.at(-1)) rows.pop();
-  rows = rows.slice(rows.findIndex(Boolean)).reverse();
+  const top = rows.findIndex(Boolean);
+  rows = rows.slice(top).reverse();
   if (rows.length < 2 || rows.includes(null))
     throw Error(
       "Use a continuous silhouette at least two rows tall. Check the cutoff.",
@@ -42,7 +44,13 @@ function profile({ width, height, data }, threshold, light, smooth) {
           ((rows[i - 1] ?? row)[j] + 2 * v + (rows[i + 1] ?? row)[j]) / 4,
       ),
     );
-  return rows.map((row) => row.map((x) => x / rows.length));
+  return {
+    width,
+    height,
+    mask,
+    top,
+    rows: rows.map((row) => row.map((x) => x / rows.length)),
+  };
 }
 
 // Clip a horizontal section against each projected silhouette boundary.
@@ -63,7 +71,7 @@ function clip(poly, [a, b, c]) {
 
 export function turntableSolid(
   frames,
-  { size, threshold = 128, light = false, smooth = 0 },
+  { size, threshold = 128, light = false, smooth = 0, carve = false, kernel },
 ) {
   if (
     !Array.isArray(frames) ||
@@ -83,18 +91,19 @@ export function turntableSolid(
       frames.length === 2
         ? (i * Math.PI) / 2
         : (i * 2 * Math.PI) / frames.length;
-    let rows;
+    let view;
     try {
-      rows = profile(f, threshold, light, smooth);
+      view = profile(f, threshold, light, smooth);
     } catch (e) {
       throw Error("View " + (i + 1) + " · " + e.message);
     }
     return {
-      rows,
+      ...view,
       a: Math.cos(angle),
       b: Math.sin(angle),
     };
   });
+  if (carve) return carveViews(views, size, smooth, kernel);
   const count = Math.max(...views.map((v) => v.rows.length)),
     n = 144,
     vertices = [],
@@ -149,6 +158,9 @@ export function turntableSolid(
     }
   }
   vertices.push(...caps);
+  return sizedSolid(vertices, faces, size);
+}
+function sizedSolid(vertices, faces, size) {
   const dims = [0, 1, 2].map((i) => {
     const axis = vertices.filter((_, j) => j % 3 === i);
     return Math.max(...axis) - Math.min(...axis);
@@ -166,4 +178,85 @@ export function turntableSolid(
     faces,
     color: "#60cfb7",
   };
+}
+
+// Intersect the back-projected masks. A point must be inside every silhouette.
+// World units here are fractions of the photographed subject's height.
+function carveViews(views, size, smooth, kernel) {
+  if (views.length < 2)
+    throw Error(
+      "Choose front and right pictures or an evenly spaced sequence.",
+    );
+  if (!kernel) throw Error("Geometry engine loading. Try again shortly.");
+  let radius = 0;
+  for (const v of views) {
+    for (const [l, r] of v.rows) radius = Math.max(radius, -l, r);
+    const w = v.width;
+    for (let pass = 0; pass < smooth; pass++) {
+      const next = new Float32Array(v.mask.length);
+      for (let y = 1; y < v.height - 1; y++)
+        for (let x = 1; x < w - 1; x++) {
+          const i = y * w + x,
+            m = v.mask;
+          next[i] = (4 * m[i] + m[i - 1] + m[i + 1] + m[i - w] + m[i + w]) / 8;
+        }
+      v.mask = next;
+    }
+  }
+  // The sparsest angular coverage is three views, with a 60° half-gap.
+  const bound =
+    radius * (views.length === 2 ? 1 : 1 / Math.cos(Math.PI / views.length));
+  const samples = Math.max(...views.map((v) => Math.max(v.width, v.height)));
+  const step =
+    Math.max(1, 2 * bound) / (samples <= 80 ? 36 : samples <= 144 ? 56 : 80);
+  if (step > 0.1) throw Error("Centre the subject and crop excess background.");
+  const extent = bound + 2 * step;
+  function field([x, y, z]) {
+    let value = 0.5;
+    for (const { width: w, height, mask, top, rows, a, b } of views) {
+      const u = (x * a + y * b) * rows.length + w / 2 - 0.5,
+        v = top + (1 - z) * rows.length - 0.5;
+      if (u < 0 || v < 0 || u >= w - 1 || v >= height - 1) return -step;
+      const col = Math.floor(u),
+        row = Math.floor(v),
+        i = row * w + col,
+        dx = u - col,
+        dy = v - row;
+      const alpha =
+        (1 - dy) * (mask[i] * (1 - dx) + mask[i + 1] * dx) +
+        dy * (mask[i + w] * (1 - dx) + mask[i + w + 1] * dx);
+      if (alpha === 0) return -step;
+      value = Math.min(value, alpha - 0.5);
+    }
+    return value * 2 * step;
+  }
+  const raw = kernel.Manifold.levelSet(
+    field,
+    { min: [-extent, -extent, -2 * step], max: [extent, extent, 1 + 2 * step] },
+    step,
+    0,
+    step * 0.01,
+  );
+  let solid;
+  try {
+    solid = raw.simplify(step * 0.08);
+    if (!(solid.volume() > 0))
+      throw Error("No shared volume. Check view order and centering.");
+    const pieces = solid.decompose();
+    try {
+      if (pieces.length !== 1)
+        throw Error(
+          "Separate fragments detected. Clean up the background or adjust smoothing.",
+        );
+    } finally {
+      for (const piece of pieces) piece.delete();
+    }
+    const { vertProperties, triVerts } = solid.getMesh();
+    if (vertProperties.length > 150000 || triVerts.length > 300000)
+      throw Error("Model too detailed. Lower detail or increase smoothing.");
+    return sizedSolid(Array.from(vertProperties), Array.from(triVerts), size);
+  } finally {
+    solid?.delete();
+    raw.delete();
+  }
 }

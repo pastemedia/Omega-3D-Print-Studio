@@ -1038,3 +1038,44 @@ test("rejects empty, clipped and inconsistent silhouettes", () => {
   ])
     assert.throws(() => turntableSolid(frames, { size: 60 }));
 });
+
+test("full silhouettes retain a through-hole and reject isolated fragments", async () => {
+  const kernel = await Module();
+  kernel.setup();
+  const front = silhouette(18),
+    side = silhouette(10);
+  for (let y = 8; y < 16; y++)
+    for (let x = 8; x < 16; x++) front.data[4 * (24 * y + x) + 3] = 0;
+  const options = { kernel, carve: true, size: 60, smooth: 1 };
+  const o = turntableSolid([front, side], options);
+  assert.ok(valid(plate(o)));
+  assert.ok(layer(prepare(plate(o), 0.2), 1).length);
+  assert.ok(Math.abs(o.w - 54) < 1 && Math.abs(o.d - 30) < 1);
+  const edges = new Set();
+  for (let i = 0; i < o.faces.length; i += 3)
+    for (let j = 0; j < 3; j++) {
+      const a = o.faces[i + j],
+        b = o.faces[i + ((j + 1) % 3)];
+      assert.ok(!edges.has(a + ":" + b));
+      edges.add(a + ":" + b);
+    }
+  for (const e of edges) assert.ok(edges.has(e.split(":").reverse().join(":")));
+  // Euler characteristic zero for one connected closed surface with one tunnel.
+  assert.equal(o.vertices.length / 3 - edges.size / 2 + o.faces.length / 3, 0);
+  assert.throws(() => turntableSolid([front], options), /front and right/);
+  for (let y = 0; y < 24; y++)
+    for (let x = 8; x < 16; x++) front.data[4 * (24 * y + x) + 3] = 0;
+  assert.throws(() => turntableSolid([front, side], options), /fragments/);
+});
+
+test("eight full masks retain an opening visible from opposing views", async () => {
+  const kernel = await Module();
+  kernel.setup();
+  const frames = Array.from({ length: 8 }, () => silhouette(16));
+  for (const i of [0, 4])
+    for (let y = 8; y < 16; y++)
+      for (let x = 8; x < 16; x++) frames[i].data[4 * (24 * y + x) + 3] = 0;
+  const o = turntableSolid(frames, { kernel, carve: true, size: 80 });
+  assert.ok(valid(plate(o)));
+  assert.equal(o.vertices.length / 3 - o.faces.length / 6, 0);
+});

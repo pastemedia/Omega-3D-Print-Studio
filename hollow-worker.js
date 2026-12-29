@@ -1,3 +1,4 @@
+import { turntableSolid } from "./turntable.mjs";
 import { rotationHits } from "./rotation-guard.mjs";
 import { translationHits } from "./translation-guard.mjs";
 import { guardOverlaps } from "./overlap-guard.mjs";
@@ -16,6 +17,7 @@ const ready = init({ wasmBinary }).then((k) => {
 let source;
 onmessage = async ({
   data: {
+    frames,
     guard,
     fit,
     inspection,
@@ -27,6 +29,12 @@ onmessage = async ({
   },
 }) => {
   try {
+    if (frames) {
+      postMessage({
+        solid: turntableSolid(frames, { ...options, kernel: await ready }),
+      });
+      return;
+    }
     if (guard) {
       const k = await ready;
       const blocked = guardOverlaps(k, guard.before, guard.after);

@@ -1,6 +1,14 @@
-# Omega 3D Print Studio Pro 1.61.0
+# Omega 3D Print Studio Pro 1.62.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.61.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.62.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Openings in 1.62
+
+Choose **Picture to 3D → 360° → Full silhouettes** for a part with a visible opening. Photograph it straight on through the opening, then from the right side. For more complex shapes use evenly spaced views as described below. The solid contains only volume consistent with all views. Gaps visible against the background can cut through the model. Hidden cavities cannot be recovered.
+
+Construction runs in a local worker. Changing a setting or closing the dialog cancels the previous computation. If small features disappear, increase detail and reduce smoothing. If you see a fragment warning, clean up shadows or adjust the cutoff. Inspect the STL for wall thickness and overhangs before printing.
+
+[Two-view preview](docs/opening.png) · [Sample STL](examples/Opening.stl)
 
 ## 360° construction in 1.61
 
@@ -10,7 +18,7 @@ Open **Picture to 3D → Construction → 360°**. Choose a dark subject on a li
 - **Two pictures** use front and right outlines to form rectangular sections.
 - **3–24 pictures** intersect the outlines at each height. Try 12 shots at 30° intervals from front toward the right side. Keep the camera level and distant, use the same scale and centre the rotation axis. Use numbered filenames in order and omit the duplicate 360° frame.
 
-Check the thumbnail sequence, adjust cutoff, smoothing and longest dimension, then drag to inspect before **Add to plate**. Each horizontal section is convex. Holes, recesses and separate branches fill in. Perspective, shadows and alignment errors can distort dimensions. This produces a solid exterior without texture or automatic camera calibration.
+Check the thumbnail sequence, adjust cutoff, smoothing and longest dimension, then drag to inspect before **Add to plate**. In **Outer profile** mode each horizontal section is convex. Holes, recesses and separate branches fill in. Perspective, shadows and alignment errors can distort dimensions. This produces a solid exterior without texture or automatic camera calibration.
 
 [Preview](docs/turntable.png) · [12-view solid STL](examples/Turntable.stl)
 

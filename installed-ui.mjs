@@ -110,6 +110,8 @@ try {
     ctx.fillRect(20, 10, 60, 80);
     return canvas.toDataURL().split(",")[1];
   });
+  await page.locator("#photoMode").selectOption("turntable");
+  await page.locator("#photoShape").selectOption("carve");
   await page.locator("#photoFile").setInputFiles(
     Array.from({ length: 8 }, (_, i) => ({
       name: "view" + i + ".png",

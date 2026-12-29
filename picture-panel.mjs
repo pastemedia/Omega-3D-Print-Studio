@@ -22,7 +22,27 @@ export function picturePanel(bed, commit) {
     timer,
     revision = 0;
   const draw = () => renderer.render(scene, camera);
+  let cancelJob;
+  function construct(frames, options) {
+    if (!options.carve) return turntableSolid(frames, options);
+    status.textContent = "Intersecting silhouettes…";
+    return new Promise((resolve, reject) => {
+      const worker = new Worker("hollow.js", { type: "module" });
+      const finish = ({ solid, error }) => {
+        worker.terminate();
+        cancelJob = undefined;
+        if (error) reject(Error(error));
+        else resolve(solid);
+      };
+      cancelJob = () => finish({});
+      worker.onmessage = ({ data }) => finish(data);
+      worker.onerror = () =>
+        finish({ error: "Construction failed. Reduce detail and retry." });
+      worker.postMessage({ frames, options });
+    });
+  }
   function clear() {
+    cancelJob?.();
     model = null;
     apply.disabled = true;
     if (object) {
@@ -33,7 +53,7 @@ export function picturePanel(bed, commit) {
       draw();
     }
   }
-  function rebuild() {
+  async function rebuild() {
     clearTimeout(timer);
     clear();
     if (!images.length) return;
@@ -56,9 +76,11 @@ export function picturePanel(bed, commit) {
       if (!turn && images.length > 1)
         throw Error("Select one file for a flat panel.");
       const body = turn
-        ? turntableSolid(images.map(sample), {
+        ? await construct(images.map(sample), {
             size,
             threshold: $("photoThreshold").valueAsNumber,
+            carve: $("photoShape").value === "carve",
+
             light: $("photoForeground").value === "light",
             smooth: Number($("photoSmooth").value),
           })
@@ -70,6 +92,7 @@ export function picturePanel(bed, commit) {
             smooth: Number($("photoSmooth").value),
             threshold: $("photoThreshold").valueAsNumber,
           });
+      if (!body) return;
       if (!turn) {
         // Preserve the original aspect ratio independently of raster rounding.
         const longest = Math.max(image.ratio, 1);
@@ -221,6 +244,7 @@ export function picturePanel(bed, commit) {
   dialog.oninput = (e) => {
     if (e.target === file) return;
     updateOptions();
+    cancelJob?.();
     apply.disabled = true;
     clearTimeout(timer);
     timer = setTimeout(rebuild, 120);

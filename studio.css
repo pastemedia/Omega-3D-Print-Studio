@@ -1414,5 +1414,5 @@ button {
 #photoDialog {max-height:92vh;overflow:auto}
 #photoOptions p {font-size:12px}
 #photoFrames:not([hidden]) {display:flex;gap:6px;margin-top:10px;overflow-x:auto;max-width:min(624px,65vw)}
-#photoFrames span {font-size:11px;color:#abc1cf;text-align:center}
+#photoFrames span {flex:0 0 44px;font-size:11px;color:#abc1cf;text-align:center}
 #photoFrames canvas {position:static;display:block;width:44px;height:44px;object-fit:contain;background:#8094a3;border-radius:4px;margin-bottom:4px}

@@ -89,6 +89,25 @@ with sync_playwright() as p:
     assert len(json.loads(project)["parts"])==1
     Path("dist/Turntable.omega3d").write_bytes(project)
     Path("dist/Turntable.stl").write_bytes(download("#exportBtn"))
+    page.click("#fresh")
+    page.click("#photoOpen")
+    masks=page.evaluate("""()=>[0,1].map(side=>{
+        const c=document.createElement("canvas"); c.width=c.height=200;
+        const ctx=c.getContext("2d");
+        ctx.fillRect(side?65:20,20,side?70:160,160);
+        if(!side){
+            ctx.beginPath();ctx.arc(100,100,46,0,2*Math.PI);
+            ctx.globalCompositeOperation="destination-out";ctx.fill();
+        }
+        return c.toDataURL().split(",")[1]
+    })""")
+    page.select_option("#photoShape","carve")
+    page.set_input_files("#photoFile",[dict(name=f"{i}.png",mimeType="image/png",buffer=base64.b64decode(v)) for i,v in enumerate(masks)])
+    page.wait_for_selector("#photoApply:enabled")
+    page.screenshot(path="dist/Opening.png")
+    page.click("#photoApply")
+    Path("dist/Opening.omega3d").write_bytes(download("#save"))
+    Path("dist/Opening.stl").write_bytes(download("#exportBtn"))
     assert not errors,errors
     print(triangles,"STL triangles")
     browser.close()
