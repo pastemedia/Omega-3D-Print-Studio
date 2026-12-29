@@ -29,18 +29,33 @@ import {
   check,
   analyzePart,
   bestOrientation,
+  unpackMesh,
 } from "./model.mjs";
 import { materials } from "./process.mjs";
-import { importMesh, export3MF } from "./io.mjs";
+import { importMesh, export3MF, exportSTEP } from "./io.mjs";
 import { parseTTF } from "./fonts.mjs";
 import { createReliefSolid } from "./relief.mjs";
 import {
   SKETCH_PRESETS,
+  expandFilletedProfile,
+  solveSketchConstraints,
   createSketchSolid,
   createLoftSolid,
   createPipeSolid,
   createCylindricalWrapSolid,
+  mateParts,
+  createCalibrationParts,
 } from "./cad.mjs";
+import {
+  subdivideSolid,
+  smoothSolid,
+  bevelEdgesSolid,
+  createSculptBase,
+  remeshForSculpt,
+  applySculptBrush,
+  buildVertexNeighbors,
+  packSculptedGeometry,
+} from "./sculpt.mjs";
 
 const $ = (id: string) => document.getElementById(id) as any;
 const builtInBeds = new Set(Object.keys(beds));
@@ -167,12 +182,33 @@ type ViewportMode =
   | "rotate"
   | "scale"
   | "layflat"
-  | "measure";
+  | "measure"
+  | "sculpt";
 let gizmoMode: ViewportMode = "select";
 let shiftHeld = false;
 let measurePts: T.Vector3[] = [];
 let lastBedKey = "";
 let userEdited = false;
+
+const DEFAULT_AMS = [
+  { color: "#47cdb6", material: "PLA" },
+  { color: "#f4b961", material: "PLA" },
+  { color: "#e06c75", material: "PLA" },
+  { color: "#61afef", material: "PLA" },
+];
+function getAmsSlots() {
+  return Array.isArray(project.ams) && project.ams.length === 4
+    ? project.ams
+    : DEFAULT_AMS.map((s) => ({ ...s }));
+}
+function isDefaultAms(slots: any[]) {
+  if (!Array.isArray(slots) || slots.length !== 4) return true;
+  return slots.every(
+    (s, i) =>
+      s.color?.toLowerCase() === DEFAULT_AMS[i].color &&
+      s.material === DEFAULT_AMS[i].material,
+  );
+}
 
 function draw() {
   renderer.render(scene, camera);
@@ -215,6 +251,13 @@ function syncProjectMeta() {
     project.customBed = { name: project.bed, size: beds[project.bed] };
   } else {
     delete project.customBed;
+  }
+  if (!(project.shrinkage > 0)) delete project.shrinkage;
+  if (!project.ams || isDefaultAms(project.ams)) delete project.ams;
+  if (!Array.isArray(project.colorSwaps) || !project.colorSwaps.length)
+    delete project.colorSwaps;
+  for (const p of project.parts) {
+    if (p && p.extruder !== undefined && p.extruder <= 1) delete p.extruder;
   }
 }
 function loadProjectState(p: any) {
@@ -355,6 +398,7 @@ function clearMeasure() {
 }
 function setGizmoMode(mode: ViewportMode) {
   if (gizmoMode === "measure" && mode !== "measure") clearMeasure();
+  if (gizmoMode === "sculpt" && mode !== "sculpt") exitSculptMode();
   gizmoMode = mode;
   for (const [m, id] of [
     ["select", "modeSelect"],
@@ -363,15 +407,19 @@ function setGizmoMode(mode: ViewportMode) {
     ["scale", "modeScale"],
     ["layflat", "modeLayFlat"],
     ["measure", "modeMeasure"],
+    ["sculpt", "modeSculpt"],
   ] as const) {
     $(id).classList.toggle("active", m === mode);
   }
   renderer.domElement.style.cursor =
-    mode === "layflat" || mode === "measure" ? "crosshair" : "";
+    mode === "layflat" || mode === "measure" || mode === "sculpt"
+      ? "crosshair"
+      : "";
   if (mode === "measure") {
     $("measurePill").hidden = false;
     $("measurePill").textContent = "Click first point on a part";
   }
+  if (mode === "sculpt") enterSculptMode();
   syncGizmo();
   draw();
 }
@@ -381,6 +429,7 @@ function syncGizmo() {
     gizmoMode === "select" ||
     gizmoMode === "layflat" ||
     gizmoMode === "measure" ||
+    gizmoMode === "sculpt" ||
     !target
   ) {
     gizmo.detach();
@@ -395,6 +444,7 @@ $("modeRotate").onclick = () => setGizmoMode("rotate");
 $("modeScale").onclick = () => setGizmoMode("scale");
 $("modeLayFlat").onclick = () => setGizmoMode("layflat");
 $("modeMeasure").onclick = () => setGizmoMode("measure");
+$("modeSculpt").onclick = () => setGizmoMode("sculpt");
 
 function view(direction = [0.72, -1, 0.76], focus = false) {
   const [w, d, h] = beds[project.bed],
@@ -670,6 +720,25 @@ $("printer").onchange = (e) => {
   edit(() => (project.bed = e.target.value));
   view();
 };
+$("shrinkage").onchange = (e) => {
+  const v = Number(e.target.value);
+  if (!Number.isFinite(v) || v < 0 || v > 3) {
+    e.target.value = String(project.shrinkage || 0);
+    return;
+  }
+  const rounded = Math.round(v * 100) / 100;
+  edit(() => {
+    if (rounded > 0) project.shrinkage = rounded;
+    else delete project.shrinkage;
+  });
+};
+$("shrinkPreset").onchange = (e) => {
+  const v = Number(e.target.value);
+  edit(() => {
+    if (v > 0) project.shrinkage = v;
+    else delete project.shrinkage;
+  });
+};
 
 // 3D Text dialog (offline vector fonts + custom .ttf upload)
 const textDialog = $("textDialog");
@@ -821,10 +890,11 @@ $("confirmRelief").onclick = () => {
 const sketchDialog = $("sketchDialog");
 const skCanvas = $("sketchCanvas") as HTMLCanvasElement;
 const skCtx = skCanvas.getContext("2d")!;
-let skPoints: [number, number][] = SKETCH_PRESETS.bracket.points.map((p) => [
-  p[0],
-  p[1],
-]);
+let skPoints: [number, number, number][] = SKETCH_PRESETS.bracket.points.map(
+  (p) => [p[0], p[1], p[2] || 0],
+);
+let skConstraints: any[] = [];
+let editingFeatureIndex: number | null = null;
 let skDragIdx = -1;
 const SK_SCALE = 3.2; // px per mm
 const SK_OX = 140; // origin x (revolve axis)
@@ -833,7 +903,7 @@ const skToPx = (x: number, y: number) => [
   SK_OX + x * SK_SCALE,
   SK_OY - y * SK_SCALE,
 ];
-const skToMm = (px: number, py: number): [number, number] => {
+const skToMm = (px: number, py: number): [number, number, number] => {
   let x = (px - SK_OX) / SK_SCALE;
   let y = (SK_OY - py) / SK_SCALE;
   if ($("skSnap").checked) {
@@ -843,12 +913,114 @@ const skToMm = (px: number, py: number): [number, number] => {
     x = Math.round(x * 2) / 2;
     y = Math.round(y * 2) / 2;
   }
-  return [x, y];
+  return [x, y, 0];
 };
+function applySketchConstraintsNow() {
+  if (!skConstraints.length || skPoints.length < 2) return;
+  const res = solveSketchConstraints(skPoints, skConstraints, 40);
+  skPoints = res.points;
+}
+function renderSketchConstraints() {
+  const segSel = $("skCstSeg");
+  if (segSel) {
+    const prev = segSel.value;
+    segSel.replaceChildren();
+    for (let i = 0; i < skPoints.length; i++) {
+      const j = (i + 1) % skPoints.length;
+      if (skPoints.length < 2) break;
+      const opt = document.createElement("option");
+      opt.value = String(i);
+      opt.textContent = `P${i + 1}–P${j + 1}`;
+      segSel.append(opt);
+    }
+    if (prev && Number(prev) < skPoints.length) segSel.value = prev;
+  }
+  const list = $("skCstList");
+  if (!list) return;
+  list.replaceChildren();
+  skConstraints.forEach((c, idx) => {
+    const chip = document.createElement("span");
+    chip.className = "cst-chip";
+    const lbl =
+      c.type === "horizontal"
+        ? `P${c.a + 1}–P${c.b + 1} H`
+        : c.type === "vertical"
+          ? `P${c.a + 1}–P${c.b + 1} V`
+          : c.type === "length"
+            ? `P${c.a + 1}–P${c.b + 1} ${c.value}mm`
+            : c.type;
+    const txt = document.createTextNode(lbl);
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.textContent = "×";
+    rm.onclick = () => {
+      skConstraints.splice(idx, 1);
+      renderSketchConstraints();
+    };
+    chip.append(txt, rm);
+    list.append(chip);
+  });
+}
+function renderSketchTable() {
+  const host = $("skTable");
+  if (!host) return;
+  host.replaceChildren();
+  skPoints.forEach((pt, idx) => {
+    const row = document.createElement("div");
+    row.className = "sk-row";
+    const num = document.createElement("span");
+    num.textContent = String(idx + 1);
+    const makeNum = (col: 0 | 1 | 2, step: string, min = "-200", max = "200") => {
+      const inp = document.createElement("input");
+      inp.type = "number";
+      inp.step = step;
+      inp.min = min;
+      inp.max = max;
+      inp.value = String(pt[col] ?? 0);
+      inp.oninput = () => {
+        const val = inp.valueAsNumber;
+        if (Number.isFinite(val)) {
+          skPoints[idx][col] = col === 2 ? Math.max(0, Math.min(40, val)) : val;
+          drawSketch();
+        }
+      };
+      inp.onchange = () => {
+        if (skConstraints.length && col !== 2) {
+          applySketchConstraintsNow();
+          renderSketchTable();
+          drawSketch();
+        }
+      };
+      return inp;
+    };
+    const del = document.createElement("button");
+    del.type = "button";
+    del.textContent = "×";
+    del.title = "Remove point";
+    del.onclick = () => {
+      skPoints.splice(idx, 1);
+      skConstraints = skConstraints.filter(
+        (c) => (c.a ?? 0) < skPoints.length && (c.b ?? 0) < skPoints.length,
+      );
+      renderSketchTable();
+      drawSketch();
+    };
+    row.append(
+      num,
+      makeNum(0, "0.5"),
+      makeNum(1, "0.5"),
+      makeNum(2, "0.5", "0", "40"),
+      del,
+    );
+    host.append(row);
+  });
+  renderSketchConstraints();
+}
 function syncSketchModeUI() {
   const rev = $("skMode").value === "revolve";
   $("skExtrudeOpts").hidden = rev;
   $("skRevolveOpts").hidden = !rev;
+  renderSketchTable();
   drawSketch();
 }
 function drawSketch() {
@@ -892,8 +1064,10 @@ function drawSketch() {
     skCtx.fillText("Axis", SK_OX + 4, 12);
   }
   if (skPoints.length) {
+    const drawPoly =
+      skPoints.length >= 3 ? expandFilletedProfile(skPoints, 6) : skPoints;
     skCtx.beginPath();
-    skPoints.forEach(([x, y], i) => {
+    drawPoly.forEach(([x, y], i) => {
       const [px, py] = skToPx(x, y);
       if (i === 0) skCtx.moveTo(px, py);
       else skCtx.lineTo(px, py);
@@ -934,6 +1108,7 @@ skCanvas.onpointerdown = (e) => {
     drawSketch();
   } else {
     skPoints.push(skToMm(px, py));
+    renderSketchTable();
     drawSketch();
   }
 };
@@ -942,36 +1117,123 @@ skCanvas.onpointermove = (e) => {
   const [mx, my] = skToMm(px, py);
   $("skCoords").textContent = `${mx}, ${my} mm`;
   if (skDragIdx >= 0) {
-    skPoints[skDragIdx] = [mx, my];
+    skPoints[skDragIdx][0] = mx;
+    skPoints[skDragIdx][1] = my;
     drawSketch();
   }
 };
 skCanvas.onpointerup = () => {
+  if (skDragIdx >= 0) {
+    if (skConstraints.length) applySketchConstraintsNow();
+    renderSketchTable();
+  }
   skDragIdx = -1;
   drawSketch();
 };
 $("skPreset").onchange = () => {
   const p = SKETCH_PRESETS[$("skPreset").value];
   if (p) {
-    skPoints = p.points.map((pt) => [pt[0], pt[1]]);
+    skPoints = p.points.map((pt) => [pt[0], pt[1], pt[2] || 0]);
+    skConstraints = [];
     $("skMode").value = p.mode;
     syncSketchModeUI();
   }
 };
 $("skMode").onchange = syncSketchModeUI;
+$("skAddPt").onclick = () => {
+  const last = skPoints[skPoints.length - 1] || [0, 0, 0];
+  skPoints.push([last[0] + 10, last[1], 0]);
+  renderSketchTable();
+  drawSketch();
+};
 $("skUndo").onclick = () => {
   skPoints.pop();
+  skConstraints = skConstraints.filter(
+    (c) => (c.a ?? 0) < skPoints.length && (c.b ?? 0) < skPoints.length,
+  );
+  renderSketchTable();
   drawSketch();
 };
 $("skClear").onclick = () => {
   skPoints = [];
+  skConstraints = [];
+  renderSketchTable();
   drawSketch();
 };
+const selectedSeg = () => {
+  if (skPoints.length < 2) return null;
+  const a = Math.max(0, Math.min(skPoints.length - 1, Number($("skCstSeg").value) || 0));
+  const b = (a + 1) % skPoints.length;
+  return { a, b };
+};
+$("skCstH").onclick = () => {
+  const seg = selectedSeg();
+  if (!seg) return;
+  skConstraints.push({ type: "horizontal", a: seg.a, b: seg.b });
+  applySketchConstraintsNow();
+  renderSketchTable();
+  drawSketch();
+};
+$("skCstV").onclick = () => {
+  const seg = selectedSeg();
+  if (!seg) return;
+  skConstraints.push({ type: "vertical", a: seg.a, b: seg.b });
+  applySketchConstraintsNow();
+  renderSketchTable();
+  drawSketch();
+};
+$("skCstL").onclick = () => {
+  const seg = selectedSeg();
+  const val = $("skCstLen").valueAsNumber;
+  if (!seg || !Number.isFinite(val) || val < 1 || val > 200) {
+    alert("Enter a segment length between 1 and 200 mm.");
+    return;
+  }
+  skConstraints.push({ type: "length", a: seg.a, b: seg.b, value: val });
+  applySketchConstraintsNow();
+  renderSketchTable();
+  drawSketch();
+};
+$("skCstClear").onclick = () => {
+  skConstraints = [];
+  renderSketchConstraints();
+};
+
+function commitCadSolid(solid: any) {
+  if (editingFeatureIndex !== null && project.parts[editingFeatureIndex]) {
+    const idx = editingFeatureIndex;
+    const prev = project.parts[idx];
+    editingFeatureIndex = null;
+    edit(() => {
+      project.parts[idx] = {
+        ...solid,
+        x: prev.x,
+        y: prev.y,
+        z: prev.z,
+        rx: prev.rx || 0,
+        ry: prev.ry || 0,
+        angle: prev.angle || 0,
+        name: prev.name || solid.name,
+        color: prev.color || solid.color,
+        ...(prev.extruder > 1 ? { extruder: prev.extruder } : {}),
+      };
+      selected = idx;
+    });
+  } else {
+    add(solid);
+    view(undefined, true);
+  }
+}
+
 $("addSketchBtn").onclick = () => {
+  editingFeatureIndex = null;
   sketchDialog.showModal();
   syncSketchModeUI();
 };
-$("cancelSketch").onclick = () => sketchDialog.close();
+$("cancelSketch").onclick = () => {
+  editingFeatureIndex = null;
+  sketchDialog.close();
+};
 $("confirmSketch").onclick = () => {
   try {
     if (!kernel)
@@ -981,6 +1243,7 @@ $("confirmSketch").onclick = () => {
       ?.split(" (")[0];
     const solid = createSketchSolid(kernel, {
       points: skPoints,
+      constraints: skConstraints,
       mode,
       heightMm: $("skHeight").valueAsNumber || 12,
       twistDeg: $("skTwist").valueAsNumber || 0,
@@ -991,8 +1254,7 @@ $("confirmSketch").onclick = () => {
       name: (mode === "revolve" ? "Revolve: " : "Extrude: ") + (presetName || "Sketch"),
     });
     sketchDialog.close();
-    add(solid);
-    view(undefined, true);
+    commitCadSolid(solid);
   } catch (e) {
     alert(e.message || "Could not create sketch solid.");
   }
@@ -1000,8 +1262,14 @@ $("confirmSketch").onclick = () => {
 
 // Loft dialog
 const loftDialog = $("loftDialog");
-$("addLoftBtn").onclick = () => loftDialog.showModal();
-$("cancelLoft").onclick = () => loftDialog.close();
+$("addLoftBtn").onclick = () => {
+  editingFeatureIndex = null;
+  loftDialog.showModal();
+};
+$("cancelLoft").onclick = () => {
+  editingFeatureIndex = null;
+  loftDialog.close();
+};
 $("confirmLoft").onclick = () => {
   try {
     const bs = $("lfBotShape").value;
@@ -1022,8 +1290,7 @@ $("confirmLoft").onclick = () => {
       name: `Loft: ${bs}→${ts}`,
     });
     loftDialog.close();
-    add(solid);
-    view(undefined, true);
+    commitCadSolid(solid);
   } catch (e) {
     alert(e.message || "Could not create loft solid.");
   }
@@ -1031,8 +1298,14 @@ $("confirmLoft").onclick = () => {
 
 // Curved Pipe / Sweep dialog
 const pipeDialog = $("pipeDialog");
-$("addPipeBtn").onclick = () => pipeDialog.showModal();
-$("cancelPipe").onclick = () => pipeDialog.close();
+$("addPipeBtn").onclick = () => {
+  editingFeatureIndex = null;
+  pipeDialog.showModal();
+};
+$("cancelPipe").onclick = () => {
+  editingFeatureIndex = null;
+  pipeDialog.close();
+};
 $("confirmPipe").onclick = () => {
   try {
     const preset = $("ppPreset").value;
@@ -1049,8 +1322,7 @@ $("confirmPipe").onclick = () => {
       name: "Pipe: " + preset,
     });
     pipeDialog.close();
-    add(solid);
-    view(undefined, true);
+    commitCadSolid(solid);
   } catch (e) {
     alert(e.message || "Could not create pipe solid.");
   }
@@ -1067,6 +1339,7 @@ function syncWrapModeUI() {
 }
 $("wrMode").onchange = syncWrapModeUI;
 $("addWrapBtn").onclick = () => {
+  editingFeatureIndex = null;
   syncWrapModeUI();
   wrapDialog.showModal();
 };
@@ -1083,7 +1356,10 @@ $("wrapImgFile").onchange = async (e) => {
     alert(err.message || "Could not read motif image.");
   }
 };
-$("cancelWrap").onclick = () => wrapDialog.close();
+$("cancelWrap").onclick = () => {
+  editingFeatureIndex = null;
+  wrapDialog.close();
+};
 $("confirmWrap").onclick = () => {
   try {
     if (!kernel)
@@ -1116,12 +1392,149 @@ $("confirmWrap").onclick = () => {
           : $("wrText").value.trim() || "Wrap"),
     });
     wrapDialog.close();
-    add(solid);
-    view(undefined, true);
+    commitCadSolid(solid);
   } catch (e) {
     alert(e.message || "Could not create cylindrical wrap solid.");
   }
 };
+
+// Organic Sculpt base button
+$("addSculptBtn").onclick = () => {
+  try {
+    const clay = createSculptBase("sphere", 48, 3);
+    add(clay);
+    view(undefined, true);
+    setGizmoMode("sculpt");
+  } catch (e) {
+    alert(e.message || "Could not create sculpt base.");
+  }
+};
+
+// Calibration Test-Plate Generator dialog
+const calibDialog = $("calibDialog");
+const CALIB_DESCS: Record<string, string> = {
+  tolerance:
+    "Prints a 6-bore precision gauge bar (8.10–8.40 mm) and matching Ø8.00 mm test pin to measure your printer's exact fit tolerance.",
+  xycross:
+    "Exact 100.0 × 100.0 × 6.0 mm X/Y caliper cross with Ø20.0 mm center bore for calibrating material XY shrinkage %.",
+  overhang:
+    "Stepped 35°, 45°, 55°, and 65° overhang ramps paired with a 20 mm bridge span arch.",
+  retraction:
+    "Twin 32 mm tapered towers spaced 28 mm apart to tune retraction distance, wipe, and Z-hop.",
+};
+$("calibType").onchange = () => {
+  $("calibDesc").textContent = CALIB_DESCS[$("calibType").value] || "";
+};
+$("addCalibBtn").onclick = () => calibDialog.showModal();
+$("cancelCalib").onclick = () => calibDialog.close();
+$("confirmCalib").onclick = () => {
+  try {
+    if (!kernel)
+      throw Error("Geometry engine unavailable. Try again after loading.");
+    const items = createCalibrationParts(kernel, $("calibType").value);
+    calibDialog.close();
+    edit(() => {
+      const start = project.parts.length;
+      for (const item of items) project.parts.push(item);
+      selected = start;
+    });
+    view(undefined, true);
+  } catch (e) {
+    alert(e.message || "Could not generate calibration test plate.");
+  }
+};
+
+// AMS Filaments & Height Color Swaps dialog
+const amsDialog = $("amsDialog");
+function renderAmsDialog() {
+  const slots = getAmsSlots();
+  const host = $("amsSlots");
+  host.replaceChildren();
+  slots.forEach((slot: any, idx: number) => {
+    const row = document.createElement("div");
+    row.className = "ams-slot-row";
+    const lbl = document.createElement("span");
+    lbl.textContent = `Slot ${idx + 1}`;
+    const col = document.createElement("input");
+    col.type = "color";
+    col.value = slot.color;
+    col.onchange = () => {
+      edit(() => {
+        const next = getAmsSlots();
+        next[idx].color = col.value;
+        project.ams = next;
+      });
+      renderAmsDialog();
+    };
+    const mat = document.createElement("select");
+    for (const m of ["PLA", "PETG", "ABS", "TPU"]) {
+      const opt = document.createElement("option");
+      opt.value = m;
+      opt.textContent = m;
+      if (slot.material === m) opt.selected = true;
+      mat.append(opt);
+    }
+    mat.onchange = () => {
+      edit(() => {
+        const next = getAmsSlots();
+        next[idx].material = mat.value;
+        project.ams = next;
+      });
+    };
+    row.append(lbl, col, mat);
+    host.append(row);
+  });
+
+  const swapHost = $("amsSwapList");
+  swapHost.replaceChildren();
+  const swaps = Array.isArray(project.colorSwaps) ? project.colorSwaps : [];
+  if (!swaps.length) {
+    const empty = document.createElement("small");
+    empty.style.color = "#7e92a8";
+    empty.textContent = "No height color swaps scheduled.";
+    swapHost.append(empty);
+    return;
+  }
+  swaps.forEach((sw: any, idx: number) => {
+    const row = document.createElement("div");
+    row.className = "swap-item";
+    const info = document.createElement("span");
+    info.textContent = `Z ${sw.zMm} mm → Slot ${sw.slot}`;
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.textContent = "×";
+    rm.onclick = () => {
+      edit(() => {
+        project.colorSwaps.splice(idx, 1);
+      });
+      renderAmsDialog();
+    };
+    row.append(info, rm);
+    swapHost.append(row);
+  });
+}
+$("amsBtn").onclick = () => {
+  renderAmsDialog();
+  amsDialog.showModal();
+};
+$("addSwapBtn").onclick = () => {
+  const zMm = $("swapZ").valueAsNumber;
+  const slot = Number($("swapSlot").value);
+  if (!Number.isFinite(zMm) || zMm <= 0 || zMm > 1000) {
+    alert("Enter a swap height between 0.2 and 1000 mm.");
+    return;
+  }
+  edit(() => {
+    const list = Array.isArray(project.colorSwaps)
+      ? [...project.colorSwaps]
+      : [];
+    list.push({ zMm: Math.round(zMm * 100) / 100, slot });
+    list.sort((a, b) => a.zMm - b.zMm);
+    project.colorSwaps = list;
+  });
+  renderAmsDialog();
+};
+$("closeAms").onclick = () => amsDialog.close();
 
 
 // Custom Printer dialog
@@ -1237,6 +1650,8 @@ function explainInvalid(o, k, v) {
     return "Head height must be between 0 (stud) and total height minus thread length.";
   if (k === "clearance")
     return "Thread clearance must be between 0 and 1 mm (0.2–0.3 mm typical for FDM).";
+  if (k === "holeTol")
+    return "Hole tolerance must be between 0 and 0.8 mm and keep wall thickness clear.";
   if (k === "wall")
     return "Wall thickness must be at least 1 mm and leave space inside the bracket.";
   if (k === "bevel")
@@ -1438,6 +1853,10 @@ function buildEditor() {
           input.step = "0.05";
           input.min = "0";
           input.max = "1";
+        } else if (k === "holeTol") {
+          input.step = "0.05";
+          input.min = "0";
+          input.max = "0.8";
         } else if (["w", "d", "h"].includes(k)) {
           input.step = "any";
           input.min = "1";
@@ -1463,18 +1882,19 @@ function buildEditor() {
           input.step = "any";
         }
         input.onchange = () => {
-          const v =
+          const raw =
             k === "color"
               ? input.value
               : k === "name"
                 ? input.value.trim() || undefined
                 : input.valueAsNumber;
+          const v = k === "holeTol" && raw === 0 ? undefined : raw;
           const test = structuredClone(project);
           if (v === undefined) delete test.parts[selected][k];
           else test.parts[selected][k] = v;
           if (!valid(test)) {
             input.value = k === "name" ? o.name || "" : String(o[k] ?? 0);
-            $("fieldError").textContent = explainInvalid(o, k, v);
+            $("fieldError").textContent = explainInvalid(o, k, raw);
             input.focus();
             return;
           }
@@ -1523,11 +1943,8 @@ function buildEditor() {
       );
     }
     if (o.kind === "HexNut") {
-      fields(
-        "Hex bore & threads",
-        ["bore", "pitch", "clearance", "bevel"],
-        ["Bore Ø", "Pitch", "Clearance", "Bevel"],
-      );
+      fields("Hex bore & threads", ["bore", "pitch"], ["Bore Ø", "Pitch"]);
+      fields("Thread fit & edge", ["clearance", "bevel"], ["Clearance", "Bevel"]);
       const nutPresets = document.createElement("div");
       nutPresets.className = "preset-row";
       for (const [label, spec] of [
@@ -1569,6 +1986,37 @@ function buildEditor() {
     }
     if (o.kind === "Bracket")
       fields("Profile & edge · mm", ["wall", "bevel"], ["Wall", "Bevel"]);
+    if (["Plate", "Bushing", "Flange", "Gear", "HexNut"].includes(o.kind)) {
+      fields("Fit tolerance · mm", ["holeTol"], ["Hole tol"]);
+      const fitPresets = document.createElement("div");
+      fitPresets.className = "preset-row";
+      for (const [label, tol] of [
+        ["Exact", 0],
+        ["Press +0.1", 0.1],
+        ["Slip +0.25", 0.25],
+        ["Loose +0.4", 0.4],
+      ] as const) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = label;
+        b.onclick = () => {
+          const test = structuredClone(project);
+          if (tol === 0) delete test.parts[selected].holeTol;
+          else test.parts[selected].holeTol = tol;
+          if (!valid(test)) {
+            $("fieldError").textContent = explainInvalid(o, "holeTol", tol);
+            return;
+          }
+          $("fieldError").textContent = "";
+          edit(() => {
+            if (tol === 0) delete o.holeTol;
+            else o.holeTol = tol;
+          });
+        };
+        fitPresets.append(b);
+      }
+      editor.append(fitPresets);
+    }
     fields("Position · mm", ["x", "y", "z"], ["X", "Y", "Base Z"]);
     fields(
       "Rotation · degrees",
@@ -1713,11 +2161,199 @@ function buildEditor() {
       }
     };
 
+    // AMS Filament Slot selector
+    editor.insertAdjacentHTML("beforeend", "<h3>AMS slot</h3>");
+    const amsBar = document.createElement("div");
+    amsBar.className = "ams-slots-bar";
+    const amsSlots = getAmsSlots();
+    const curSlot = o.extruder || 1;
+    amsSlots.forEach((slot: any, idx: number) => {
+      const sNum = idx + 1;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = curSlot === sNum ? "active" : "";
+      const dot = document.createElement("i");
+      dot.style.background = slot.color;
+      b.append(dot, String(sNum));
+      b.title = `Assign filament slot ${sNum} (${slot.material})`;
+      b.onclick = () =>
+        edit(() => {
+          if (sNum === 1) delete o.extruder;
+          else o.extruder = sNum;
+          o.color = slot.color;
+        });
+      amsBar.append(b);
+    });
+    editor.append(amsBar);
+
+    // 3D Surface & Edges (Fillet, Chamfer, Loop Subdivision, Taubin Smooth)
+    editor.insertAdjacentHTML(
+      "beforeend",
+      '<h3>3D surface &amp; edges</h3><div class="surface-row">' +
+        '<button type="button" id="edgeFilletBtn">Fillet</button>' +
+        '<button type="button" id="edgeChamferBtn">Chamfer</button>' +
+        '<button type="button" id="subdivBtn">Subdivide</button>' +
+        '<button type="button" id="smoothBtn">Smooth</button></div>',
+    );
+    $("edgeFilletBtn").onclick = () => {
+      try {
+        if (!kernel) throw Error("Geometry engine unavailable.");
+        const res = bevelEdgesSolid(kernel, o, 1.5, "fillet");
+        edit(() => (project.parts[selected] = res));
+      } catch (e) {
+        $("fieldError").textContent = e.message || "Could not fillet edges.";
+      }
+    };
+    $("edgeChamferBtn").onclick = () => {
+      try {
+        if (!kernel) throw Error("Geometry engine unavailable.");
+        const res = bevelEdgesSolid(kernel, o, 1.5, "chamfer");
+        edit(() => (project.parts[selected] = res));
+      } catch (e) {
+        $("fieldError").textContent = e.message || "Could not chamfer edges.";
+      }
+    };
+    $("subdivBtn").onclick = () => {
+      try {
+        const res = subdivideSolid(o, 1);
+        edit(() => (project.parts[selected] = res));
+      } catch (e) {
+        $("fieldError").textContent = e.message || "Could not subdivide mesh.";
+      }
+    };
+    $("smoothBtn").onclick = () => {
+      try {
+        const res = smoothSolid(o, 3);
+        edit(() => (project.parts[selected] = res));
+      } catch (e) {
+        $("fieldError").textContent = e.message || "Could not smooth mesh.";
+      }
+    };
+
+    // Assembly Mates when 2+ parts exist
+    if (project.parts.length >= 2) {
+      editor.insertAdjacentHTML(
+        "beforeend",
+        '<h3>Assembly mate</h3><div class="mate-inputs">' +
+          '<label>Target<select id="mateTarget"></select></label>' +
+          '<label>Clear mm<input type="number" id="mateClear" value="0" step="0.1" min="-50" max="100"/></label></div>' +
+          '<div class="mate-btns">' +
+          '<button type="button" id="mateConcBtn">Concentric</button>' +
+          '<button type="button" id="mateStackBtn">Stack</button>' +
+          '<button type="button" id="mateFlushXBtn">Flush X</button>' +
+          '<button type="button" id="mateGearBtn">Gear Mesh</button></div>',
+      );
+      const tSel = $("mateTarget");
+      project.parts.forEach((p: any, i: number) => {
+        if (i === selected) return;
+        const opt = document.createElement("option");
+        opt.value = String(i);
+        opt.textContent = displayName(p, i);
+        tSel.append(opt);
+      });
+      const runMate = (mode: string) => {
+        try {
+          const tIdx = Number(tSel.value);
+          const target = project.parts[tIdx];
+          if (!target) return;
+          const clr = $("mateClear").valueAsNumber || 0;
+          const patch = mateParts(o, target, mode, clr);
+          $("fieldError").textContent = "";
+          edit(() => Object.assign(o, patch));
+        } catch (e) {
+          $("fieldError").textContent = e.message || "Could not mate parts.";
+        }
+      };
+      $("mateConcBtn").onclick = () => runMate("concentric");
+      $("mateStackBtn").onclick = () => runMate("stackTop");
+      $("mateFlushXBtn").onclick = () => runMate("flushX");
+      $("mateGearBtn").onclick = () => runMate("gearMesh");
+    }
+
+    // Parametric Feature History (CAD recipe)
+    if (o.cadRecipe) {
+      const r = o.cadRecipe;
+      const box = document.createElement("div");
+      box.className = "feat-tree";
+      const labelMap: Record<string, string> = {
+        sketch: `Sketch (${r.mode === "revolve" ? "Revolve" : "Extrude"} · ${r.points?.length || 0} pts${r.constraints?.length ? ` · ${r.constraints.length} constraints` : ""})`,
+        loft: `Loft (${r.bottomShape} → ${r.topShape}, ${r.heightMm} mm)`,
+        pipe: `Pipe Sweep (${r.pathPreset}, Ø${r.outerDia} mm)`,
+        wrap: `Cyl Wrap ("${r.text}", ${r.effect})`,
+        sculpt: `Sculpt Mesh (${r.op || r.base || "clay"})`,
+      };
+      const title = document.createElement("div");
+      title.textContent = labelMap[r.type] || `Feature: ${r.type}`;
+      box.append(title);
+      if (["sketch", "loft", "pipe", "wrap"].includes(r.type)) {
+        const eb = document.createElement("button");
+        eb.type = "button";
+        eb.id = "editFeatureBtn";
+        eb.textContent = "Edit Feature";
+        eb.onclick = () => {
+          editingFeatureIndex = selected;
+          if (r.type === "sketch") {
+            skPoints = (r.points || []).map((p: any) => [p[0], p[1], p[2] || 0]);
+            skConstraints = structuredClone(r.constraints || []);
+            $("skMode").value = r.mode || "extrude";
+            $("skHeight").value = String(r.heightMm ?? 12);
+            $("skTwist").value = String(r.twistDeg ?? 0);
+            $("skScaleTop").value = String(r.scaleTop ?? 1);
+            $("skRevDeg").value = String(r.revolveDeg ?? 360);
+            $("skRevSeg").value = String(r.segments ?? 48);
+            sketchDialog.showModal();
+            syncSketchModeUI();
+          } else if (r.type === "loft") {
+            $("lfBotShape").value = r.bottomShape;
+            $("lfBotW").value = String(r.bottomW);
+            $("lfBotD").value = String(r.bottomD);
+            $("lfTopShape").value = r.topShape;
+            $("lfTopW").value = String(r.topW);
+            $("lfTopD").value = String(r.topD);
+            $("lfHeight").value = String(r.heightMm);
+            $("lfTwist").value = String(r.twistDeg || 0);
+            $("lfWall").value = String(r.wallMm || 0);
+            loftDialog.showModal();
+          } else if (r.type === "pipe") {
+            $("ppPreset").value = r.pathPreset;
+            $("ppProfile").value = r.profile;
+            $("ppDia").value = String(r.outerDia);
+            $("ppWall").value = String(r.wallMm || 0);
+            $("ppRadius").value = String(r.radiusMm);
+            $("ppLength").value = String(r.lengthMm);
+            pipeDialog.showModal();
+          } else if (r.type === "wrap") {
+            $("wrMode").value = "text";
+            $("wrEffect").value = r.effect;
+            $("wrDia").value = String(r.cylDia);
+            $("wrHeight").value = String(r.cylHeight);
+            $("wrWall").value = String(r.wallMm || 0);
+            $("wrDepth").value = String(r.depthMm);
+            $("wrText").value = r.text || "";
+            $("wrFont").value = typeof r.font === "string" ? r.font : "sans";
+            $("wrFontSize").value = String(r.fontSize || 12);
+            $("wrBase").checked = r.includeBase !== false;
+            syncWrapModeUI();
+            wrapDialog.showModal();
+          }
+        };
+        box.append(eb);
+      }
+      editor.insertAdjacentHTML("beforeend", "<h3>Feature history</h3>");
+      editor.append(box);
+    }
+
     // Collapsible non-destructive Boolean history when present
     if (o.recipe) {
+      const describeRecipe = (rec: any, depth = 0): string => {
+        if (!rec || depth > 3) return "";
+        const nm = (p: any) => (p?.name || p?.kind || "Part");
+        return `${rec.op.toUpperCase()}(${nm(rec.left)}, ${nm(rec.right)})`;
+      };
       editor.insertAdjacentHTML(
         "beforeend",
         '<details class="tool-box" id="historyBox"><summary>Boolean history</summary>' +
+          `<div class="feat-tree"><small>${describeRecipe(o.recipe)}</small></div>` +
           '<select id="recipeOp" aria-label="Recipe operation"><option value="add">Union</option><option value="subtract">Subtract tool</option><option value="intersect">Intersection</option></select>' +
           '<section><label>ΔX<input type="number" id="recDx" value="0" step="1"/></label><label>ΔY<input type="number" id="recDy" value="0" step="1"/></label><label>ΔZ<input type="number" id="recDz" value="0" step="1"/></label></section>' +
           '<button id="recomputeBtn">Recompute</button><button id="unpackBtn">Unpack operands</button></details>',
@@ -1870,6 +2506,12 @@ function refresh() {
   syncGizmo();
   $("count").textContent = project.parts.length;
   $("printer").value = project.bed;
+  const shrinkVal = Number(project.shrinkage) || 0;
+  $("shrinkage").value = String(shrinkVal);
+  const presetMatch = Array.from(
+    ($("shrinkPreset") as HTMLSelectElement).options,
+  ).find((opt) => Number(opt.value) === shrinkVal);
+  $("shrinkPreset").value = presetMatch ? presetMatch.value : "0";
   $("size").textContent = type + "   •   " + [w, d, h].join(" × ") + " mm";
   const status = check(objects.children, bed);
   $("status").textContent = "●　" + status;
@@ -1879,6 +2521,8 @@ function refresh() {
     !objects.children.length || status === "Outside build volume";
   $("exportBtn").disabled = exportBlocked;
   $("exportBtn").title = exportBlocked ? status : "";
+  $("exportStep").disabled = exportBlocked;
+  $("exportStep").title = exportBlocked ? status : "";
   $("export3mf").disabled = exportBlocked;
   $("export3mf").title = exportBlocked ? status : "";
   const sliceBlocked = status !== "Within build volume";
@@ -1890,6 +2534,7 @@ function refresh() {
   $("undo").disabled = !past.length;
   $("redo").disabled = !future.length;
   buildEditor();
+  if (sculptActive) attachLiveSculptGeometry();
   draw();
   const snap = snapshot();
   idbSet({ snap, ts: Date.now() });
@@ -1901,10 +2546,249 @@ function refresh() {
   }
 }
 
+// Interactive 3D Sculpt Mode (indexed live mesh + real-time brushes + Undo/Redo)
+let sculptActive = false;
+let sculptBrush = "clay";
+let sculptPos: Float32Array | null = null;
+let sculptIdx: Uint32Array | null = null;
+let sculptNbrs: Uint32Array[] | null = null;
+let sculptGeom: T.BufferGeometry | null = null;
+let sculptDragging = false;
+let sculptDirty = false;
+let sculptPrevHit: T.Vector3 | null = null;
+const sculptCursor = new T.Mesh(
+  new T.RingGeometry(0.85, 1.0, 32),
+  new T.MeshBasicMaterial({
+    color: 0x54dfc2,
+    side: T.DoubleSide,
+    depthTest: false,
+    transparent: true,
+    opacity: 0.85,
+  }),
+);
+sculptCursor.visible = false;
+sculptCursor.renderOrder = 20;
+scene.add(sculptCursor);
+
+function attachLiveSculptGeometry() {
+  const o = project.parts[selected];
+  const m = objects.children[selected] as T.Mesh | undefined;
+  if (!o || !m || o.kind !== "Solid") return false;
+  const { vertices, faces } = unpackMesh(o);
+  const rawBox = new T.Box3().setFromArray(vertices);
+  const rawSize = rawBox.getSize(new T.Vector3());
+  const rawCenter = rawBox.getCenter(new T.Vector3());
+  const sx = rawSize.x > 1e-6 ? o.w / rawSize.x : 1;
+  const sy = rawSize.y > 1e-6 ? o.d / rawSize.y : 1;
+  const sz = rawSize.z > 1e-6 ? o.h / rawSize.z : 1;
+  sculptPos = new Float32Array(vertices.length);
+  for (let i = 0; i < vertices.length; i += 3) {
+    sculptPos[i] = (vertices[i] - rawCenter.x) * sx;
+    sculptPos[i + 1] = (vertices[i + 1] - rawCenter.y) * sy;
+    sculptPos[i + 2] = (vertices[i + 2] - rawCenter.z) * sz;
+  }
+  sculptIdx = new Uint32Array(faces);
+  sculptNbrs = buildVertexNeighbors(sculptPos.length / 3, sculptIdx);
+  sculptGeom = new T.BufferGeometry();
+  sculptGeom.setAttribute("position", new T.Float32BufferAttribute(sculptPos, 3));
+  sculptGeom.setIndex(new T.BufferAttribute(sculptIdx, 1));
+  sculptGeom.computeVertexNormals();
+  sculptGeom.computeBoundingSphere();
+  m.geometry.dispose();
+  m.geometry = sculptGeom;
+  return true;
+}
+
+function enterSculptMode() {
+  const o = project.parts[selected];
+  if (!o) {
+    setGizmoMode("select");
+    return;
+  }
+  sculptActive = true;
+  $("sculptBar").hidden = false;
+  if (o.kind !== "Solid") {
+    if (!kernel) {
+      alert("Geometry engine still loading. Try again in a moment.");
+      setGizmoMode("select");
+      return;
+    }
+    try {
+      const remeshed = remeshForSculpt(kernel, o, 2500);
+      edit(() => (project.parts[selected] = remeshed));
+    } catch (e) {
+      alert(e.message || "Could not prepare mesh for sculpting.");
+      setGizmoMode("select");
+      return;
+    }
+  } else {
+    const triCount = unpackMesh(o).faces.length / 3;
+    if (triCount < 1500 && kernel) {
+      try {
+        const remeshed = remeshForSculpt(kernel, o, 2500);
+        edit(() => (project.parts[selected] = remeshed));
+      } catch {}
+    }
+  }
+  attachLiveSculptGeometry();
+  draw();
+}
+
+function exitSculptMode() {
+  sculptActive = false;
+  sculptDragging = false;
+  sculptDirty = false;
+  sculptPrevHit = null;
+  sculptCursor.visible = false;
+  control.enabled = true;
+  $("sculptBar").hidden = true;
+  sculptPos = null;
+  sculptIdx = null;
+  sculptNbrs = null;
+  sculptGeom = null;
+  refresh();
+}
+
+document.querySelectorAll("#sculptBar .sculpt-brushes button").forEach((btn) => {
+  (btn as HTMLButtonElement).onclick = () => {
+    sculptBrush = (btn as HTMLElement).dataset.brush || "clay";
+    document
+      .querySelectorAll("#sculptBar .sculpt-brushes button")
+      .forEach((b) => b.classList.toggle("active", b === btn));
+  };
+});
+$("scDone").onclick = () => setGizmoMode("select");
+$("scSubdiv").onclick = () => {
+  const o = project.parts[selected];
+  if (!o) return;
+  try {
+    const res = subdivideSolid(o, 1);
+    edit(() => (project.parts[selected] = res));
+    if (sculptActive) attachLiveSculptGeometry();
+    draw();
+  } catch (e) {
+    alert(e.message || "Could not subdivide mesh.");
+  }
+};
+$("scSmoothAll").onclick = () => {
+  const o = project.parts[selected];
+  if (!o) return;
+  try {
+    const res = smoothSolid(o, 3);
+    edit(() => (project.parts[selected] = res));
+    if (sculptActive) attachLiveSculptGeometry();
+    draw();
+  } catch (e) {
+    alert(e.message || "Could not smooth mesh.");
+  }
+};
+
+function sculptRaycast(e: PointerEvent) {
+  const m = objects.children[selected] as T.Mesh | undefined;
+  if (!m) return null;
+  const rect = renderer.domElement.getBoundingClientRect();
+  const ray = new T.Raycaster();
+  ray.setFromCamera(
+    new T.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      1 - ((e.clientY - rect.top) / rect.height) * 2,
+    ),
+    camera,
+  );
+  const hits = ray.intersectObject(m, false);
+  return hits[0] || null;
+}
+
+function updateSculptCursor(hit: T.Intersection | null) {
+  if (!hit || !hit.face) {
+    sculptCursor.visible = false;
+    return;
+  }
+  const rad = Number($("scRadius").value) || 10;
+  const nWorld = hit.face.normal
+    .clone()
+    .transformDirection(hit.object.matrixWorld)
+    .normalize();
+  sculptCursor.visible = true;
+  sculptCursor.position.copy(hit.point).addScaledVector(nWorld, 0.25);
+  sculptCursor.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), nWorld);
+  sculptCursor.scale.set(rad, rad, rad);
+}
+
+function applyLiveStroke(hit: T.Intersection, dragWorldDelta: T.Vector3 | null) {
+  if (!sculptPos || !sculptIdx || !sculptGeom || !hit.face) return;
+  const m = hit.object as T.Mesh;
+  m.updateMatrixWorld(true);
+  const invMat = m.matrixWorld.clone().invert();
+  const localHit = hit.point.clone().applyMatrix4(invMat);
+  const localNormal = hit.face.normal.clone().normalize();
+  let localDelta: { x: number; y: number; z: number } | null = null;
+  if (dragWorldDelta) {
+    const rotInv = new T.Matrix3().setFromMatrix4(invMat);
+    const ld = dragWorldDelta.clone().applyMatrix3(rotInv);
+    localDelta = { x: ld.x, y: ld.y, z: ld.z };
+  }
+  const { modifiedCount } = applySculptBrush(sculptPos, sculptIdx, localHit, localNormal, {
+    brush: sculptBrush,
+    radius: Number($("scRadius").value) || 10,
+    strength: Number($("scStrength").value) || 0.5,
+    symmetryX: $("scSymX").checked,
+    dragDelta: localDelta,
+    neighbors: sculptNbrs,
+  });
+  if (modifiedCount > 0) {
+    sculptDirty = true;
+    (sculptGeom.attributes.position as T.BufferAttribute).needsUpdate = true;
+    sculptGeom.computeVertexNormals();
+    sculptGeom.computeBoundingSphere();
+    draw();
+  }
+}
+
 let down = [0, 0];
-renderer.domElement.onpointerdown = (e) => (down = [e.clientX, e.clientY]);
+renderer.domElement.onpointerdown = (e) => {
+  down = [e.clientX, e.clientY];
+  if (sculptActive && e.button === 0) {
+    const hit = sculptRaycast(e);
+    if (hit) {
+      sculptDragging = true;
+      sculptDirty = false;
+      sculptPrevHit = hit.point.clone();
+      control.enabled = false;
+      renderer.domElement.setPointerCapture(e.pointerId);
+      updateSculptCursor(hit);
+      if (sculptBrush !== "grab") applyLiveStroke(hit, null);
+    }
+  }
+};
+renderer.domElement.onpointermove = (e) => {
+  if (!sculptActive) return;
+  const hit = sculptRaycast(e);
+  updateSculptCursor(hit);
+  if (sculptDragging && hit) {
+    const delta = sculptPrevHit ? hit.point.clone().sub(sculptPrevHit) : null;
+    applyLiveStroke(hit, delta);
+    sculptPrevHit = hit.point.clone();
+  } else {
+    draw();
+  }
+};
+renderer.domElement.onpointerup = () => {
+  if (!sculptActive || !sculptDragging) return;
+  sculptDragging = false;
+  sculptPrevHit = null;
+  control.enabled = true;
+  if (sculptDirty && sculptPos && sculptIdx) {
+    const o = project.parts[selected];
+    const packed = packSculptedGeometry(o, sculptPos, sculptIdx);
+    sculptDirty = false;
+    edit(() => (project.parts[selected] = packed));
+    attachLiveSculptGeometry();
+    draw();
+  }
+};
 renderer.domElement.onclick = (e) => {
-  if (suppressClick || gizmo.dragging) return;
+  if (sculptActive || suppressClick || gizmo.dragging) return;
   if (Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
   const ray = new T.Raycaster();
   ray.setFromCamera(
@@ -2061,17 +2945,31 @@ window.addEventListener("drop", async (e) => {
   const files = Array.from(e.dataTransfer?.files || []);
   for (const f of files) {
     if (/\.omega3d$/i.test(f.name)) await handleProjectFile(f);
-    else if (/\.(stl|obj|3mf|svg)$/i.test(f.name)) await handleMeshFile(f);
+    else if (/\.(stl|obj|3mf|svg|step|stp)$/i.test(f.name))
+      await handleMeshFile(f);
     else if (/\.(png|jpe?g|webp)$/i.test(f.name)) await loadReliefImage(f);
     else
       alert(
         "Unsupported file: " +
           f.name +
-          ". Use .stl, .obj, .3mf, .svg, .png/.jpg/.webp or .omega3d.",
+          ". Use .stl, .obj, .3mf, .svg, .step/.stp, .png/.jpg/.webp or .omega3d.",
       );
   }
 });
 
+$("exportStep").onclick = () => {
+  try {
+    const status = check(objects.children, beds[project.bed]);
+    if (
+      status !== "Within build volume" &&
+      !confirm(status + ". Export STEP anyway?")
+    )
+      return;
+    download("step", exportSTEP(project, objects.children));
+  } catch (e) {
+    alert(e.message || "Could not export STEP.");
+  }
+};
 $("exportBtn").onclick = () => {
   const status = check(objects.children, beds[project.bed]);
   if (
@@ -2079,7 +2977,21 @@ $("exportBtn").onclick = () => {
     !confirm(status + ". Export separate shells anyway?")
   )
     return;
-  download("stl", new STLExporter().parse(objects, { binary: true }));
+  const k = 1 + (Number(project.shrinkage) || 0) / 100;
+  let stl;
+  if (k !== 1) {
+    objects.scale.set(k, k, 1);
+    objects.updateMatrixWorld(true);
+    try {
+      stl = new STLExporter().parse(objects, { binary: true });
+    } finally {
+      objects.scale.set(1, 1, 1);
+      objects.updateMatrixWorld(true);
+    }
+  } else {
+    stl = new STLExporter().parse(objects, { binary: true });
+  }
+  download("stl", stl);
 };
 $("export3mf").onclick = () => {
   try {
@@ -2116,6 +3028,8 @@ window.addEventListener("keydown", (e) => {
     loftDialog.open ||
     pipeDialog.open ||
     wrapDialog.open ||
+    calibDialog.open ||
+    amsDialog.open ||
     printerDialog.open;
   const inForm =
     e.target instanceof HTMLInputElement ||
@@ -2143,6 +3057,7 @@ window.addEventListener("keydown", (e) => {
     if (key === "g") return setGizmoMode("translate");
     if (key === "r") return setGizmoMode("rotate");
     if (key === "s") return setGizmoMode("scale");
+    if (key === "b") return setGizmoMode("sculpt");
     if (key === "f") return setGizmoMode("layflat");
     if (key === "m") return setGizmoMode("measure");
     if (key === "escape") return setGizmoMode("select");
@@ -2174,6 +3089,13 @@ const PREF_IDS = [
   "supportStyle",
   "retract",
   "zhop",
+  "firmware",
+  "elephantFoot",
+  "paVal",
+  "accelVal",
+  "wipeMm",
+  "arcFitting",
+  "primeTower",
   "cooling",
   "adaptiveLayers",
   "normal",
@@ -2545,6 +3467,14 @@ $("slice").onclick = () => {
       bridges: true,
       retract: $("retract").valueAsNumber,
       zhop: $("zhop").valueAsNumber,
+      firmware: $("firmware").value || "auto",
+      elephantFootMm: $("elephantFoot").valueAsNumber || 0,
+      pa: $("paVal").valueAsNumber || 0,
+      accel: $("accelVal").valueAsNumber || 0,
+      wipeMm: $("wipeMm").valueAsNumber || 0,
+      arcFitting: $("arcFitting").checked,
+      primeTower: $("primeTower").checked,
+      colorSwaps: Array.isArray(project.colorSwaps) ? project.colorSwaps : [],
       cooling: $("cooling").checked,
       adaptiveLayers: !resin && $("adaptiveLayers").checked,
       includeGcode: !resin && $("showGcode").checked,
@@ -2650,7 +3580,11 @@ $("slice").onclick = () => {
         const est = data.fdmEst
           ? ` · ${data.fdmEst.filamentMeters.toFixed(2)} m / ${data.fdmEst.weightGrams.toFixed(1)} g ($${data.fdmEst.costUsd.toFixed(2)}) · ~${Math.max(1, Math.ceil(data.fdmEst.minutes))} min`
           : " · 1.75 mm filament";
-        $("summary").textContent = `${data.posts} support posts${islandText}${est}`;
+        const swapsText =
+          data.toolChanges > 0
+            ? ` · ${data.toolChanges} swap${data.toolChanges === 1 ? "" : "s"}`
+            : "";
+        $("summary").textContent = `${data.posts} support posts${islandText}${swapsText}${est}`;
         const br = data.bridges?.length || 0;
         if (br > 0 || data.islands > 0) {
           $("preflight").hidden = false;
@@ -2830,6 +3764,13 @@ $("slice").onclick = () => {
     "seam",
     "retract",
     "zhop",
+    "firmware",
+    "elephantFoot",
+    "paVal",
+    "accelVal",
+    "wipeMm",
+    "arcFitting",
+    "primeTower",
     "cooling",
     "adaptiveLayers",
   ])

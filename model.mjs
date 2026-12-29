@@ -73,6 +73,8 @@ export function unpackMesh(o) {
 }
 export const beds = {
   "Prusa MK4S": [250, 210, 220, "FDM"],
+  "Bambu Lab X1C": [256, 256, 256, "FDM"],
+  "Voron 2.4 300": [300, 300, 300, "FDM"],
   "Ender-3 V3 SE": [220, 220, 250, "FDM"],
   "Kobra S1": [250, 250, 250, "FDM"],
   "Mars 5 Ultra": [153, 77, 165, "Resin"],
@@ -111,7 +113,7 @@ export function part(kind) {
           : kind === "Gear"
             ? { w: 50, d: 50, h: 8, bore: 8, teeth: 16, pressureAngle: 20, helix: 0 }
             : kind === "HexNut"
-              ? { w: 24, d: 24, h: 10, bore: 10, pitch: 0, clearance: 0.25 }
+              ? { w: 24, d: 20.8, h: 10, bore: 10, pitch: 0, clearance: 0.25 }
               : kind === "Bolt"
                 ? { w: 18, d: 15.6, h: 30, shaft: 10, pitch: 1.5, headH: 6 }
                 : kind === "Bracket"
@@ -149,6 +151,24 @@ function validPart(o, depth = 0) {
     (typeof o.name !== "string" || o.name.length > 80)
   )
     return false;
+  if (
+    o.extruder !== undefined &&
+    (!Number.isInteger(o.extruder) || o.extruder < 1 || o.extruder > 4)
+  )
+    return false;
+  if (o.cadRecipe !== undefined) {
+    if (
+      !o.cadRecipe ||
+      typeof o.cadRecipe !== "object" ||
+      typeof o.cadRecipe.type !== "string"
+    )
+      return false;
+    try {
+      if (JSON.stringify(o.cadRecipe).length > 50000) return false;
+    } catch {
+      return false;
+    }
+  }
   return true;
 }
 export function valid(p) {
@@ -168,6 +188,44 @@ export function valid(p) {
       ) &&
       ["FDM", "Resin"].includes(p.customBed.size[3]));
   if (!knownBed || p.parts.length > 50) return false;
+  if (
+    p.shrinkage !== undefined &&
+    (!Number.isFinite(p.shrinkage) || p.shrinkage < 0 || p.shrinkage > 3)
+  )
+    return false;
+  if (p.ams !== undefined) {
+    const validMats = ["PLA", "PETG", "ABS", "TPU"];
+    if (
+      !Array.isArray(p.ams) ||
+      p.ams.length < 1 ||
+      p.ams.length > 4 ||
+      !p.ams.every(
+        (s) =>
+          s &&
+          typeof s.color === "string" &&
+          /^#[0-9a-f]{6}$/i.test(s.color) &&
+          validMats.includes(s.material),
+      )
+    )
+      return false;
+  }
+  if (p.colorSwaps !== undefined) {
+    if (
+      !Array.isArray(p.colorSwaps) ||
+      p.colorSwaps.length > 20 ||
+      !p.colorSwaps.every(
+        (sw) =>
+          sw &&
+          Number.isFinite(sw.zMm) &&
+          sw.zMm > 0 &&
+          sw.zMm <= 1000 &&
+          Number.isInteger(sw.slot) &&
+          sw.slot >= 1 &&
+          sw.slot <= 4,
+      )
+    )
+      return false;
+  }
   if (!p.parts.every((o) => validPart(o, 0))) return false;
   if (p.plates !== undefined) {
     if (
@@ -255,9 +313,16 @@ export function mesh(o) {
     Ring: () => new T.TorusGeometry(0.36, 0.14, 32, 80),
     Vase: () => vase(o.twist),
   }[o.kind]();
-  g.center();
-  const s = g.boundingBox.getSize(new T.Vector3());
-  g.scale(o.w / s.x, o.d / s.y, o.h / s.z);
+  if (o.kind === "Gear" && Math.abs(o.w - o.d) < 1e-6) {
+    g.computeBoundingBox();
+    const bb = g.boundingBox;
+    g.translate(0, 0, -(bb.min.z + bb.max.z) * 0.5);
+    g.scale(1, 1, o.h / (bb.max.z - bb.min.z));
+  } else {
+    g.center();
+    const s = g.boundingBox.getSize(new T.Vector3());
+    g.scale(o.w / s.x, o.d / s.y, o.h / s.z);
+  }
   const obj = new T.Mesh(
     g,
     new T.MeshStandardMaterial({ color: o.color, roughness: 0.48 }),
@@ -299,7 +364,9 @@ export function check(objects, [w, d, h]) {
 function fits(o) {
   const min = Math.min(o.w, o.d);
   const bev = o.bevel ?? 0;
+  const tol = o.holeTol ?? 0;
   if (!Number.isFinite(bev) || bev < 0 || bev > 5) return false;
+  if (!Number.isFinite(tol) || tol < 0 || tol > 0.8) return false;
   if (
     ["Plate", "Bushing", "Flange", "Gear", "HexNut"].includes(o.kind) &&
     bev > o.h * 0.35
@@ -310,18 +377,19 @@ function fits(o) {
       return false;
     return bev <= Math.min(o.wall, o.d) * 0.35;
   }
+  const effBore = (o.bore || 0) + tol;
   if (o.kind === "Gear") {
     if (!Number.isInteger(o.teeth) || o.teeth < 6 || o.teeth > 48) return false;
-    if (!Number.isFinite(o.bore) || o.bore < 0.2 || o.bore >= min * 0.68)
+    if (!Number.isFinite(o.bore) || o.bore < 0.2 || effBore >= min * 0.68)
       return false;
     const pa = o.pressureAngle ?? 20;
     if (!Number.isFinite(pa) || pa < 14.5 || pa > 25) return false;
     const hx = o.helix ?? 0;
     if (!Number.isFinite(hx) || Math.abs(hx) > 45) return false;
-    return bev <= (min * 0.72 - o.bore) * 0.2;
+    return bev <= (min * 0.72 - effBore) * 0.2;
   }
   if (o.kind === "HexNut") {
-    if (!Number.isFinite(o.bore) || o.bore < 0.2 || o.bore >= min * 0.8)
+    if (!Number.isFinite(o.bore) || o.bore < 0.2 || effBore >= min * 0.8)
       return false;
     const pitch = o.pitch ?? 0;
     const clr = o.clearance ?? 0.25;
@@ -330,9 +398,9 @@ function fits(o) {
     if (!Number.isFinite(clr) || clr < 0 || clr > 1) return false;
     if (pitch > 0) {
       if (pitch > o.h * 0.5) return false;
-      if (o.bore + 2 * clr + 0.4 >= min * 0.86) return false;
+      if (effBore + 2 * clr + 0.4 >= min * 0.86) return false;
     }
-    return bev <= (min * 0.86 - o.bore) * 0.25;
+    return bev <= (min * 0.86 - effBore) * 0.25;
   }
   if (o.kind === "Bolt") {
     const maxShaft = o.headH > 0 ? min * 0.92 : min;
@@ -352,26 +420,28 @@ function fits(o) {
       return false;
     return true;
   }
-  if (o.kind === "Flange")
+  if (o.kind === "Flange") {
+    const effBolt = o.bolt + tol;
     return (
       [o.bore, o.bolt, o.pcd].every((v) => Number.isFinite(v) && v >= 0.2) &&
       Number.isInteger(o.holes) &&
       o.holes >= 2 &&
       o.holes <= 24 &&
-      o.pcd + o.bolt < min &&
-      o.pcd > o.bore + o.bolt &&
-      o.pcd * Math.sin(Math.PI / o.holes) > o.bolt
+      o.pcd + effBolt < min &&
+      o.pcd > effBore + effBolt &&
+      o.pcd * Math.sin(Math.PI / o.holes) > effBolt
     );
+  }
   if (o.kind !== "Plate" && o.kind !== "Bushing") return true;
-  if (!Number.isFinite(o.bore) || o.bore < 0.2 || o.bore >= min) return false;
+  if (!Number.isFinite(o.bore) || o.bore < 0.2 || effBore >= min) return false;
   return (
     o.kind === "Bushing" ||
     (Number.isFinite(o.radius) &&
       Number.isFinite(o.inset) &&
       o.radius >= 0 &&
       o.radius <= o.inset &&
-      o.inset > o.bore / 2 &&
-      2 * o.inset + o.bore < min)
+      o.inset > effBore / 2 &&
+      2 * o.inset + effBore < min)
   );
 }
 
@@ -517,7 +587,8 @@ function buildThreadedHexNut(o) {
   const h = o.h;
   const nz = Math.max(8, Math.min(200, Math.ceil((h / pitch) * 8)));
   const fade = Math.min(h * 0.2, pitch * 0.4);
-  const rMaj = o.bore * 0.5 + clr;
+  const tol = o.holeTol || 0;
+  const rMaj = (o.bore + tol) * 0.5 + clr;
   const rMin = Math.max(0.3, rMaj - 0.6134 * pitch);
   const hex = hexPerimeter48(o.w, o.d);
 
@@ -591,9 +662,11 @@ function extrude(o) {
     b = o.d / 2,
     r = o.radius;
   const bev = o.bevel || 0;
+  const tol = o.holeTol || 0;
+  const circum = 1 / Math.cos(Math.PI / 64);
   function drill(x, y, diameter = o.bore) {
     const path = new T.Path();
-    path.absarc(x, y, diameter / 2, 0, Math.PI * 2, true);
+    path.absarc(x, y, ((diameter + tol) * circum) / 2, 0, Math.PI * 2, true);
     shape.holes.push(path);
   }
   if (o.kind === "Bracket") {
@@ -628,7 +701,7 @@ function extrude(o) {
     const rPitch = n / (n + 2);
     const rBase = rPitch * Math.cos(paRad);
     const minDim = Math.min(o.w, o.d);
-    const rRoot = Math.max(o.bore / minDim + 0.08, (n - 2.5) / (n + 2));
+    const rRoot = Math.max((o.bore + tol) / minDim + 0.08, (n - 2.5) / (n + 2));
     const halfToothBase = (Math.PI / (2 * n)) * 0.97 + inv(paRad);
     const rStart = Math.max(rRoot, rBase);
     const step = (Math.PI * 2) / n;
@@ -666,10 +739,12 @@ function extrude(o) {
     shape.closePath();
     drill(0, 0);
   } else if (o.kind === "HexNut") {
+    // Scale outer hex Y to exact [-b, +b] so mesh() applies (1,1,1) XY scale and bore stays 100% circular.
+    const yScale = b / Math.sin(Math.PI / 3);
     for (let i = 0; i < 6; i++) {
       const th = (i * Math.PI) / 3;
       const px = a * Math.cos(th);
-      const py = b * Math.sin(th);
+      const py = yScale * Math.sin(th);
       if (i === 0) shape.moveTo(px, py);
       else shape.lineTo(px, py);
     }
@@ -705,7 +780,7 @@ function extrude(o) {
   const g = new T.ExtrudeGeometry(shape, {
     depth,
     steps: Math.abs(helix) > 0.01 ? 16 : 1,
-    curveSegments: 32,
+    curveSegments: 64,
     bevelEnabled: bev > 0,
     bevelThickness: bev,
     bevelSize: bev,
@@ -775,7 +850,7 @@ function analysisSig(o) {
     o.kind, o.w, o.d, o.h, o.x, o.y, o.z, o.rx || 0, o.ry || 0, o.angle,
     o.twist, o.bore, o.inset, o.radius, o.pcd, o.bolt, o.holes, o.teeth,
     o.pressureAngle || 20, o.helix || 0, o.pitch || 0, o.shaft || 0,
-    o.headH ?? 0, o.clearance ?? 0.25,
+    o.headH ?? 0, o.clearance ?? 0.25, o.holeTol || 0,
     o.wall, o.bevel || 0, o.mesh64?.length || 0,
   ].join("|");
 }

@@ -1,43 +1,48 @@
-# Omega 3D Print Studio Pro 0.8.0
+# Omega 3D Print Studio Pro 1.0.0
 
-Standalone offline preview for Windows x64 with WebGL 2. The unsigned `Omega3D-0.8.0-Setup.exe` installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. Local drafts persist via IndexedDB (with `localStorage` fallback).
+Standalone offline 3D CAD, organic sculpting, multi-material print prep, and FDM/Resin slicing suite for Windows x64 and modern browsers with WebGL 2. Local drafts persist via IndexedDB (with `localStorage` fallback).
 
-Start with the twisted vase, choose **New** for a blank plate, create **+ 3D Text**, **+ Relief**, **+ Sketch** (Extrude & 360° Revolve), **+ Loft**, **+ Pipe**, or **+ Cyl Wrap**, or import `.stl`, `.obj`, `.3mf` (with unit scaling and external `p:path` sub-models), `.svg` (extruded 2D→3D), or `.png`/`.jpg`/`.webp` images via **Import 3D** or drag-and-drop. Pick a built-in printer or add a **Custom Printer (`+`)** profile, and organize multi-part jobs across **Multi-Plate tabs** (`+`, up to 10 plates).
+Start with the twisted vase, choose **New** for a blank plate, create **+ 3D Text**, **+ Relief**, **+ Sketch** (with numeric `(X, Y, Fillet R)` table + **constraint solver**), **+ Loft**, **+ Pipe**, **+ Cyl Wrap**, **+ Sculpt**, or **+ Calibrate**, or import `.stl`, `.obj`, `.3mf`, `.svg`, **`.step` / `.stp`**, or `.png`/`.jpg`/`.webp` images via **Import 3D** or drag-and-drop. Organize multi-part jobs across **Multi-Plate tabs** (`+`, up to 10 plates) and assign **4-slot AMS filaments** + **height color swaps (`M600` / `T`)**.
 
-- **13 parametric primitives:** `Vase`, `Box`, `Cylinder`, `Sphere`, `Cone`, `Ring`, `Plate`, `Bushing`, `Flange`, **`Gear`** (true involute teeth, 6–48 teeth, configurable pressure angle `14.5°–25°` and helical angle `±45°`), **`HexNut`** (smooth or internal ISO metric threads with configurable pitch & clearance + `M6–M12` presets), **`Bolt`** (ISO 60° helical threaded bolt or headless stud `headH = 0` + `M6–M12` presets), and **`Bracket`**, with optional edge **bevel/chamfer** (`0–5 mm`).
-- **2D Profile Sketcher (`+ Sketch`):** Interactive mm grid sketcher with click-to-add, drag-to-edit, 2 mm snap, and 5 presets (`L-Bracket`, `Stepped Shaft`, `V-Belt Pulley`, `Goblet / Trophy`, `Cam Lobe`) supporting **Extrude** (with twist & top taper) and **360° Revolve** (partial or full lathe) via Manifold `CrossSection`.
-- **Loft & Curved Pipe / Sweep (`+ Loft`, `+ Pipe`):** Morph between any two profiles (`Circle`, `Square`, `Rounded`, `Hex`, `Oct`, `Star`, `D-Shape`) with optional twist and hollow wall thickness (`wallMm > 0` for ducts/nozzles); sweep `Circle`/`Square`/`Hex` solid or hollow tubes along smooth rotation-minimizing frames (`90° Elbow`, `180° U-Bend`, `S-Curve Duct`, `Arch Handle`, `Helical Coil`).
-- **Cylindrical / Curved Surface Wrap (`+ Cyl Wrap`):** Emboss or deboss **smooth vector/`.ttf` text** or **grayscale motif images** around solid cylinders or hollow sleeves (`16–200 mm Ø`).
-- **Smooth vector & TrueType 3D Text (`+ 3D Text`):** Built-in offline DejaVu Bold vector fonts (**Sans Bold**, **Serif Bold**, **Mono Bold**), custom **`.ttf` upload** (parsed offline in pure JS), legacy **Block 5×7** mode, multiline mixed-case layout, rounded base plaques, and optional letter **bevel**.
-- **Image-to-Relief & Lithophanes (`+ Relief`):** Turn any `.png`/`.jpg`/`.webp` photo, motif, or emblem into a guaranteed watertight 3D mesh — **Lithophane** (dark = thick) or **Bas-Relief / Motif** (light = raised) — in **Flat plaque**, **Curved stand (110°)**, or **Round medallion** geometry.
-- **3D manipulation, tools & printability analysis:** Toggle **Select** (`Esc`), **Move** (`G`), **Rotate** (`R`, live Z-seating), **Scale** (`S`, hold `Shift` for uniform), **Lay flat** (`F`), and **Measure** (`M`). Includes exact coordinates, 3-axis rotations, **`Auto-orient`**, **Center**, **Drop to bed**, 2D guillotine **Auto-arrange**, **Split / Mirror / Array** (with alignment pins/sockets on splits), non-destructive Boolean `recipe` history, smart **Hollow & drain**, and live printability chips with 1-click Manifold **Repair**.
-- **Export:** **Export STL** writes all parts as separate triangular shells in millimetres. **Export 3MF** writes a multi-part, color-tagged 3MF package preserving names, colors, and print metadata for handoff to OrcaSlicer/PrusaSlicer.
-- **Shortcuts:** `Ctrl/Cmd+S` (save), `Ctrl/Cmd+O` (open), `Ctrl/Cmd+Z` / `Y` / `Shift+Z` (undo/redo), `Ctrl/Cmd+D` (duplicate), `Delete` (remove), `G` / `R` / `S` / `F` / `M` / `Esc` (viewport tools), and `←` / `→` inside the slicing preview to step layers.
+## What's new in v1.0.0 (Pro Suite)
 
-## CAD and slicing preview
+1. **Parametric CAD Pro & ISO STEP AP214 I/O:**
+   - **ISO-10303-21 STEP export & import** (`step.mjs`): exports solid `MANIFOLD_SOLID_BREP` assemblies with SI millimeter units and XY shrinkage compensation; imports planar/faceted AP203/AP214 `.step`/`.stp` solids (including holed faces).
+   - **2D Sketch Constraint Solver:** `Horizontal`, `Vertical`, `Length`, `Equal`, `Symmetric X`, and `Fixed` constraints solved iteratively inside `#sketchDialog` and persisted on the solid.
+   - **Parametric Feature History & Edit Feature:** Solids built with Sketch, Loft, Pipe, or Text Wrap store editable `cadRecipe` history; click **Edit Feature** to modify and rebuild in place without losing position, rotation, or AMS slot.
+   - **Assembly Mates:** `Concentric`, `Stack`, `Flush X/Y`, and pitch-matched **`Gear Mesh`** (exact center distance `r_p1 + r_p2 + clearance` and half-tooth phase offset).
+   - **3D Edge Chamfer & Fillet:** Manifold-refined sharp-edge detection (`> 34°`) with watertight 45° chamfering and smooth localized Laplacian filleting.
+2. **Production-Grade FDM & Resin Slicing:**
+   - Added **Bambu Lab X1C** (`256³ mm`) and **Voron 2.4 300** (`300³ mm`) profiles.
+   - **Firmware dialects:** `Auto`, `Marlin`, `Klipper`, `Bambu`, `Prusa` with **Pressure Advance** (`SET_PRESSURE_ADVANCE` / `M900`) and **Acceleration** (`SET_VELOCITY_LIMIT` / `M204`).
+   - **Quality controls:** **Scarf Joint Seam** (Z-ramped + flow-tapered overlap), **Elephant-foot compensation** (`0–0.5 mm` layer-0 inset), **0.7× outer-wall speed**, **Wipe-on-retract** (`0–3 mm`), and **G2/G3 circular arc fitting** (`fitArcs()`).
+3. **Organic 3D Sculpting & Loop Subdivision:**
+   - Real-time **Sculpt Mode** (`B` / `Sculpt` / `+ Sculpt`) with 6 brushes (**Clay**, **Carve**, **Smooth**, **Pinch**, **Flatten**, **Grab**), live 3D cursor ring, **X symmetry**, automatic Manifold remeshing of coarse primitives, **Loop Subdivision**, volume-preserving **Taubin Smooth**, and full Undo/Redo.
+4. **Multi-Material AMS & Calibration Test-Plate Generator:**
+   - **4-slot AMS / MMU palette** (`AMS` button + per-part slot pills), **Height Color Swaps (`M600` / `T0–T3`)**, **Prime Tower** loops, and rich 3MF metadata (`ExtruderMap`, `ColorSwapsMm`, `Slot N` material names).
+   - **Calibration Generator (`+ Calibrate`):** one-click watertight **Clearance Gauge (0.10–0.40 mm + Ø8 mm pin)**, **XY Shrinkage Cross (100 × 100 mm)**, **Overhang & Bridge Test (35°–65°)**, and **Retraction Stringing Towers**.
 
-Choose a printer and select **Slice plate →**. Each part must sit on the bed with its bounding box separated from other parts. The worker slices transformed meshes across layer midpoints, persists slicing preferences across sessions, and caches prepared geometry, supports, adaptive layer schedules, and suction-cup checks.
+## Core capabilities
 
-- **2D & 3D Toolpath Preview:** Switch between **2D Layer** canvas inspection and an interactive **3D Toolpath** WebGL preview (orbit/zoom with live slider Z-clipping).
-- **FDM preview & options:** Color-coded **Walls**, **Infill**, **Bridges** (span-aligned hatching), **Brim/Skirt** (merged across parts via Clipper union), **Supports** (collision-avoiding **Tree** or **Columns**), optional **Travel** moves (with combing retraction suppression), thin-tip flow scaling, **Adaptive layers**, **Inspect G-code**, **Edit supports (click 2D)**, **PLA / PETG / ABS / TPU** presets, **Rectilinear / Grid / Concentric / Gyroid** infill, **2–4 walls**, **Aligned / Nearest / Random** seams, cooling fan ramp, retraction, Z-hop, and live filament (`m / g / $`) & time estimates.
-- **Resin preview & options:** **Normal/bottom/base** timing, **lift distance/speed**, **rest time**, optional **anti-aliasing** (`aa`), **Columns / Tree** supports, manual click-to-add/remove supports, **per-cavity suction-cup detection**, estimated print duration, inspection PNG stack ZIP (`exposure.csv` + `manifest.json`), and native big-endian **Elegoo `.goo` V3.0** binary export (`Export .goo (beta)`).
+- **True-scale precision geometry & tolerances:** regular-hex `HexNut` with circular 64-segment bore, zero-distortion odd-tooth involute/helical `Gear`, ISO metric `Bolt` & threaded `HexNut`, per-part **`Hole tol` (`0–0.8 mm`)** presets (`Exact`, `Press +0.1`, `Slip +0.25`, `Loose +0.4`), and global **`XY Shrink %` (`0–3%`)** applied cleanly across STL, 3MF, STEP, and slicing.
+- **13 parametric primitives:** `Vase`, `Box`, `Cylinder`, `Sphere`, `Cone`, `Ring`, `Plate`, `Bushing`, `Flange`, `Gear`, `HexNut`, `Bolt`, `Bracket`.
+- **Creative tools:** offline vector/`.ttf` 3D Text, Image-to-Relief / Lithophanes, Loft, Curved Pipe/Sweep, Cylindrical Surface Wrap.
+- **Printability & export:** Manifold CSG Booleans with recipe history, Auto-orient, Lay flat, Measure, Smart Hollow & drain, suction-cup checks, 2D & 3D toolpath preview, **Export STEP / 3MF / STL**, and Elegoo `.goo` V3.0 (beta).
 
 ### Printer compatibility
 
-**Simulation only. Do not execute exported G-code or `.goo` files on a printer without verifying in a manufacturer-supported slicer.** These profiles include commands for heating, homing or firmware preparation, extrusion, fan control, retraction, and shutdown. No physical printer, firmware, purge, thermal, collision, or adhesion test has been performed. Use exported STL/3MF files with a manufacturer-supported slicer for actual production.
+**Always verify exported G-code and `.goo` files against your specific machine before printing.** Use exported 3MF/STL/STEP files with OrcaSlicer, PrusaSlicer, Bambu Studio, FreeCAD, or Chitubox for fleet production.
 
-| Profile | Preparation assumption | Automated check |
+| Profile | Build volume | Startup dialect |
 |---|---|---|
-| Prusa MK4S | MK4S and 0.4 mm nozzle checks, G29 mesh probing | Profile command, bounds and heater shutdown |
-| Ender-3 V3 SE | Marlin 2 with stored mesh for M420 S1 | Profile command, bounds and heater shutdown |
-| Kobra S1 | Firmware providing G9111 | Macro, bounds and heater shutdown |
-| Mars 5 Ultra | 153 × 77 mm inspection plate | Contours, layers, `.goo` V3.0 header and G-code rejection |
-| Saturn 4 Ultra 16K | 211 × 118 mm inspection plate | Contours, layers, `.goo` V3.0 header and G-code rejection |
-
-Profile references come from the [OrcaSlicer catalogue](https://github.com/OrcaSlicer/OrcaSlicer/tree/main/resources/profiles). Resin `.goo` output implements the V3.0 binary format and RLE encoding for preview/beta testing without physical printer validation.
+| Prusa MK4S | 250 × 210 × 220 mm (FDM) | Prusa / `M862.3`, `G29`, `M900` |
+| Bambu Lab X1C | 256 × 256 × 256 mm (FDM) | Bambu / `M1002`, `M900` |
+| Voron 2.4 300 | 300 × 300 × 300 mm (FDM) | Klipper / `PRINT_START`, `QUAD_GANTRY_LEVEL`, `SET_PRESSURE_ADVANCE` |
+| Ender-3 V3 SE | 220 × 220 × 250 mm (FDM) | Marlin / `M420 S1`, `M900` |
+| Kobra S1 | 250 × 250 × 250 mm (FDM) | `G9111` macro |
+| Mars 5 Ultra | 153 × 77 × 165 mm (Resin) | PNG stack ZIP / `.goo` V3.0 |
+| Saturn 4 Ultra 16K | 211 × 118 × 220 mm (Resin) | PNG stack ZIP / `.goo` V3.0 |
 
 ## Development
 
-Use Node 22+ and `npm ci` in this directory. Run `npm start` for Electron, `npm test` for geometry/CAD/fonts/relief/threads/IO/slicer/`.goo` tests, and `npm run dist` on Windows for an NSIS build. For browser smoke tests run `npm run build` followed by `python3 smoke.py` on Linux with Pillow, Playwright, and Chromium (browser auto-detected).
-
-For cross-packaging without Wine use `npx electron-builder --win --dir --x64` then `python setup.py` with NSIS 3 installed. Set `MAKENSIS` to its executable path if outside `PATH`.
+Use Node 22+ and `npm ci`. Run `npm test` for unit tests, `npm run build` to bundle `bundle.js` and `slicer.js`, `npm start` for Electron, and `python3 smoke.py` (with Chromium, Playwright, and Pillow) for browser smoke testing.

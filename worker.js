@@ -103,8 +103,28 @@ onmessage = async ({
       fanMax: mat.fan,
       speedMmS: mat.speedMmS,
       zhop: settings.zhop ?? 0,
+      elephantFootMm: Number(settings.elephantFootMm) || 0,
+      wipeMm: Number(settings.wipeMm) || 0,
+      arcFitting: Boolean(settings.arcFitting),
+      primeTower: Boolean(settings.primeTower),
       totalCount,
     };
+    const fwOpts = {
+      firmware: settings.firmware || "auto",
+      pa: Number(settings.pa) || 0,
+      accel: Number(settings.accel) || 0,
+    };
+    const swapList = Array.isArray(settings.colorSwaps)
+      ? settings.colorSwaps
+      : job.colorSwaps || [];
+    const swapForLayer = (layerIdx, zTopMm, zPrevMm) => {
+      if (!swapList.length) return null;
+      const hit = swapList.find((s) => s.zMm > zPrevMm + 1e-4 && s.zMm <= zTopMm + 1e-4);
+      if (!hit) return null;
+      return { slot: hit.slot, mode: settings.swapMode || "m600" };
+    };
+    const distinctExt = new Set(job.triangles.map((t) => t.extruder || 1)).size;
+    const toolChanges = (distinctExt > 1 ? distinctExt - 1 : 0) + swapList.length;
     const timing = job.resin ? exposure(settings, totalCount) : null;
     const resinEst = job.resin ? resinEstimate(settings, totalCount) : null;
     if (job.resin && cachedSuction === null) {
@@ -144,6 +164,8 @@ onmessage = async ({
     if (!exportAll && !exportGoo) {
       const i = Math.min(index, totalCount - 1);
       const slab = schedule ? schedule[i] : null;
+      const zTopMm = slab ? slab.zTop : (i + 1) * job.step;
+      const zPrevMm = slab ? slab.zTop - slab.h : i * job.step;
       const lOpts = slab
         ? { ...fdmOpts, zMid: slab.zMid, layerH: slab.h }
         : fdmOpts;
@@ -169,6 +191,7 @@ onmessage = async ({
           useAdaptive ? 1 : 0,
           activePosts.length,
           supportStyle,
+          fdmOpts.elephantFootMm,
         ].join("|");
         if (key !== cachedFdmKey) {
           const stride = Math.max(1, Math.ceil(totalCount / 40));
@@ -202,6 +225,10 @@ onmessage = async ({
             fanMax: fdmOpts.fanMax,
             speedMmS: fdmOpts.speedMmS,
             zhop: fdmOpts.zhop,
+            wipeMm: fdmOpts.wipeMm,
+            arcFitting: fdmOpts.arcFitting,
+            primeTower: fdmOpts.primeTower,
+            colorSwap: swapForLayer(i, zTopMm, zPrevMm),
             bridgePaths: det.bridges,
             zTop: slab ? slab.zTop : undefined,
             layerH: slab ? slab.h : undefined,
@@ -229,12 +256,13 @@ onmessage = async ({
           manual: Boolean(p.manual),
         })),
         islands,
+        toolChanges,
         suctionCups: cachedSuction || { count: 0, layers: [] },
         timing,
         resinEst,
         fdmEst,
         gcodePreview,
-        zMm: slab ? slab.zTop : (i + 1) * job.step,
+        zMm: zTopMm,
         adaptive: useAdaptive,
         index: i,
         count: totalCount,
@@ -306,13 +334,17 @@ onmessage = async ({
     }
 
     const files = {},
-      chunks = resin ? [] : [header(project?.bed || bedName, mat, isCustomBed)];
+      chunks = resin
+        ? []
+        : [header(project?.bed || bedName, mat, isCustomBed, fwOpts)];
     const canvas = resin ? new OffscreenCanvas(bed[0] * 10, bed[1] * 10) : null;
     const ctx = canvas?.getContext("2d");
     const aa = Boolean(settings.aa);
     let bytes = 0;
     for (let i = 0; i < totalCount; i++) {
       const slab = schedule ? schedule[i] : null;
+      const zTopMm = slab ? slab.zTop : (i + 1) * job.step;
+      const zPrevMm = slab ? slab.zTop - slab.h : i * job.step;
       const lOpts = slab
         ? { ...fdmOpts, zMid: slab.zMid, layerH: slab.h }
         : fdmOpts;
@@ -365,6 +397,10 @@ onmessage = async ({
           fanMax: fdmOpts.fanMax,
           speedMmS: fdmOpts.speedMmS,
           zhop: fdmOpts.zhop,
+          wipeMm: fdmOpts.wipeMm,
+          arcFitting: fdmOpts.arcFitting,
+          primeTower: fdmOpts.primeTower,
+          colorSwap: swapForLayer(i, zTopMm, zPrevMm),
           bridgePaths: det.bridges,
           zTop: slab ? slab.zTop : undefined,
           layerH: slab ? slab.h : undefined,

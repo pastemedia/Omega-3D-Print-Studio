@@ -437,11 +437,20 @@ export function resinEstimate(settings, count) {
 const startup = {
   "Prusa MK4S":
     'M862.3 P "MK4S"\nM862.1 P0.4\nM140 S{BED}\nM104 S170\nM190 S{BED}\nM109 S170\nG28\nG29 P1\nG29 P3.2\nG29 P3.13\nG29 A\nM109 S{NOZZLE}',
+  "Bambu Lab X1C":
+    "M1002 gcode_claim_action : 0\nM140 S{BED}\nM104 S{NOZZLE}\nM190 S{BED}\nG28\nM109 S{NOZZLE}",
+  "Voron 2.4 300":
+    "PRINT_START BED={BED} EXTRUDER={NOZZLE}\nG28\nQUAD_GANTRY_LEVEL",
   "Ender-3 V3 SE":
     "M220 S100\nM221 S100\nM140 S{BED}\nM104 S150\nM190 S{BED}\nG28\nM420 S1\nM109 S{NOZZLE_E}",
   "Kobra S1": "G9111 bedTemp={BED} extruderTemp={NOZZLE}",
 };
-export function header(name, mat = materials.PLA, allowCustom = false) {
+export function header(
+  name,
+  mat = materials.PLA,
+  allowCustom = false,
+  fwOpts = {},
+) {
   let tmpl;
   if (Object.hasOwn(startup, name)) {
     tmpl = startup[name];
@@ -451,17 +460,49 @@ export function header(name, mat = materials.PLA, allowCustom = false) {
     throw Error("No validated G-code mapping for this selection");
   }
   const m = typeof mat === "string" ? materials[mat] || materials.PLA : mat;
+  const reqFw = (fwOpts?.firmware || "auto").toLowerCase();
+  const fw =
+    reqFw !== "auto"
+      ? reqFw
+      : /voron/i.test(name)
+        ? "klipper"
+        : /bambu/i.test(name)
+          ? "bambu"
+          : /prusa/i.test(name)
+            ? "prusa"
+            : "marlin";
   const body = tmpl
     .replaceAll("{BED}", String(m.bed))
     .replaceAll("{NOZZLE}", String(m.nozzle))
     .replaceAll("{NOZZLE_E}", String(m.name === "PLA" ? 205 : m.nozzle));
+  const extra = [];
+  const pa = Number(fwOpts?.pa) || 0;
+  if (pa > 0 && pa <= 1.5) {
+    extra.push(
+      fw === "klipper"
+        ? `SET_PRESSURE_ADVANCE ADVANCE=${pa.toFixed(4)}`
+        : `M900 K${pa.toFixed(4)}`,
+    );
+  }
+  const accel = Number(fwOpts?.accel) || 0;
+  if (accel >= 500 && accel <= 25000) {
+    const a = Math.round(accel);
+    extra.push(
+      fw === "klipper"
+        ? `SET_VELOCITY_LIMIT ACCEL=${a}`
+        : `M204 P${a} T${Math.round(a * 1.2)}`,
+    );
+  }
   return (
-    "; Omega simulation only | " +
+    "; Omega Print Studio Pro 1.0 | verify machine G-code before printing | " +
     name +
+    " | " +
+    fw.toUpperCase() +
     " | " +
     m.name +
     " 0.4 mm / 1.75 mm\nG90\n" +
     body +
+    (extra.length ? "\n" + extra.join("\n") : "") +
     "\nG90\nM83\nG92 E0\n"
   );
 }

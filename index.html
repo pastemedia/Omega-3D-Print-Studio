@@ -22,9 +22,10 @@
         hidden
         type="file"
         id="importFile"
-        accept=".stl,.obj,.3mf,.svg"
+        accept=".stl,.obj,.3mf,.svg,.step,.stp"
       /><button id="save">Save</button><span></span
       ><button id="undo">↶ Undo</button><button id="redo">↷ Redo</button
+      ><button id="exportStep" title="Export ISO-10303-21 STEP AP214 solid">STEP</button
       ><button id="export3mf">Export 3MF</button
       ><button class="primary" id="exportBtn">Export STL ↗</button>
     </header>
@@ -38,6 +39,8 @@
         <button id="addLoftBtn" class="wide-btn">+ Loft</button>
         <button id="addPipeBtn" class="wide-btn">+ Pipe</button>
         <button id="addWrapBtn" class="wide-btn">+ Cyl Wrap</button>
+        <button id="addSculptBtn" class="wide-btn">+ Sculpt</button>
+        <button id="addCalibBtn" class="wide-btn">+ Calibrate</button>
       </div>
       <hr />
       <div id="plateTabs" aria-label="Plates"></div>
@@ -56,6 +59,8 @@
           Lay flat</button
         ><button id="modeMeasure" title="Click two points to measure (M)">
           Measure</button
+        ><button id="modeSculpt" title="Organic 3D Sculpt brushes (B)">
+          Sculpt</button
         ><em class="sep"></em><button id="home">Iso</button
         ><button id="topView">Top</button><button id="front">Front</button
         ><button id="fit">Fit</button
@@ -63,12 +68,30 @@
           Arrange
         </button>
       </div>
+      <div id="sculptBar" hidden>
+        <div class="sculpt-brushes">
+          <button type="button" data-brush="clay" class="active">Clay</button>
+          <button type="button" data-brush="carve">Carve</button>
+          <button type="button" data-brush="smooth">Smooth</button>
+          <button type="button" data-brush="pinch">Pinch</button>
+          <button type="button" data-brush="flatten">Flatten</button>
+          <button type="button" data-brush="grab">Grab</button>
+        </div>
+        <div class="sculpt-params">
+          <label>Rad <input type="range" id="scRadius" min="2" max="30" step="1" value="10" /></label>
+          <label>Str <input type="range" id="scStrength" min="0.1" max="1" step="0.05" value="0.5" /></label>
+          <label class="sc-check"><input type="checkbox" id="scSymX" checked /> Sym</label>
+          <button type="button" id="scSubdiv">Subdiv</button>
+          <button type="button" id="scSmoothAll">Smooth</button>
+          <button type="button" id="scDone" class="primary">Done</button>
+        </div>
+      </div>
       <div id="measurePill" hidden></div>
       <div id="dropOverlay" hidden>
-        Drop .stl, .obj, .3mf, .svg, .png/.jpg or .omega3d
+        Drop .stl, .obj, .3mf, .svg, .step, .png/.jpg or .omega3d
       </div>
       <div id="hint">
-        Orbit · Right-pan · G/R/S gizmos · F lay flat · M measure · Drop files
+        Orbit · Right-pan · G/R/S gizmos · B sculpt · F lay flat · M measure · Drop files
       </div>
     </main>
     <aside>
@@ -78,7 +101,29 @@
         ><button id="addPrinterBtn" title="Add custom printer profile">+</button>
       </div>
       <p id="size"></p>
-      <button id="slice" class="primary">Slice plate →</button>
+      <div class="shrink-row">
+        <label
+          >XY Shrink %<input
+            type="number"
+            id="shrinkage"
+            value="0"
+            min="0"
+            max="3"
+            step="0.1"
+            title="Compensate material XY shrinkage on export &amp; slicing"
+        /></label>
+        <select id="shrinkPreset" aria-label="Shrinkage preset">
+          <option value="0">Off</option>
+          <option value="0.2">PLA 0.2%</option>
+          <option value="0.3">PETG 0.3%</option>
+          <option value="0.6">ABS 0.6%</option>
+          <option value="0.8">Nylon 0.8%</option>
+        </select>
+      </div>
+      <div class="slice-cta-row">
+        <button id="slice" class="primary">Slice plate →</button>
+        <button id="amsBtn" type="button" title="Multi-material AMS slots &amp; height color swaps">AMS</button>
+      </div>
       <hr />
       <div id="editor"></div>
     </aside>
@@ -160,6 +205,7 @@
                   <option value="aligned" selected>Aligned</option>
                   <option value="nearest">Nearest</option>
                   <option value="random">Random</option>
+                  <option value="scarf">Scarf joint</option>
                 </select></label
               >
             </section>
@@ -183,12 +229,69 @@
                   max="2"
               /></label>
             </section>
+            <section>
+              <label
+                >Firmware<select id="firmware">
+                  <option value="auto" selected>Auto</option>
+                  <option value="marlin">Marlin</option>
+                  <option value="klipper">Klipper</option>
+                  <option value="bambu">Bambu</option>
+                  <option value="prusa">Prusa</option>
+                </select></label
+              >
+              <label
+                >Eleph. mm<input
+                  type="number"
+                  id="elephantFoot"
+                  value="0"
+                  step=".05"
+                  min="0"
+                  max="0.5"
+              /></label>
+            </section>
+            <section>
+              <label
+                >PA (K)<input
+                  type="number"
+                  id="paVal"
+                  value="0"
+                  step=".005"
+                  min="0"
+                  max="1.5"
+              /></label>
+              <label
+                >Accel<input
+                  type="number"
+                  id="accelVal"
+                  value="0"
+                  step="500"
+                  min="0"
+                  max="25000"
+              /></label>
+            </section>
+            <section>
+              <label
+                >Wipe mm<input
+                  type="number"
+                  id="wipeMm"
+                  value="0"
+                  step=".2"
+                  min="0"
+                  max="3"
+              /></label>
+              <label class="inline-check"
+                ><input type="checkbox" id="arcFitting" /> Arc G2/G3</label
+              >
+            </section>
             <label
               ><input type="checkbox" id="cooling" checked /> Cooling fan</label
             >
             <label
               ><input type="checkbox" id="adaptiveLayers" /> Adaptive
               layers</label
+            >
+            <label
+              ><input type="checkbox" id="primeTower" /> Prime tower (AMS)</label
             >
             <label><input type="checkbox" id="showTravel" /> Show travel</label>
             <label
@@ -478,11 +581,27 @@
       </section>
       <canvas id="sketchCanvas" width="380" height="250"></canvas>
       <div class="sketch-bar">
+        <button id="skAddPt" type="button">+ Pt</button>
         <button id="skUndo" type="button">Undo pt</button>
         <button id="skClear" type="button">Clear</button>
         <label><input type="checkbox" id="skSnap" checked /> Snap 2mm</label>
         <span id="skCoords">0, 0 mm</span>
       </div>
+      <div id="skTableWrap">
+        <div class="sk-head">
+          <span>#</span><span>X mm</span><span>Y mm</span><span>Fillet R</span><span></span>
+        </div>
+        <div id="skTable"></div>
+      </div>
+      <div class="sk-constraints">
+        <select id="skCstSeg" aria-label="Segment"></select>
+        <button id="skCstH" type="button" title="Horizontal constraint">Horiz</button>
+        <button id="skCstV" type="button" title="Vertical constraint">Vert</button>
+        <input id="skCstLen" type="number" step="0.5" min="1" max="200" placeholder="mm" aria-label="Segment length" />
+        <button id="skCstL" type="button" title="Fixed segment length">Len</button>
+        <button id="skCstClear" type="button" title="Clear constraints">Clr</button>
+      </div>
+      <div id="skCstList"></div>
       <section id="skExtrudeOpts">
         <label
           >Height<input
@@ -761,9 +880,57 @@
         <button id="confirmWrap" type="button" class="primary">Create</button>
       </section>
     </dialog>
+    <dialog id="calibDialog" class="mini-dialog">
+      <h2>Calibration Test Plate</h2>
+      <label
+        >Test suite<select id="calibType">
+          <option value="tolerance" selected>Clearance Gauge (0.10–0.40 mm + 8mm Pin)</option>
+          <option value="xycross">XY Shrinkage Cross (100 × 100 mm)</option>
+          <option value="overhang">Overhang &amp; Bridge Test (35°–65°)</option>
+          <option value="retraction">Retraction Stringing Towers</option>
+        </select></label
+      >
+      <p id="calibDesc" class="dialog-note">
+        Prints a 6-bore precision gauge bar (8.10–8.40 mm) and matching Ø8.00 mm test pin to measure your printer's exact fit tolerance.
+      </p>
+      <section class="dialog-actions">
+        <button id="cancelCalib" type="button">Cancel</button>
+        <button id="confirmCalib" type="button" class="primary">Create</button>
+      </section>
+    </dialog>
+    <dialog id="amsDialog" class="mini-dialog">
+      <h2>AMS Filaments &amp; Color Swaps</h2>
+      <div id="amsSlots"></div>
+      <hr />
+      <h3>Height Color Swaps (M600 / Tool)</h3>
+      <div class="ams-swap-add">
+        <label
+          >Z mm<input
+            type="number"
+            id="swapZ"
+            value="4"
+            min="0.2"
+            max="500"
+            step="0.2"
+        /></label>
+        <label
+          >Slot<select id="swapSlot">
+            <option value="1">Slot 1</option>
+            <option value="2" selected>Slot 2</option>
+            <option value="3">Slot 3</option>
+            <option value="4">Slot 4</option>
+          </select></label
+        >
+        <button id="addSwapBtn" type="button">+ Add</button>
+      </div>
+      <div id="amsSwapList"></div>
+      <section class="dialog-actions">
+        <button id="closeAms" type="button" class="primary">Done</button>
+      </section>
+    </dialog>
     <footer>
       <div id="status" role="status" aria-live="polite"></div>
-      <span></span>Millimetres　 /　 Offline　 /　 v0.8.0
+      <span></span>Millimetres　 /　 Offline　 /　 v1.0.0
     </footer>
     <script type="module" src="bundle.js"></script>
   </body>

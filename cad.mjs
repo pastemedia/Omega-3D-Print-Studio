@@ -1,5 +1,5 @@
 import { Vector3, Box3, CatmullRomCurve3 } from "three";
-import { part, packMesh, valid } from "./model.mjs";
+import { part, packMesh, valid, mesh } from "./model.mjs";
 import { getBuiltinFont, contourToPoly } from "./fonts.mjs";
 
 const round3 = (n) => Math.round(n * 1000) / 1000 || 0;
@@ -44,6 +44,7 @@ function packVerticesFaces(vertices, faces, meta = {}) {
     d: round3(maxY - minY),
     h: round3(maxZ - minZ),
     mesh64: packMesh(v, f),
+    ...(meta.cadRecipe ? { cadRecipe: meta.cadRecipe } : {}),
   };
   if (!valid({ version: 1, bed: "Prusa MK4S", parts: [out] })) {
     throw Error("Generated solid exceeds supported size or mesh limits.");
@@ -76,6 +77,7 @@ function packManifoldSolid(m, meta = {}) {
     d: round3(size.y),
     h: round3(size.z),
     mesh64: packMesh(v, triVerts),
+    ...(meta.cadRecipe ? { cadRecipe: meta.cadRecipe } : {}),
   };
   if (!valid({ version: 1, bed: "Prusa MK4S", parts: [out] })) {
     throw Error("Generated solid exceeds supported size or mesh limits.");
@@ -100,81 +102,296 @@ export const SKETCH_PRESETS = {
     label: "L-Bracket (Extrude)",
     mode: "extrude",
     points: [
-      [0, 0],
-      [45, 0],
-      [45, 8],
-      [16, 8],
-      [8, 16],
-      [8, 40],
-      [0, 40],
+      [0, 0, 0],
+      [45, 0, 0],
+      [45, 8, 2],
+      [16, 8, 0],
+      [8, 16, 0],
+      [8, 40, 2],
+      [0, 40, 0],
     ],
   },
   shaft: {
     label: "Stepped Shaft (Revolve)",
     mode: "revolve",
     points: [
-      [0, 0],
-      [16, 0],
-      [16, 8],
-      [10, 8],
-      [10, 24],
-      [6, 24],
-      [6, 36],
-      [0, 36],
+      [0, 0, 0],
+      [16, 0, 0],
+      [16, 8, 1],
+      [10, 8, 2],
+      [10, 24, 1],
+      [6, 24, 1],
+      [6, 36, 0],
+      [0, 36, 0],
     ],
   },
   pulley: {
     label: "V-Belt Pulley (Revolve)",
     mode: "revolve",
     points: [
-      [4, 0],
-      [22, 0],
-      [22, 3],
-      [15, 7],
-      [15, 11],
-      [22, 15],
-      [22, 18],
-      [4, 18],
+      [4, 0, 0],
+      [22, 0, 0],
+      [22, 3, 0],
+      [15, 7, 1],
+      [15, 11, 1],
+      [22, 15, 0],
+      [22, 18, 0],
+      [4, 18, 0],
     ],
   },
   goblet: {
     label: "Goblet / Trophy (Revolve)",
     mode: "revolve",
     points: [
-      [0, 0],
-      [22, 0],
-      [22, 4],
-      [6, 7],
-      [5, 22],
-      [10, 26],
-      [24, 38],
-      [26, 56],
-      [22, 56],
-      [20, 39],
-      [8, 29],
-      [0, 29],
+      [0, 0, 0],
+      [22, 0, 0],
+      [22, 4, 1],
+      [6, 7, 2],
+      [5, 22, 2],
+      [10, 26, 2],
+      [24, 38, 2],
+      [26, 56, 0],
+      [22, 56, 0],
+      [20, 39, 2],
+      [8, 29, 2],
+      [0, 29, 0],
     ],
   },
   cam: {
     label: "Cam Lobe (Extrude)",
     mode: "extrude",
     points: [
-      [0, -14],
-      [14, -12],
-      [22, 0],
-      [14, 12],
-      [4, 14],
-      [-6, 30],
-      [-14, 28],
-      [-14, -10],
+      [0, -14, 4],
+      [14, -12, 4],
+      [22, 0, 5],
+      [14, 12, 4],
+      [4, 14, 2],
+      [-6, 30, 3],
+      [-14, 28, 3],
+      [-14, -10, 4],
     ],
   },
 };
+
+export function expandFilletedProfile(points, arcSegs = 6) {
+  const n = points.length;
+  if (n < 3) return points.map((p) => [Number(p[0]), Number(p[1])]);
+  const out = [];
+  const push = (x, y) => {
+    const prev = out[out.length - 1];
+    if (!prev || Math.hypot(x - prev[0], y - prev[1]) >= 0.03) out.push([x, y]);
+  };
+  for (let i = 0; i < n; i++) {
+    const prev = points[(i - 1 + n) % n];
+    const curr = points[i];
+    const next = points[(i + 1) % n];
+    const r = Number(curr[2]) || 0;
+    if (r <= 0.05) {
+      push(Number(curr[0]), Number(curr[1]));
+      continue;
+    }
+    const ux0 = prev[0] - curr[0],
+      uy0 = prev[1] - curr[1];
+    const vx0 = next[0] - curr[0],
+      vy0 = next[1] - curr[1];
+    const lenA = Math.hypot(ux0, uy0);
+    const lenB = Math.hypot(vx0, vy0);
+    if (lenA < 0.1 || lenB < 0.1) {
+      push(Number(curr[0]), Number(curr[1]));
+      continue;
+    }
+    const ux = ux0 / lenA,
+      uy = uy0 / lenA;
+    const vx = vx0 / lenB,
+      vy = vy0 / lenB;
+    const cosA = clamp(ux * vx + uy * vy, -0.9999, 0.9999);
+    const halfAngle = Math.acos(cosA) * 0.5;
+    if (halfAngle < 0.04 || halfAngle > Math.PI * 0.49) {
+      push(Number(curr[0]), Number(curr[1]));
+      continue;
+    }
+    const tanH = Math.tan(halfAngle);
+    const sinH = Math.sin(halfAngle);
+    const d = Math.min(r / tanH, lenA * 0.45, lenB * 0.45);
+    const rEff = d * tanH;
+    const p1x = curr[0] + ux * d,
+      p1y = curr[1] + uy * d;
+    const p2x = curr[0] + vx * d,
+      p2y = curr[1] + vy * d;
+    const bx0 = ux + vx,
+      by0 = uy + vy;
+    const blen = Math.hypot(bx0, by0);
+    if (blen < 1e-6) {
+      push(Number(curr[0]), Number(curr[1]));
+      continue;
+    }
+    const cx = curr[0] + (bx0 / blen) * (rEff / sinH);
+    const cy = curr[1] + (by0 / blen) * (rEff / sinH);
+    const a1 = Math.atan2(p1y - cy, p1x - cx);
+    const a2 = Math.atan2(p2y - cy, p2x - cx);
+    let delta = a2 - a1;
+    while (delta > Math.PI) delta -= Math.PI * 2;
+    while (delta < -Math.PI) delta += Math.PI * 2;
+    for (let s = 0; s <= arcSegs; s++) {
+      const a = a1 + (delta * s) / arcSegs;
+      push(cx + rEff * Math.cos(a), cy + rEff * Math.sin(a));
+    }
+  }
+  if (
+    out.length > 2 &&
+    Math.hypot(
+      out[0][0] - out[out.length - 1][0],
+      out[0][1] - out[out.length - 1][1],
+    ) < 0.03
+  ) {
+    out.pop();
+  }
+  return out;
+}
+
+export function solveSketchConstraints(points, constraints = [], iterations = 40) {
+  const pts = points.map((p) => [
+    Number(p[0]) || 0,
+    Number(p[1]) || 0,
+    Math.max(0, Number(p[2]) || 0),
+  ]);
+  if (!Array.isArray(constraints) || !constraints.length || !pts.length) {
+    return { points: pts, residual: 0, converged: true };
+  }
+  const n = pts.length;
+  const fixedSet = new Set();
+  for (const c of constraints) {
+    if (c?.type === "fixed" && Number.isInteger(c.a) && c.a >= 0 && c.a < n) {
+      fixedSet.add(c.a);
+    }
+  }
+  const move = (idx, dx, dy) => {
+    if (fixedSet.has(idx)) return;
+    pts[idx][0] += dx;
+    pts[idx][1] += dy;
+  };
+  let maxErr = 0;
+  const sweeps = Math.max(1, Math.min(200, Math.round(iterations)));
+  for (let it = 0; it < sweeps; it++) {
+    maxErr = 0;
+    for (const c of constraints) {
+      if (!c) continue;
+      if (c.type === "fixed") {
+        if (c.a >= 0 && c.a < n) {
+          pts[c.a][0] = Number(c.x) || 0;
+          pts[c.a][1] = Number(c.y) || 0;
+        }
+      } else if (c.type === "horizontal") {
+        if (c.a >= 0 && c.a < n && c.b >= 0 && c.b < n && c.a !== c.b) {
+          const dy = pts[c.b][1] - pts[c.a][1];
+          maxErr = Math.max(maxErr, Math.abs(dy));
+          const fa = fixedSet.has(c.a),
+            fb = fixedSet.has(c.b);
+          if (fa && !fb) move(c.b, 0, -dy);
+          else if (fb && !fa) move(c.a, 0, dy);
+          else {
+            move(c.a, 0, dy * 0.5);
+            move(c.b, 0, -dy * 0.5);
+          }
+        }
+      } else if (c.type === "vertical") {
+        if (c.a >= 0 && c.a < n && c.b >= 0 && c.b < n && c.a !== c.b) {
+          const dx = pts[c.b][0] - pts[c.a][0];
+          maxErr = Math.max(maxErr, Math.abs(dx));
+          const fa = fixedSet.has(c.a),
+            fb = fixedSet.has(c.b);
+          if (fa && !fb) move(c.b, -dx, 0);
+          else if (fb && !fa) move(c.a, dx, 0);
+          else {
+            move(c.a, dx * 0.5, 0);
+            move(c.b, -dx * 0.5, 0);
+          }
+        }
+      } else if (c.type === "length") {
+        const target = Number(c.value);
+        if (
+          Number.isFinite(target) &&
+          target > 0 &&
+          c.a >= 0 &&
+          c.a < n &&
+          c.b >= 0 &&
+          c.b < n &&
+          c.a !== c.b
+        ) {
+          const dx = pts[c.b][0] - pts[c.a][0];
+          const dy = pts[c.b][1] - pts[c.a][1];
+          const len = Math.hypot(dx, dy) || 1e-6;
+          const err = len - target;
+          maxErr = Math.max(maxErr, Math.abs(err));
+          const ux = dx / len,
+            uy = dy / len;
+          const fa = fixedSet.has(c.a),
+            fb = fixedSet.has(c.b);
+          if (fa && !fb) move(c.b, -ux * err, -uy * err);
+          else if (fb && !fa) move(c.a, ux * err, uy * err);
+          else {
+            move(c.a, ux * err * 0.5, uy * err * 0.5);
+            move(c.b, -ux * err * 0.5, -uy * err * 0.5);
+          }
+        }
+      } else if (c.type === "equal") {
+        const ok = [c.a1, c.b1, c.a2, c.b2].every(
+          (idx) => Number.isInteger(idx) && idx >= 0 && idx < n,
+        );
+        if (ok && c.a1 !== c.b1 && c.a2 !== c.b2) {
+          const dx1 = pts[c.b1][0] - pts[c.a1][0],
+            dy1 = pts[c.b1][1] - pts[c.a1][1];
+          const dx2 = pts[c.b2][0] - pts[c.a2][0],
+            dy2 = pts[c.b2][1] - pts[c.a2][1];
+          const l1 = Math.hypot(dx1, dy1) || 1e-6;
+          const l2 = Math.hypot(dx2, dy2) || 1e-6;
+          const avg = (l1 + l2) * 0.5;
+          maxErr = Math.max(maxErr, Math.abs(l1 - l2));
+          const e1 = l1 - avg,
+            e2 = l2 - avg;
+          const u1x = dx1 / l1,
+            u1y = dy1 / l1;
+          const u2x = dx2 / l2,
+            u2y = dy2 / l2;
+          move(c.a1, u1x * e1 * 0.5, u1y * e1 * 0.5);
+          move(c.b1, -u1x * e1 * 0.5, -u1y * e1 * 0.5);
+          move(c.a2, u2x * e2 * 0.5, u2y * e2 * 0.5);
+          move(c.b2, -u2x * e2 * 0.5, -u2y * e2 * 0.5);
+        }
+      } else if (c.type === "symmetricX") {
+        if (c.a >= 0 && c.a < n && c.b >= 0 && c.b < n && c.a !== c.b) {
+          const tx = (pts[c.a][0] - pts[c.b][0]) * 0.5;
+          const ty = (pts[c.a][1] + pts[c.b][1]) * 0.5;
+          maxErr = Math.max(
+            maxErr,
+            Math.hypot(pts[c.a][0] - tx, pts[c.a][1] - ty),
+            Math.hypot(pts[c.b][0] + tx, pts[c.b][1] - ty),
+          );
+          if (!fixedSet.has(c.a)) {
+            pts[c.a][0] = tx;
+            pts[c.a][1] = ty;
+          }
+          if (!fixedSet.has(c.b)) {
+            pts[c.b][0] = fixedSet.has(c.a) ? -pts[c.a][0] : -tx;
+            pts[c.b][1] = fixedSet.has(c.a) ? pts[c.a][1] : ty;
+          }
+        }
+      }
+    }
+    if (maxErr < 0.001) break;
+  }
+  return {
+    points: pts.map(([x, y, r]) => [round3(x), round3(y), round3(r)]),
+    residual: Math.round(maxErr * 10000) / 10000,
+    converged: maxErr < 0.01,
+  };
+}
 
 export function createSketchSolid(
   kernel,
   {
     points = [],
+    constraints = [],
     mode = "extrude",
     heightMm = 12,
     twistDeg = 0,
@@ -188,14 +405,19 @@ export function createSketchSolid(
   if (!Array.isArray(points) || points.length < 3) {
     throw Error("Draw at least 3 profile points.");
   }
+  const solved =
+    Array.isArray(constraints) && constraints.length
+      ? solveSketchConstraints(points, constraints, 40).points
+      : points;
   const clean = [];
-  for (const pt of points) {
+  for (const pt of solved) {
     const x = Number(pt[0]),
-      y = Number(pt[1]);
+      y = Number(pt[1]),
+      r = Math.max(0, Number(pt[2]) || 0);
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
     const prev = clean[clean.length - 1];
     if (!prev || Math.hypot(x - prev[0], y - prev[1]) >= 0.05) {
-      clean.push([x, y]);
+      clean.push([x, y, r]);
     }
   }
   if (
@@ -211,7 +433,7 @@ export function createSketchSolid(
     throw Error("Profile must have at least 3 distinct points.");
   }
 
-  let poly = clean;
+  let poly = expandFilletedProfile(clean, 6);
   if (mode === "revolve") {
     let minX = Infinity;
     for (const [x] of poly) if (x < minX) minX = x;
@@ -250,6 +472,19 @@ export function createSketchSolid(
     return packManifoldSolid(solid, {
       color,
       name: name || (mode === "revolve" ? "Revolve" : "Extrude"),
+      cadRecipe: {
+        type: "sketch",
+        mode,
+        points: clean.map(([x, y, r]) => [round3(x), round3(y), round3(r)]),
+        ...(Array.isArray(constraints) && constraints.length
+          ? { constraints }
+          : {}),
+        heightMm: Number(heightMm) || 12,
+        twistDeg: Number(twistDeg) || 0,
+        scaleTop: Number(scaleTop) || 1,
+        revolveDeg: Number(revolveDeg) || 360,
+        segments: Number(segments) || 48,
+      },
     });
   } finally {
     for (const obj of owned) obj?.delete?.();
@@ -453,7 +688,22 @@ export function createLoftSolid({
     }
   }
 
-  return packVerticesFaces(verts, faces, { color, name });
+  return packVerticesFaces(verts, faces, {
+    color,
+    name,
+    cadRecipe: {
+      type: "loft",
+      bottomShape,
+      bottomW: bw,
+      bottomD: bd,
+      topShape,
+      topW: tw,
+      topD: td,
+      heightMm: h,
+      twistDeg: Number(twistDeg) || 0,
+      wallMm: wall,
+    },
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -678,7 +928,19 @@ export function createPipeSolid({
     }
   }
 
-  return packVerticesFaces(verts, faces, { color, name });
+  return packVerticesFaces(verts, faces, {
+    color,
+    name,
+    cadRecipe: {
+      type: "pipe",
+      pathPreset,
+      profile,
+      outerDia: od,
+      wallMm: wall,
+      radiusMm: R,
+      lengthMm: L,
+    },
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -905,8 +1167,25 @@ export function createCylindricalWrapSolid(
         : kernel.Manifold.union(wrappedGlyphs);
     if (wrappedGlyphs.length > 1) owned.push(band);
 
+    const textRecipe = {
+      type: "wrap",
+      mode: "text",
+      effect,
+      cylDia: dia,
+      cylHeight: ch,
+      wallMm: wall,
+      depthMm: depth,
+      text: clean,
+      font,
+      fontSize: Number(fontSize) || 12,
+      includeBase,
+    };
     if (!includeBase) {
-      return packManifoldSolid(band, { color, name: name || "Wrap: " + clean });
+      return packManifoldSolid(band, {
+        color,
+        name: name || "Wrap: " + clean,
+        cadRecipe: textRecipe,
+      });
     }
     const outerCyl = kernel.Manifold.cylinder(ch, R, R, 72);
     owned.push(outerCyl);
@@ -924,8 +1203,268 @@ export function createCylindricalWrapSolid(
     return packManifoldSolid(result, {
       color,
       name: name || (effect === "emboss" ? "Emboss: " : "Deboss: ") + clean,
+      cadRecipe: textRecipe,
     });
   } finally {
     for (const obj of owned) obj?.delete?.();
   }
+}
+
+// ---------------------------------------------------------------------------
+// 5. Assembly Mates (Concentric, Stack, Flush, Pitch-Matched Gear Mesh)
+// ---------------------------------------------------------------------------
+
+export function mateParts(source, target, mode, clearance = 0) {
+  const clr = Number.isFinite(Number(clearance)) ? Number(clearance) : 0;
+  const sObj = mesh(source);
+  const tObj = mesh(target);
+  sObj.updateMatrixWorld(true);
+  tObj.updateMatrixWorld(true);
+  const sBox = new Box3().setFromObject(sObj, true);
+  const tBox = new Box3().setFromObject(tObj, true);
+  const sSize = sBox.getSize(new Vector3());
+  sObj.geometry.dispose();
+  sObj.material.dispose();
+  tObj.geometry.dispose();
+  tObj.material.dispose();
+
+  if (mode === "concentric") {
+    return { x: round3(target.x), y: round3(target.y) };
+  }
+  if (mode === "stackTop") {
+    return { z: round3(tBox.max.z + clr) };
+  }
+  if (mode === "flushX") {
+    return { x: round3(tBox.max.x + sSize.x * 0.5 + clr) };
+  }
+  if (mode === "flushY") {
+    return { y: round3(tBox.max.y + sSize.y * 0.5 + clr) };
+  }
+  if (mode === "gearMesh") {
+    if (source.kind !== "Gear" || target.kind !== "Gear") {
+      throw Error("Gear Mesh requires both the selected part and target part to be Gears.");
+    }
+    const rp1 = (target.w * 0.5) * (target.teeth / (target.teeth + 2));
+    const rp2 = (source.w * 0.5) * (source.teeth / (source.teeth + 2));
+    return {
+      x: round3(target.x + rp1 + rp2 + clr),
+      y: round3(target.y),
+      z: round3(target.z),
+      angle: round3((target.angle || 0) + 180 / source.teeth),
+    };
+  }
+  throw Error("Unknown mate mode: " + mode);
+}
+
+// ---------------------------------------------------------------------------
+// 6. Automated 3D Print Calibration Test-Plate Generator
+// ---------------------------------------------------------------------------
+
+function buildLabelSolid(kernel, owned, text, heightMm, depthMm, x, y, z) {
+  const fontData = getBuiltinFont("sans");
+  const scale = heightMm / (fontData.ascender || fontData.unitsPerEm * 0.72);
+  let cursor = 0;
+  const pieces = [];
+  for (const ch of String(text)) {
+    const g = fontData.getGlyph(ch) || fontData.getGlyph(ch.toUpperCase());
+    if (g?.contours?.length) {
+      const polys = g.contours
+        .map((c) => contourToPoly(c, scale, cursor, 0, 4).map((p) => [p.x, p.y]))
+        .filter((p) => p.length >= 3);
+      if (polys.length) {
+        let cs = new kernel.CrossSection(
+          polys.map((p) => p.slice().reverse()),
+          "EvenOdd",
+        );
+        if (cs.isEmpty()) {
+          cs.delete();
+          cs = new kernel.CrossSection(polys, "EvenOdd");
+        }
+        if (!cs.isEmpty()) {
+          const ext = cs.extrude(depthMm);
+          owned.push(ext);
+          pieces.push(ext);
+        }
+        cs.delete();
+      }
+    }
+    cursor += (g?.adv || Math.round(fontData.unitsPerEm * 0.55)) * scale;
+  }
+  if (!pieces.length) return null;
+  const joined =
+    pieces.length === 1 ? pieces[0] : kernel.Manifold.union(pieces);
+  if (pieces.length > 1) owned.push(joined);
+  const bb = joined.boundingBox();
+  const cx = (bb.min[0] + bb.max[0]) * 0.5;
+  const cy = (bb.min[1] + bb.max[1]) * 0.5;
+  const placed = joined.translate([x - cx, y - cy, z - bb.min[2]]);
+  owned.push(placed);
+  return placed;
+}
+
+export function createCalibrationParts(kernel, type = "tolerance") {
+  const owned = [];
+  try {
+    if (type === "tolerance") {
+      const baseRaw = kernel.Manifold.cube([84, 24, 8], true);
+      const base = baseRaw.translate([0, 0, 4]);
+      baseRaw.delete();
+      owned.push(base);
+
+      const gaps = [0.1, 0.15, 0.2, 0.25, 0.3, 0.4];
+      const cutouts = [];
+      const labels = [];
+      gaps.forEach((gap, idx) => {
+        const x = -32.5 + idx * 13;
+        const r = (8 + gap) * 0.5 / Math.cos(Math.PI / 64);
+        const cylRaw = kernel.Manifold.cylinder(12, r, r, 64);
+        const cyl = cylRaw.translate([x, -2.5, -2]);
+        cylRaw.delete();
+        owned.push(cyl);
+        cutouts.push(cyl);
+        const lbl = buildLabelSolid(
+          kernel,
+          owned,
+          gap.toFixed(2).slice(1),
+          4.2,
+          1.0,
+          x,
+          7.5,
+          7.8,
+        );
+        if (lbl) labels.push(lbl);
+      });
+      const drilled = base.subtract(kernel.Manifold.union(cutouts));
+      owned.push(drilled);
+      const gauge = labels.length
+        ? drilled.add(kernel.Manifold.union(labels))
+        : drilled;
+      owned.push(gauge);
+
+      // Matching Ø8.00 mm test pin with knurled/wide handle cap
+      const shaft = kernel.Manifold.cylinder(16, 4.0 / Math.cos(Math.PI / 64), 4.0 / Math.cos(Math.PI / 64), 64);
+      const capRaw = kernel.Manifold.cylinder(4, 6.5, 6.5, 32);
+      const cap = capRaw.translate([0, 0, 0]);
+      capRaw.delete();
+      const shaftUp = shaft.translate([0, 0, 3.8]);
+      shaft.delete();
+      owned.push(cap, shaftUp);
+      const pin = cap.add(shaftUp);
+      owned.push(pin);
+
+      const barPart = packManifoldSolid(gauge, {
+        color: "#6ad1c2",
+        name: "Clearance Gauge",
+      });
+      const pinPart = packManifoldSolid(pin, {
+        color: "#f4b961",
+        name: "Test Pin 8mm",
+      });
+      pinPart.y = 24;
+      return [barPart, pinPart];
+    }
+
+    if (type === "xycross") {
+      const armXRaw = kernel.Manifold.cube([100, 14, 6], true);
+      const armYRaw = kernel.Manifold.cube([14, 100, 6], true);
+      const armX = armXRaw.translate([0, 0, 3]);
+      const armY = armYRaw.translate([0, 0, 3]);
+      armXRaw.delete();
+      armYRaw.delete();
+      owned.push(armX, armY);
+      const cross = armX.add(armY);
+      owned.push(cross);
+      const boreR = 10 / Math.cos(Math.PI / 64);
+      const boreRaw = kernel.Manifold.cylinder(10, boreR, boreR, 64);
+      const bore = boreRaw.translate([0, 0, -2]);
+      boreRaw.delete();
+      owned.push(bore);
+      const holed = cross.subtract(bore);
+      owned.push(holed);
+      const lblX = buildLabelSolid(kernel, owned, "X", 7, 1.0, 38, 0, 5.8);
+      const lblY = buildLabelSolid(kernel, owned, "Y", 7, 1.0, 0, 38, 5.8);
+      const partsToAdd = [lblX, lblY].filter(Boolean);
+      const finalCross = partsToAdd.length
+        ? holed.add(kernel.Manifold.union(partsToAdd))
+        : holed;
+      owned.push(finalCross);
+      return [
+        packManifoldSolid(finalCross, {
+          color: "#54b8df",
+          name: "XY Cross 100mm",
+        }),
+      ];
+    }
+
+    if (type === "overhang") {
+      const shapes = [];
+      const baseRaw = kernel.Manifold.cube([72, 18, 3], true);
+      const base = baseRaw.translate([0, 0, 1.5]);
+      baseRaw.delete();
+      owned.push(base);
+      shapes.push(base);
+
+      // 4 overhang ramps: 35°, 45°, 55°, 65° from vertical
+      [35, 45, 55, 65].forEach((deg, idx) => {
+        const h = 14;
+        const dx = h * Math.tan((deg * Math.PI) / 180);
+        const top = Math.max(4, Math.min(20, dx));
+        const profile = [
+          [0, 0],
+          [6, 0],
+          [6 + top, h],
+          [0, h],
+        ];
+        const cs = new kernel.CrossSection([profile], "EvenOdd");
+        const ext = cs.extrude(6);
+        cs.delete();
+        // Orient upright so overhang slopes out along +X
+        const placed = ext.rotate([90, 0, 0]).translate([-30 + idx * 18, 3, 2.8]);
+        ext.delete();
+        owned.push(placed);
+        shapes.push(placed);
+      });
+
+      // Bridge span (20 mm) across back strip
+      const p1 = kernel.Manifold.cube([4, 6, 12], true).translate([-12, -5, 8.8]);
+      const p2 = kernel.Manifold.cube([4, 6, 12], true).translate([12, -5, 8.8]);
+      const span = kernel.Manifold.cube([28, 6, 2.4], true).translate([0, -5, 14.8]);
+      owned.push(p1, p2, span);
+      shapes.push(p1, p2, span);
+
+      const joined = kernel.Manifold.union(shapes);
+      owned.push(joined);
+      return [
+        packManifoldSolid(joined, {
+          color: "#a78bfa",
+          name: "Overhang & Bridge",
+        }),
+      ];
+    }
+
+    if (type === "retraction") {
+      const baseRaw = kernel.Manifold.cube([44, 16, 3], true);
+      const base = baseRaw.translate([0, 0, 1.5]);
+      baseRaw.delete();
+      const t1 = kernel.Manifold.cylinder(32, 5.0, 1.0, 32).translate([-14, 0, 2.8]);
+      const t2 = kernel.Manifold.cylinder(32, 5.0, 1.0, 32).translate([14, 0, 2.8]);
+      owned.push(base, t1, t2);
+      const joined = kernel.Manifold.union([base, t1, t2]);
+      owned.push(joined);
+      return [
+        packManifoldSolid(joined, {
+          color: "#fb7185",
+          name: "Retraction Towers",
+        }),
+      ];
+    }
+
+    throw Error("Unknown calibration suite: " + type);
+  } finally {
+    for (const obj of owned) obj?.delete?.();
+  }
+}
+
+export function createCalibrationSolid(kernel, type = "tolerance") {
+  return createCalibrationParts(kernel, type)[0];
 }

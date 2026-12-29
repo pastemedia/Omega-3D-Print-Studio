@@ -143,6 +143,8 @@ for (const [name, [w, d, h, mode]] of Object.entries(beds))
     } else {
       const expected = {
         "Prusa MK4S": "M862.3",
+        "Bambu Lab X1C": "M1002",
+        "Voron 2.4 300": "PRINT_START",
         "Kobra S1": "G9111",
         "Ender-3 V3 SE": "M420 S1",
       };
@@ -987,6 +989,7 @@ test("v0.7.0: ISO metric Bolt, headless stud, and threaded HexNut are watertight
 
 import {
   SKETCH_PRESETS,
+  expandFilletedProfile,
   createSketchSolid,
   createLoftSolid,
   createPipeSolid,
@@ -1151,6 +1154,534 @@ test("v0.8.0: Cylindrical Surface Wrap text and motif image emboss/deboss are wa
     assert.equal(a.nonManifoldEdges, 0, `${label} nonManifoldEdges`);
   }
 });
+
+function measureBore(o, maxR) {
+  const m = mesh(o);
+  const pos = m.geometry.attributes.position;
+  let minX = Infinity,
+    maxX = -Infinity,
+    minY = Infinity,
+    maxY = -Infinity,
+    count = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      y = pos.getY(i);
+    if (Math.hypot(x, y) < maxR) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      count++;
+    }
+  }
+  assert.ok(count >= 16, `expected bore vertices, got ${count}`);
+  return {
+    spanX: maxX - minX,
+    spanY: maxY - minY,
+    cx: (minX + maxX) / 2,
+    cy: (minY + maxY) / 2,
+  };
+}
+
+test("v0.9.0: smooth HexNut keeps circular 64-segment bore accuracy", () => {
+  for (const nut of [
+    { ...part("HexNut"), w: 24, d: 24, bore: 10 },
+    { ...part("HexNut"), bore: 10 },
+  ]) {
+    assert.ok(valid(plate(nut)), "HexNut should be valid");
+    const a = analyzePart(nut);
+    assert.equal(a.watertight, true, "HexNut must be watertight");
+    const b = measureBore(nut, 6);
+    assert.ok(
+      Math.abs(b.spanX - b.spanY) < 0.02,
+      `HexNut bore should be circular: ${b.spanX} vs ${b.spanY}`,
+    );
+    assert.ok(
+      b.spanX >= 9.99 && b.spanX <= 10.02,
+      `HexNut bore X span out of range: ${b.spanX}`,
+    );
+    assert.ok(
+      b.spanY >= 9.99 && b.spanY <= 10.02,
+      `HexNut bore Y span out of range: ${b.spanY}`,
+    );
+  }
+});
+
+test("v0.9.0: odd-tooth Gear (15T and 17T) keeps zero-distortion centered bore", () => {
+  for (const teeth of [15, 17]) {
+    const g = { ...part("Gear"), w: 44, d: 44, bore: 8, teeth };
+    assert.ok(valid(plate(g)), `${teeth}T gear should be valid`);
+    const a = analyzePart(g);
+    assert.equal(a.watertight, true, `${teeth}T gear must be watertight`);
+    const b = measureBore(g, 5);
+    assert.ok(Math.abs(b.cx) < 0.01, `${teeth}T bore cx=${b.cx}`);
+    assert.ok(Math.abs(b.cy) < 0.01, `${teeth}T bore cy=${b.cy}`);
+    assert.ok(
+      Math.abs(b.spanX - 8) < 0.02 && Math.abs(b.spanY - 8) < 0.02,
+      `${teeth}T bore span=${b.spanX}x${b.spanY}`,
+    );
+  }
+});
+
+test("v0.9.0: per-part holeTol adjusts bore size and enforces bounds", () => {
+  const base = { ...part("Bushing"), bore: 10, holeTol: 0 };
+  const slip = { ...part("Bushing"), bore: 10, holeTol: 0.25 };
+  assert.ok(valid(plate(slip)), "Bushing with holeTol=0.25 should be valid");
+  assert.equal(
+    valid(plate({ ...part("Bushing"), bore: 10, holeTol: 1.0 })),
+    false,
+    "holeTol=1.0 must be rejected",
+  );
+  const aBase = analyzePart(base);
+  const aSlip = analyzePart(slip);
+  assert.equal(aBase.watertight, true);
+  assert.equal(aSlip.watertight, true);
+  const bBase = measureBore(base, 6);
+  const bSlip = measureBore(slip, 6);
+  assert.ok(
+    Math.abs(bSlip.spanX - bBase.spanX - 0.25) < 0.02,
+    `expected +0.25 mm bore X, got ${bSlip.spanX - bBase.spanX}`,
+  );
+  assert.ok(
+    Math.abs(bSlip.spanY - bBase.spanY - 0.25) < 0.02,
+    `expected +0.25 mm bore Y, got ${bSlip.spanY - bBase.spanY}`,
+  );
+  const threaded = {
+    ...part("HexNut"),
+    w: 19.6,
+    d: 17,
+    h: 8,
+    bore: 10,
+    pitch: 1.5,
+    clearance: 0.25,
+    holeTol: 0.2,
+  };
+  assert.ok(valid(plate(threaded)), "threaded HexNut with holeTol should be valid");
+  assert.equal(analyzePart(threaded).watertight, true);
+});
+
+test("v0.9.0: sketcher corner fillets expand vertices and remain watertight", async () => {
+  const kernel = await Module();
+  kernel.setup();
+  const sharpBracket = {
+    ...SKETCH_PRESETS.bracket,
+    points: SKETCH_PRESETS.bracket.points.map(([x, y]) => [x, y, 0]),
+    heightMm: 12,
+  };
+  const filletedBracket = { ...SKETCH_PRESETS.bracket, heightMm: 12 };
+  assert.ok(
+    expandFilletedProfile(filletedBracket.points, 6).length >
+      sharpBracket.points.length,
+    "expandFilletedProfile should add arc vertices",
+  );
+  const sSharpB = createSketchSolid(kernel, sharpBracket);
+  const sFilletB = createSketchSolid(kernel, filletedBracket);
+  const sharpShaft = {
+    ...SKETCH_PRESETS.shaft,
+    points: SKETCH_PRESETS.shaft.points.map(([x, y]) => [x, y, 0]),
+    revolveDeg: 360,
+  };
+  const filletShaft = { ...SKETCH_PRESETS.shaft, revolveDeg: 360 };
+  const sSharpS = createSketchSolid(kernel, sharpShaft);
+  const sFilletS = createSketchSolid(kernel, filletShaft);
+  assert.ok(
+    meshStats(sFilletB).triangles > meshStats(sSharpB).triangles,
+    "filleted bracket should have more triangles",
+  );
+  assert.ok(
+    meshStats(sFilletS).triangles > meshStats(sSharpS).triangles,
+    "filleted shaft should have more triangles",
+  );
+  for (const [label, s] of [
+    ["filleted bracket extrude", sFilletB],
+    ["filleted shaft revolve", sFilletS],
+  ]) {
+    const a = analyzePart(s);
+    assert.equal(a.watertight, true, `${label} must be watertight`);
+    assert.equal(a.openEdges, 0, `${label} openEdges`);
+    assert.equal(a.nonManifoldEdges, 0, `${label} nonManifoldEdges`);
+  }
+});
+
+test("v0.9.0: global XY shrinkage scales 3MF export and FDM slicing without mutating Z", () => {
+  const box = part("Box");
+  const nomProj = plate(box);
+  const shrProj = { ...plate(box), shrinkage: 1.0 };
+  assert.ok(valid(shrProj), "shrinkage=1.0 should be valid");
+  assert.equal(
+    valid({ ...plate(box), shrinkage: 5 }),
+    false,
+    "shrinkage=5 must be rejected",
+  );
+
+  // 3MF export check
+  const bytes = export3MF(shrProj, [mesh(box)]);
+  const unzipped = unzipSync(bytes);
+  const xml = strFromU8(unzipped["3D/3dmodel.model"]);
+  assert.ok(
+    xml.includes('name="XYShrinkagePercent">1</metadata>'),
+    "3MF metadata should embed XYShrinkagePercent",
+  );
+  const importedParts = importMesh("shrunk.3mf", bytes.buffer);
+  assert.equal(importedParts.length, 1);
+  const imported = importedParts[0];
+  const m = mesh(imported);
+  assert.ok(
+    Math.abs(imported.w - box.w * 1.01) < 0.02,
+    `3MF w=${imported.w}, expected ${box.w * 1.01}`,
+  );
+  assert.ok(
+    Math.abs(imported.d - box.d * 1.01) < 0.02,
+    `3MF d=${imported.d}, expected ${box.d * 1.01}`,
+  );
+  assert.ok(
+    Math.abs(imported.h - box.h) < 0.02,
+    `3MF h=${imported.h}, expected ${box.h}`,
+  );
+  assert.ok(m.geometry.attributes.position.count > 0);
+
+  // FDM slicing check
+  const nomJob = prepare(nomProj, 0.2);
+  const shrJob = prepare(shrProj, 0.2);
+  assert.equal(shrJob.count, nomJob.count, "Z layer count must stay unchanged");
+  const nomSpanX = nomJob.bounds[2] - nomJob.bounds[0];
+  const shrSpanX = shrJob.bounds[2] - shrJob.bounds[0];
+  const nomSpanY = nomJob.bounds[3] - nomJob.bounds[1];
+  const shrSpanY = shrJob.bounds[3] - shrJob.bounds[1];
+  assert.ok(
+    Math.abs(shrSpanX / nomSpanX - 1.01) < 0.002,
+    `slice X scale=${shrSpanX / nomSpanX}`,
+  );
+  assert.ok(
+    Math.abs(shrSpanY / nomSpanY - 1.01) < 0.002,
+    `slice Y scale=${shrSpanY / nomSpanY}`,
+  );
+  // Check actual sliced wall contours at layer 5
+  const cNom = layerContours(nomJob, 5).flatMap((p) => p);
+  const cShr = layerContours(shrJob, 5).flatMap((p) => p);
+  const cSpan = (pts) => {
+    let minX = Infinity,
+      maxX = -Infinity;
+    for (const p of pts) {
+      if (p[0] < minX) minX = p[0];
+      if (p[0] > maxX) maxX = p[0];
+    }
+    return maxX - minX;
+  };
+  assert.ok(
+    Math.abs(cSpan(cShr) / cSpan(cNom) - 1.01) < 0.003,
+    `contour X scale=${cSpan(cShr) / cSpan(cNom)}`,
+  );
+});
+
+import { exportSTEP } from "./io.mjs";
+import {
+  solveSketchConstraints,
+  mateParts,
+  createCalibrationParts,
+} from "./cad.mjs";
+import {
+  subdivideSolid,
+  smoothSolid,
+  bevelEdgesSolid,
+  createSculptBase,
+  applySculptBrush,
+  packSculptedGeometry,
+  buildVertexNeighbors,
+} from "./sculpt.mjs";
+import { fitArcs } from "./slice.mjs";
+
+test("v1.0.0: ISO STEP AP214 export and import round-trip preserves dimensions, watertightness, and XY shrinkage", () => {
+  const box = { ...part("Box"), w: 40, d: 30, h: 20, name: "MountBlock" };
+  const shrProj = { ...plate(box), shrinkage: 1.0 };
+  const bytes = exportSTEP(shrProj, [mesh(box)]);
+  const text = new TextDecoder().decode(bytes);
+  assert.ok(text.startsWith("ISO-10303-21;"), "missing STEP preamble");
+  assert.ok(text.includes("MANIFOLD_SOLID_BREP('MountBlock'"), "missing MANIFOLD_SOLID_BREP");
+  assert.ok(text.includes("SI_UNIT(.MILLI.,.METRE.)"), "missing SI mm unit");
+  assert.ok(text.trimEnd().endsWith("END-ISO-10303-21;"), "missing STEP terminator");
+
+  const reimported = importMesh("mount.step", bytes.buffer);
+  assert.equal(reimported.length, 1);
+  const p = reimported[0];
+  assert.ok(Math.abs(p.w - 40.4) < 0.02, `STEP w=${p.w}`);
+  assert.ok(Math.abs(p.d - 30.3) < 0.02, `STEP d=${p.d}`);
+  assert.ok(Math.abs(p.h - 20.0) < 0.02, `STEP h=${p.h}`);
+  const a = analyzePart(p);
+  assert.equal(a.watertight, true, "re-imported STEP must be watertight");
+  assert.equal(a.openEdges, 0);
+});
+
+test("v1.0.0: 2D Sketch constraint solver converges on horizontal, vertical, length, equal, symmetricX, and fixed constraints", async () => {
+  const pts = [
+    [0, 0, 0],
+    [38, 4, 0],
+    [41, 22, 0],
+    [2, 19, 0],
+  ];
+  const constraints = [
+    { type: "fixed", a: 0, x: 0, y: 0 },
+    { type: "horizontal", a: 0, b: 1 },
+    { type: "length", a: 0, b: 1, value: 40 },
+    { type: "vertical", a: 1, b: 2 },
+    { type: "length", a: 1, b: 2, value: 25 },
+    { type: "horizontal", a: 2, b: 3 },
+    { type: "equal", a1: 0, b1: 1, a2: 3, b2: 2 },
+  ];
+  const res = solveSketchConstraints(pts, constraints, 80);
+  assert.ok(res.converged, `constraint residual=${res.residual}`);
+  assert.ok(Math.abs(res.points[1][0] - 40) < 0.02);
+  assert.ok(Math.abs(res.points[1][1]) < 0.02);
+  assert.ok(Math.abs(res.points[2][0] - 40) < 0.02);
+  assert.ok(Math.abs(res.points[2][1] - 25) < 0.02);
+
+  const sym = solveSketchConstraints(
+    [
+      [12, 5, 0],
+      [-8, 9, 0],
+    ],
+    [{ type: "symmetricX", a: 0, b: 1 }],
+  );
+  assert.ok(sym.converged);
+  assert.ok(Math.abs(sym.points[0][0] + sym.points[1][0]) < 0.01);
+  assert.ok(Math.abs(sym.points[0][1] - sym.points[1][1]) < 0.01);
+
+  const kernel = await Module();
+  kernel.setup();
+  const s = createSketchSolid(kernel, { points: pts, constraints, heightMm: 10 });
+  assert.equal(s.cadRecipe?.type, "sketch");
+  assert.equal(s.cadRecipe?.constraints?.length, constraints.length);
+  assert.ok(Math.abs(s.w - 40) < 0.05);
+  assert.ok(Math.abs(s.d - 25) < 0.05);
+  assert.equal(analyzePart(s).watertight, true);
+});
+
+test("v1.0.0: Assembly mates align concentric, stackTop, flushX, and exact pitch-matched gearMesh", () => {
+  const base = { ...part("Box"), w: 40, d: 30, h: 10, x: 15, y: -5, z: 0 };
+  const top = { ...part("Cylinder"), w: 20, d: 20, h: 12, x: -30, y: 20, z: 0 };
+  const c = mateParts(top, base, "concentric");
+  assert.equal(c.x, 15);
+  assert.equal(c.y, -5);
+  const st = mateParts(top, base, "stackTop", 0.5);
+  assert.equal(st.z, 10.5);
+  const fx = mateParts(top, base, "flushX", 1);
+  assert.equal(fx.x, 15 + 20 + 10 + 1);
+
+  const g1 = { ...part("Gear"), w: 50, d: 50, teeth: 16, x: -20, y: 10, z: 0, angle: 0 };
+  const g2 = { ...part("Gear"), w: 40, d: 40, teeth: 12, x: 30, y: 0, z: 0, angle: 0 };
+  const gm = mateParts(g2, g1, "gearMesh", 0.2);
+  const expectedRp1 = 25 * (16 / 18);
+  const expectedRp2 = 20 * (12 / 14);
+  assert.ok(Math.abs(gm.x - (-20 + expectedRp1 + expectedRp2 + 0.2)) < 0.01);
+  assert.equal(gm.y, 10);
+  assert.ok(Math.abs(gm.angle - 15) < 0.01);
+  assert.throws(() => mateParts(base, g1, "gearMesh"));
+});
+
+test("v1.0.0: 3D edge chamfer and fillet refine sharp creases and remain watertight", async () => {
+  const kernel = await Module();
+  kernel.setup();
+  const box = { ...part("Box"), w: 30, d: 30, h: 20 };
+  const baseA = analyzePart(box);
+  const cham = bevelEdgesSolid(kernel, box, 1.5, "chamfer");
+  const fill = bevelEdgesSolid(kernel, box, 1.5, "fillet");
+  const cA = analyzePart(cham);
+  const fA = analyzePart(fill);
+  assert.equal(cA.watertight, true, "chamfered box must be watertight");
+  assert.equal(cA.openEdges, 0);
+  assert.equal(fA.watertight, true, "filleted box must be watertight");
+  assert.equal(fA.openEdges, 0);
+  assert.ok(cA.volumeCm3 < baseA.volumeCm3, "chamfer should shave corner volume");
+  assert.ok(fA.volumeCm3 < baseA.volumeCm3, "fillet should round corner volume");
+  assert.ok(meshStats(cham).triangles > meshStats(box).triangles);
+  assert.ok(meshStats(fill).triangles > meshStats(box).triangles);
+});
+
+test("v1.0.0: Loop subdivision and Taubin smooth refine closed meshes with zero open edges", () => {
+  const box = { ...part("Box"), w: 24, d: 24, h: 24 };
+  const baseTris = meshStats(box).triangles;
+  const sub1 = subdivideSolid(box, 1);
+  assert.equal(meshStats(sub1).triangles, baseTris * 4, "Loop subdivision quadruples faces");
+  const aSub = analyzePart(sub1);
+  assert.equal(aSub.watertight, true);
+  assert.equal(aSub.openEdges, 0);
+  assert.equal(aSub.nonManifoldEdges, 0);
+
+  const sm = smoothSolid(sub1, 4);
+  const aSm = analyzePart(sm);
+  assert.equal(aSm.watertight, true);
+  assert.equal(aSm.openEdges, 0);
+  assert.ok(aSm.volumeCm3 > 0);
+});
+
+test("v1.0.0: Organic Sculpt clay base and 6 brushes with X symmetry remain watertight and FDM sliceable", () => {
+  const clay = createSculptBase("sphere", 48, 3);
+  const a0 = analyzePart(clay);
+  assert.equal(a0.watertight, true, "clay base must be watertight");
+  assert.equal(a0.openEdges, 0);
+  assert.ok(meshStats(clay).triangles >= 320);
+
+  const raw = unpackMesh(clay);
+  const pos = new Float32Array(raw.vertices);
+  const idx = new Uint32Array(raw.faces);
+  const nbrs = buildVertexNeighbors(pos.length / 3, idx);
+  const hit = { x: 18, y: 0, z: 16 };
+  const nrm = { x: 0.75, y: 0, z: 0.66 };
+
+  const clayRes = applySculptBrush(pos, idx, hit, nrm, {
+    brush: "clay",
+    radius: 12,
+    strength: 0.8,
+    symmetryX: true,
+    neighbors: nbrs,
+  });
+  assert.equal(clayRes.mirrored, true);
+  assert.ok(clayRes.modifiedCount > 4);
+  const afterClay = packSculptedGeometry(clay, pos, idx);
+  const aClay = analyzePart(afterClay);
+  assert.equal(aClay.watertight, true);
+  assert.ok(aClay.volumeCm3 > a0.volumeCm3, "clay brush should add volume");
+
+  const carvePos = new Float32Array(raw.vertices);
+  applySculptBrush(carvePos, idx, hit, nrm, {
+    brush: "carve",
+    radius: 12,
+    strength: 0.8,
+    symmetryX: true,
+  });
+  const afterCarve = packSculptedGeometry(clay, carvePos, idx);
+  assert.ok(analyzePart(afterCarve).volumeCm3 < a0.volumeCm3, "carve brush should remove volume");
+
+  for (const brush of ["smooth", "pinch", "flatten", "grab"]) {
+    const p2 = new Float32Array(raw.vertices);
+    const res = applySculptBrush(p2, idx, hit, nrm, {
+      brush,
+      radius: 12,
+      strength: 0.5,
+      dragDelta: { x: 1, y: 0, z: 2 },
+      neighbors: nbrs,
+    });
+    assert.ok(res.modifiedCount > 0, `${brush} should modify vertices`);
+  }
+
+  const job = prepare(plate(afterClay), 0.2);
+  assert.ok(layerDetail(job, 20, 15).paths.length > 0);
+});
+
+test("v1.0.0: Calibration test-plate generator creates watertight tolerance, xycross (100x100mm), overhang, and retraction prints", async () => {
+  const kernel = await Module();
+  kernel.setup();
+  for (const type of ["tolerance", "xycross", "overhang", "retraction"]) {
+    const items = createCalibrationParts(kernel, type);
+    assert.ok(items.length >= 1, `${type} returned empty`);
+    if (type === "tolerance") assert.equal(items.length, 2, "tolerance returns gauge + 8mm pin");
+    if (type === "xycross") {
+      assert.ok(Math.abs(items[0].w - 100) < 0.1, `xycross w=${items[0].w}`);
+      assert.ok(Math.abs(items[0].d - 100) < 0.1, `xycross d=${items[0].d}`);
+    }
+    for (const item of items) {
+      assert.ok(valid(plate(item)), `${type} part ${item.name} must be valid`);
+      const a = analyzePart(item);
+      assert.equal(a.watertight, true, `${type} part ${item.name} must be watertight`);
+      assert.equal(a.openEdges, 0);
+      const job = prepare(plate(item), 0.2);
+      assert.ok(layerDetail(job, 2, 20).paths.length > 0);
+    }
+  }
+});
+
+test("v1.0.0: Production FDM slicing supports Klipper/Marlin PA & accel, elephant foot, scarf seam Z-ramp, wipe, and G2/G3 arc fitting", () => {
+  const kh = header("Voron 2.4 300", materials.ABS, false, {
+    firmware: "klipper",
+    pa: 0.045,
+    accel: 6000,
+  });
+  assert.ok(kh.includes("SET_PRESSURE_ADVANCE ADVANCE=0.0450"));
+  assert.ok(kh.includes("SET_VELOCITY_LIMIT ACCEL=6000"));
+  const mh = header("Prusa MK4S", materials.PLA, false, {
+    firmware: "marlin",
+    pa: 0.03,
+    accel: 4000,
+  });
+  assert.ok(mh.includes("M900 K0.0300"));
+  assert.ok(mh.includes("M204 P4000 T4800"));
+
+  // Elephant foot compensation shrinks layer 0 outer wall span without altering layer 5
+  const boxJob = prepare(plate({ ...part("Box"), w: 30, d: 30, h: 10 }), 0.2);
+  const spanX = (paths) => {
+    const xs = paths.flat().map((p) => p[0]);
+    return Math.max(...xs) - Math.min(...xs);
+  };
+  const l0Nom = layerDetail(boxJob, 0, 0, { walls: 1 }).walls;
+  const l0Ef = layerDetail(boxJob, 0, 0, { walls: 1, elephantFootMm: 0.3 }).walls;
+  const l5Ef = layerDetail(boxJob, 5, 0, { walls: 1, elephantFootMm: 0.3 }).walls;
+  assert.ok(
+    Math.abs(spanX(l0Nom) - spanX(l0Ef) - 0.6) < 0.05,
+    `elephant foot delta=${spanX(l0Nom) - spanX(l0Ef)}`,
+  );
+  assert.ok(Math.abs(spanX(l5Ef) - spanX(l0Nom)) < 0.05);
+
+  // Scarf joint seam emits ramped Z moves inside perimeter
+  const scarfDet = layerDetail(boxJob, 5, 0, { walls: 2, seam: "scarf" });
+  const scarfCode = gcode(boxJob, 5, scarfDet.paths);
+  assert.match(scarfCode, /G1 X[\d.]+ Y[\d.]+ Z[\d.]+ E/, "scarf Z-ramped move missing");
+
+  // Wipe-on-retract emits E0 wipe before retraction on inter-part travel (> 1.5 mm)
+  const twoJob = prepare(
+    plate(
+      { ...part("Box"), x: -25, w: 16, d: 16, h: 6 },
+      { ...part("Box"), x: 25, w: 16, d: 16, h: 6 },
+    ),
+    0.2,
+  );
+  const twoDet = layerDetail(twoJob, 5, 0, { walls: 1 });
+  const wipeCode = gcode(twoJob, 5, twoDet.paths, { wipeMm: 1.0, combing: false });
+  assert.ok(wipeCode.includes(" E0 F2400"), "wipe-on-retract E0 move missing");
+
+  // Arc fitting compresses Cylinder outer loop into G2/G3 commands
+  const cylJob = prepare(plate({ ...part("Cylinder"), w: 40, d: 40, h: 10 }), 0.2);
+  const cylDet = layerDetail(cylJob, 5, 0, { walls: 1 });
+  const rawCode = gcode(cylJob, 5, cylDet.paths, { arcFitting: false });
+  const arcCode = gcode(cylJob, 5, cylDet.paths, { arcFitting: true });
+  assert.ok(fitArcs(cylDet.paths[0], 0.02).some((c) => c.type === "G2" || c.type === "G3"));
+  assert.match(arcCode, /G[23] X[\d.]+ Y[\d.]+ I-?[\d.]+ J-?[\d.]+ E/);
+  assert.ok(arcCode.split("\n").length < rawCode.split("\n").length);
+});
+
+test("v1.0.0: Multi-material AMS slots, height color swaps (M600/T1), prime tower, and 3MF metadata", () => {
+  const p1 = { ...part("Box"), x: -25, w: 20, d: 20, h: 10, extruder: 1, color: "#47cdb6" };
+  const p2 = { ...part("Box"), x: 25, w: 20, d: 20, h: 10, extruder: 2, color: "#f4b961" };
+  const proj = {
+    ...plate(p1, p2),
+    ams: [
+      { color: "#47cdb6", material: "PLA" },
+      { color: "#f4b961", material: "PLA" },
+      { color: "#e06c75", material: "PETG" },
+      { color: "#61afef", material: "ABS" },
+    ],
+    colorSwaps: [{ zMm: 4.0, slot: 3 }],
+  };
+  assert.ok(valid(proj), "multi-material AMS project should be valid");
+  assert.equal(valid({ ...plate({ ...p1, extruder: 5 }) }), false);
+
+  const bytes = export3MF(proj, proj.parts.map(mesh));
+  const xml = strFromU8(unzipSync(bytes)["3D/3dmodel.model"]);
+  assert.ok(xml.includes('name="ExtruderMap">2:1,3:2</metadata>'));
+  assert.ok(xml.includes('name="ColorSwapsMm">4:T2</metadata>'));
+  assert.ok(xml.includes("Slot 2 -"));
+
+  const job = prepare(proj, 0.2);
+  const det = layerDetail(job, 10, 0, { walls: 1 });
+  const code = gcode(job, 10, det.paths, {
+    colorSwap: { slot: 3, mode: "m600" },
+    primeTower: true,
+  });
+  assert.ok(code.includes("M600"), "missing M600 color swap");
+  assert.ok(code.includes("T1"), "missing T1 extruder tool change");
+  assert.ok(code.includes(";PRIME_TOWER"), "missing prime tower");
+});
+
+
 
 
 

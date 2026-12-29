@@ -4,6 +4,8 @@ import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { SVGLoader } from "three/addons/loaders/SVGLoader.js";
 import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
 import { part, packMesh, valid } from "./model.mjs";
+import { parseSTEP, exportSTEP } from "./step.mjs";
+export { exportSTEP };
 
 const round3 = (n) => Math.round(n * 1000) / 1000 || 0;
 const escXml = (s) =>
@@ -49,7 +51,7 @@ const UNIT_TO_MM = {
   micron: 0.001,
 };
 
-function weldGeometry(positions, rawIndices) {
+export function weldGeometry(positions, rawIndices) {
   const map = new Map();
   const verts = [];
   const faces = [];
@@ -88,7 +90,7 @@ function weldGeometry(positions, rawIndices) {
   };
 }
 
-function buildSolidPart(vertices, faces, name, color = "#47cdb6") {
+export function buildSolidPart(vertices, faces, name, color = "#47cdb6") {
   if (vertices.length < 12 || faces.length < 12)
     throw Error("Mesh contains too few triangles.");
   const box = new T.Box3().setFromArray(vertices);
@@ -393,6 +395,8 @@ export function importMesh(filename, arrayBuffer) {
   const baseName = filename.replace(/\.[^.]+$/, "").trim() || "Imported";
   if (ext === "3mf") return parse3MF(arrayBuffer, baseName);
   if (ext === "svg") return parseSVG(arrayBuffer, baseName);
+  if (ext === "step" || ext === "stp")
+    return parseSTEP(arrayBuffer, baseName, { weldGeometry, buildSolidPart });
   if (ext === "stl") {
     const g = new STLLoader().parse(arrayBuffer);
     const pos = g.attributes?.position?.array;
@@ -409,13 +413,33 @@ export function importMesh(filename, arrayBuffer) {
     const welded = weldGeometry(pos, null);
     return [buildSolidPart(welded.vertices, welded.faces, baseName)];
   }
-  throw Error("Unsupported file format. Use .stl, .obj, .3mf, or .svg.");
+  throw Error(
+    "Unsupported file format. Use .stl, .obj, .3mf, .svg, or .step/.stp.",
+  );
 }
 
 export function export3MF(project, objects, printMeta = {}) {
   if (!project?.parts?.length || !objects?.length)
     throw Error("Nothing to export.");
-  const extraMeta = Object.entries(printMeta)
+  const shrinkPct = Number(project.shrinkage) || 0;
+  const xyScale = 1 + shrinkPct / 100;
+  const hasMultiExt = project.parts.some((p) => (p.extruder || 1) > 1);
+  const extruderMap = hasMultiExt
+    ? project.parts
+        .map((p, i) => `${i + 2}:${p.extruder || 1}`)
+        .join(",")
+    : "";
+  const colorSwapsMeta =
+    Array.isArray(project.colorSwaps) && project.colorSwaps.length
+      ? project.colorSwaps.map((s) => `${s.zMm}:T${s.slot - 1}`).join(",")
+      : "";
+  const metaAll = {
+    ...printMeta,
+    ...(shrinkPct > 0 ? { XYShrinkagePercent: shrinkPct } : {}),
+    ...(extruderMap ? { ExtruderMap: extruderMap } : {}),
+    ...(colorSwapsMeta ? { ColorSwapsMm: colorSwapsMeta } : {}),
+  };
+  const extraMeta = Object.entries(metaAll)
     .filter(([, v]) => v !== undefined && v !== null && v !== "")
     .map(
       ([k, v]) =>
@@ -423,10 +447,13 @@ export function export3MF(project, objects, printMeta = {}) {
     )
     .join("\n");
   const materialsXml = project.parts
-    .map(
-      (p, i) =>
-        `      <base name="Part ${i + 1}" displaycolor="${normalizeColor(p.color).toUpperCase()}FF"/>`,
-    )
+    .map((p, i) => {
+      const slot = p.extruder || 1;
+      const nm = hasMultiExt
+        ? `Slot ${slot} - ${p.name || p.kind + " " + (i + 1)}`
+        : `Part ${i + 1}`;
+      return `      <base name="${escXml(nm)}" displaycolor="${normalizeColor(p.color).toUpperCase()}FF"/>`;
+    })
     .join("\n");
   const objBlocks = [];
   const itemBlocks = [];
@@ -442,8 +469,8 @@ export function export3MF(project, objects, printMeta = {}) {
     for (let k = 0; k < count; k++) {
       const vi = idxAttr ? idxAttr.getX(k) : k;
       tmp.fromBufferAttribute(posAttr, vi).applyMatrix4(meshObj.matrixWorld);
-      rawPos[k * 3] = tmp.x;
-      rawPos[k * 3 + 1] = tmp.y;
+      rawPos[k * 3] = tmp.x * xyScale;
+      rawPos[k * 3 + 1] = tmp.y * xyScale;
       rawPos[k * 3 + 2] = tmp.z;
     }
     const { vertices, faces } = weldGeometry(rawPos, null);
@@ -469,11 +496,10 @@ export function export3MF(project, objects, printMeta = {}) {
     );
     itemBlocks.push(`    <item objectid="${id}"/>`);
   });
-
   const modelXml =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n` +
-    `  <metadata name="Application">Omega 3D Print Studio Pro 0.6.0</metadata>\n` +
+    `  <metadata name="Application">Omega 3D Print Studio Pro 1.0.0</metadata>\n` +
     (extraMeta ? extraMeta + "\n" : "") +
     `  <resources>\n` +
     `    <basematerials id="1">\n${materialsXml}\n    </basematerials>\n` +
