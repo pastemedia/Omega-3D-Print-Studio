@@ -1,6 +1,16 @@
-# Omega 3D Print Studio Pro 1.65.0
+# Omega 3D Print Studio Pro 1.66.0
 
-Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.65.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.66.0-TestSigned-Setup.exe installs under the current user's LocalAppData and adds desktop and Start menu shortcuts. Close the application before upgrading or uninstalling via Windows Settings. The local draft stays in your user profile.
+
+## Background removal, dimension checks and texture blending in 1.66
+
+In **Photogrammetry**, choose **Auto** for one contrasting object surrounded by a clear border. The local engine uses transparency where available or estimates the backdrop from the image edges and refines the mask with GrabCut. Keep the subject away from the frame edges. Clutter, shadows and matching colours can confuse segmentation. For difficult scenes use transparent cutouts.
+
+After setting scale, use **Caliper check** to compare a second physical span. The ZIP includes the selected measurement and signed error. [Measurement procedure and real-photo benchmark](docs/measurement-validation.md)
+
+The texture engine samples corresponding points on both sides of camera boundaries and feathers the colour difference into the atlas. Unobserved faces stay grey. Strong reflections and projection errors may still leave seams.
+
+[Auto mode preview](docs/scan-auto.png) · [Textured ZIP and example dimension report](examples/Scan-auto.zip)
 
 ## Photogrammetry detail and texture correction in 1.65
 

@@ -1,0 +1,105 @@
+{
+  "pitch_mm": 25.0,
+  "calibration_pairs": [
+    "left01.jpg",
+    "left02.jpg",
+    "left04.jpg",
+    "left05.jpg",
+    "left07.jpg",
+    "left08.jpg",
+    "left11.jpg",
+    "left12.jpg",
+    "left14.jpg"
+  ],
+  "skipped": [],
+  "held_out_pairs": 4,
+  "calibration_rms_px": 0.20336857842657163,
+  "mean_absolute_mm": 0.3341503143310547,
+  "maximum_absolute_mm": 0.735931396484375,
+  "measurements": [
+    {
+      "pair": "left03.jpg",
+      "span": "width",
+      "reference_mm": 200.0,
+      "measured_mm": 199.61614990234375,
+      "error_mm": -0.38385009765625
+    },
+    {
+      "pair": "left03.jpg",
+      "span": "height",
+      "reference_mm": 125.0,
+      "measured_mm": 124.56114196777344,
+      "error_mm": -0.4388580322265625
+    },
+    {
+      "pair": "left03.jpg",
+      "span": "diagonal",
+      "reference_mm": 235.8495330810547,
+      "measured_mm": 235.5275421142578,
+      "error_mm": -0.321990966796875
+    },
+    {
+      "pair": "left06.jpg",
+      "span": "width",
+      "reference_mm": 200.0,
+      "measured_mm": 199.26406860351562,
+      "error_mm": -0.735931396484375
+    },
+    {
+      "pair": "left06.jpg",
+      "span": "height",
+      "reference_mm": 125.0,
+      "measured_mm": 125.2925033569336,
+      "error_mm": 0.29250335693359375
+    },
+    {
+      "pair": "left06.jpg",
+      "span": "diagonal",
+      "reference_mm": 235.8495330810547,
+      "measured_mm": 235.71307373046875,
+      "error_mm": -0.1364593505859375
+    },
+    {
+      "pair": "left09.jpg",
+      "span": "width",
+      "reference_mm": 200.0,
+      "measured_mm": 200.18353271484375,
+      "error_mm": 0.18353271484375
+    },
+    {
+      "pair": "left09.jpg",
+      "span": "height",
+      "reference_mm": 125.0,
+      "measured_mm": 124.85015869140625,
+      "error_mm": -0.14984130859375
+    },
+    {
+      "pair": "left09.jpg",
+      "span": "diagonal",
+      "reference_mm": 235.8495330810547,
+      "measured_mm": 236.078125,
+      "error_mm": 0.2285919189453125
+    },
+    {
+      "pair": "left13.jpg",
+      "span": "width",
+      "reference_mm": 200.0,
+      "measured_mm": 199.66123962402344,
+      "error_mm": -0.3387603759765625
+    },
+    {
+      "pair": "left13.jpg",
+      "span": "height",
+      "reference_mm": 125.0,
+      "measured_mm": 124.63642883300781,
+      "error_mm": -0.3635711669921875
+    },
+    {
+      "pair": "left13.jpg",
+      "span": "diagonal",
+      "reference_mm": 235.8495330810547,
+      "measured_mm": 236.2854461669922,
+      "error_mm": 0.4359130859375
+    }
+  ]
+}

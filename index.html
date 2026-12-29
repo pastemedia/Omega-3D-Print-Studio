@@ -1257,7 +1257,7 @@
     </dialog>
     <footer>
       <div id="status"></div>
-      <span></span>Millimetres　 /　 Local workspace　 /　 v1.65.0
+      <span></span>Millimetres　 /　 Local workspace　 /　 v1.66.0
     </footer>
     <script type="module" src="bundle.js"></script>
     <dialog id="scanDialog" aria-labelledby="scanTitle">
@@ -1274,10 +1274,30 @@
           <div id="scanStage"><p>3D preview · Drag to orbit</p></div>
           <p id="scanStatus" role="status"></p>
           <strong id="scanDims"></strong>
+          <div id="scanCheck" hidden>
+            <label
+              >Caliper check<select id="scanAxis">
+                <option value="2">Z · height</option>
+                <option value="0">X · width</option>
+                <option value="1">Y · depth</option>
+              </select></label
+            >
+            <label
+              >Measured span · mm<input
+                type="number"
+                min="0.01"
+                max="10000"
+                step="any"
+                placeholder="Optional"
+                id="scanMeasured"
+            /></label>
+            <output id="scanDifference" role="status"></output>
+          </div>
         </div>
         <div id="scanSettings">
           <label
             >Object background<select id="scanBackground">
+              <option value="auto">Auto · remove background</option>
               <option value="alpha">Transparent PNG</option>
               <option value="white">White</option>
               <option value="black">Black</option>
@@ -1292,8 +1312,8 @@
           <button id="scanPick" class="primary">Choose 8–48 photos</button>
           <p>
             Orbit a stationary, textured object. Use one lens, equal image sizes
-            and 70–80% overlap. Keep the whole object visible. Include low and
-            elevated views.
+            and 70–80% overlap. For Auto, leave a clear background border around
+            one contrasting subject.
           </p>
           <label
             >Longest side · mm<input

@@ -63,7 +63,7 @@ module.exports = function installScan(win) {
     try {
       if (
         !["standard", "fine"].includes(detail) ||
-        !["alpha", "white", "black", "install"].includes(mode)
+        !["auto", "alpha", "white", "black", "install"].includes(mode)
       )
         throw Error("Invalid scan option.");
       root = await fs.mkdtemp(join(app.getPath("temp"), "omega-scan-"));

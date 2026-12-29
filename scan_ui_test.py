@@ -37,15 +37,18 @@ with sync_playwright() as p:
     page.click("#scanOpen")
     if scan["report"]["grid"] == 128:
         page.select_option("#scanDetail", "fine")
+    page.select_option("#scanBackground", scan["report"]["background"])
     page.click("#scanPick")
     page.wait_for_selector("#scanPick:enabled", timeout=90000)
     assert page.is_enabled("#scanAdd"), (page.inner_text("#scanStatus"), errors)
+    page.fill("#scanMeasured", "100")
     page.screenshot(path="dist/Scan.png")
     page.check("#scanCameras")
     page.screenshot(path="dist/Scan-cameras.png")
     page.fill("#scanSize", "500")
     assert page.is_disabled("#scanAdd")
     page.fill("#scanSize", "75")
+    page.fill("#scanMeasured", "75")
 
     def download(button):
         with page.expect_download() as result:
@@ -60,7 +63,9 @@ with sync_playwright() as p:
         assert obj.count("\nf ") == len(scan["faces"]) // 3
         assert obj.count("\nvt ") == len(scan["faces"])
         assert b"map_Kd atlas.jpg" in z.read("scan.mtl")
-        assert json.loads(z.read("cameras.json"))["units"] == "mm"
+        report = json.loads(z.read("cameras.json"))
+        assert report["units"] == "mm" and report["dimensionCheck"]["measuredMm"] == 75
+        assert report["dimensionCheck"]["axis"] == "Z"
     page.click("#scanAdd")
     data = download("#save")
     Path("dist/Scan.omega3d").write_bytes(data)

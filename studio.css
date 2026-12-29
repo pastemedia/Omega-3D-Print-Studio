@@ -1428,3 +1428,7 @@ button {
 #scanSettings #scanCameras {display:inline-block;width:auto;vertical-align:middle;margin:0 5px 0 0}
 #scanSettings small {display:block;font-size:12px;text-transform:none;letter-spacing:normal}
 #scanDims {font-size:19px}
+#scanCheck:not([hidden]) {display:flex;gap:14px;align-items:end;margin-top:12px}
+#scanCheck label {flex:0 0 142px}
+#scanCheck input,#scanCheck select {width:100%;margin-top:4px;display:block}
+#scanDifference {color:#b9d8e6;font-size:13px;line-height:1.45}

@@ -15,6 +15,72 @@ cv.setNumThreads(2)
 Image.MAX_IMAGE_PIXELS = 50000000
 
 
+def auto_mask(rgba):
+    """Estimate the background from a clear border, then refine the foreground."""
+    if (rgba[:, :, 3] < 128).mean() > 0.02:
+        return rgba[:, :, 3] >= 128
+    rgb = np.ascontiguousarray(rgba[:, :, :3])
+    h, w = rgb.shape[:2]
+    scale = min(1, 512 / max(h, w))
+    small = cv.resize(
+        rgb, (round(w * scale), round(h * scale)), interpolation=cv.INTER_AREA
+    )
+    H, W = small.shape[:2]
+    margin = max(2, min(H, W) // 30)
+    rim = np.ones((H, W), bool)
+    rim[margin:-margin, margin:-margin] = False
+    lab = cv.cvtColor(cv.GaussianBlur(small, (5, 5), 0), cv.COLOR_RGB2LAB).astype(
+        np.float32
+    )
+    samples = lab[rim]
+    center = np.median(samples, axis=0)
+    spread = np.maximum(np.median(np.abs(samples - center), axis=0) * 1.4826, [6, 4, 4])
+    contrast = np.linalg.norm((lab - center) / spread, axis=2)
+    probable = contrast > max(3.0, np.percentile(contrast[rim], 97))
+    probable[rim] = False
+    if probable.mean() < 0.01:
+        raise ValueError(
+            "No distinct subject. Use a contrasting backdrop or transparent PNG."
+        )
+    labels = np.where(probable, cv.GC_PR_FGD, cv.GC_PR_BGD).astype(np.uint8)
+    labels[rim] = cv.GC_BGD
+    cv.setRNGSeed(17)
+    cv.grabCut(small, labels, None, None, None, 3, cv.GC_INIT_WITH_MASK)
+    # Keep the main connected subject. Do not close genuine openings.
+    groups, count = ndi.label((labels & 1) > 0)
+    if not count:
+        raise ValueError("Foreground lost. Use a cleaner background.")
+    keep = groups == np.argmax(np.bincount(groups.ravel())[1:]) + 1
+    keep = cv.resize(
+        keep.astype(np.uint8), (w, h), interpolation=cv.INTER_NEAREST
+    ).astype(bool)
+    # On a slowly varying background, a global colour match can cut a
+    # similarly coloured patch from the subject. Check the local colour
+    # prediction before accepting that cut, keeping true openings clear.
+    yy, xx = np.nonzero(rim)
+    design = np.column_stack((np.ones(len(xx)), xx / W, yy / H))
+    coeff = np.linalg.lstsq(design, small[rim], rcond=None)[0]
+    deviations = np.percentile(np.abs(design @ coeff - small[rim]), 99, axis=0)
+    if deviations.max() < 18:
+        prediction = (coeff[0] + (np.arange(w) / w)[:, None] * coeff[1])[None, :, :] + (
+            np.arange(h) / h
+        )[:, None, None] * coeff[2]
+        different = (np.abs(rgb - prediction) > deviations + 6).any(axis=2)
+        # Refine only in the neighbourhood of the recovered subject.
+        near = cv.dilate(
+            keep.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=max(h, w) // 20
+        )
+        refined = different & (near > 0)
+        parts, n = ndi.label(refined)
+        if n:
+            largest = parts == np.argmax(np.bincount(parts.ravel())[1:]) + 1
+            if (
+                keep & largest
+            ).sum() > 0.9 * keep.sum() and largest.sum() < keep.sum() * 1.15:
+                keep = largest
+    return keep
+
+
 def prepare(files, folder, background):
     shape = None
     for i, file in enumerate(files):
@@ -31,14 +97,19 @@ def prepare(files, folder, background):
             rgba = np.asarray(source.convert("RGBA"))
         rgb = rgba[:, :, :3].copy()
         gray = cv.cvtColor(rgb, cv.COLOR_RGB2GRAY)
-        if background == "alpha":
+        if background == "auto":
+            try:
+                mask = auto_mask(rgba)
+            except ValueError as exc:
+                raise ValueError(f"View {i + 1} · {exc}") from exc
+        elif background == "alpha":
             mask = rgba[:, :, 3] >= 128
         elif background == "white":
             mask = gray < 240
         else:
             mask = gray > 15
         # Fill enclosed bright/dark texture patches on opaque backgrounds.
-        if background != "alpha":
+        if background in ("white", "black"):
             mask = ndi.binary_fill_holes(mask)
         if mask.mean() < 0.02 or mask.mean() > 0.93:
             raise ValueError(f"Check background selection and framing in view {i + 1}.")
@@ -342,6 +413,59 @@ def coherent_labels(scores, faces):
     return labels, before, after
 
 
+def feather_seams(atlas, faces, labels, visible, uv):
+    """Blend matching sides of chart edges with a short, tapered colour correction."""
+    corners = np.array([[0, 1], [1, 2], [2, 0]])
+    edges = faces[:, corners].reshape(-1, 2)
+    order = np.lexsort(np.sort(edges, axis=1).T)
+    left, right = order[::2], order[1::2]
+    a, b = left // 3, right // 3
+    seam = visible[a] & visible[b] & (labels[a] != labels[b])
+    if not seam.any():
+        return dict(samples=0, before=None, after=None)
+    # Neighbouring triangles traverse their shared edge in opposite directions.
+    lines = uv[:, corners].reshape(-1, 2, 2)
+    t = np.array([0.15, 0.38, 0.62, 0.85])[None, :, None]
+    side = atlas.shape[0]
+
+    def pixels(indices, reverse):
+        p = lines[indices[seam]]
+        if reverse:
+            p = p[:, ::-1]
+        return (
+            np.rint(((1 - t) * p[:, 0:1] + t * p[:, 1:2]) * side - 0.5)
+            .astype(int)
+            .reshape(-1, 2)
+        )
+
+    l = pixels(left, False)
+    r = pixels(right, True)
+
+    def diff():
+        return atlas[r[:, 1], r[:, 0]].astype(np.float32) - atlas[l[:, 1], l[:, 0]]
+
+    delta = diff()
+    original = float(np.abs(delta).mean())
+    # Splat into half-resolution tiles. Normalized filtering averages conflicts
+    # and fades the correction to zero outside a narrow seam band.
+    coords = np.vstack([l, r]) // 2
+    correction = np.vstack([delta, -delta]).clip(-80, 80) * 0.5
+    for x0, y0 in np.unique(coords // 320, axis=0) * 320:
+        x, y = (coords - [x0, y0]).T
+        hit = (x >= 0) & (y >= 0) & (x < 320) & (y < 320)
+        acc = np.zeros((320, 320, 4), np.float32)
+        np.add.at(
+            acc,
+            (y[hit], x[hit]),
+            np.column_stack([correction[hit], np.ones(hit.sum())]),
+        )
+        blur = cv.GaussianBlur(acc, (7, 7), 1.15)
+        offset = blur[:, :, :3] / (blur[:, :, 3:] + 0.025)
+        tile = atlas[y0 * 2 : y0 * 2 + 640, x0 * 2 : x0 * 2 + 640]
+        tile[:] = np.clip(np.rint(tile + cv.resize(offset, (640, 640))), 0, 255)
+    return dict(samples=len(delta), before=original, after=float(np.abs(diff()).mean()))
+
+
 def texture(views, K, xyz, faces, output):
     # Attribute each triangle to the best facing corrected camera.
     # A coarse depth buffer suppresses faces hidden by nearer surfaces.
@@ -394,6 +518,7 @@ def texture(views, K, xyz, faces, output):
         pixel, _ = project(triangles[use].reshape(-1, 3), K @ pose)
         tile_uv = np.clip((pixel + 0.5) / [w, h], 0.002, 0.998)
         uv[use] = (tile_uv.reshape(-1, 3, 2) + [col_idx, row]) / cols
+    residual = feather_seams(atlas, faces, labels, best > 0, uv)
     # Reserve a neutral swatch for unobserved triangles instead of copying
     # an unrelated image from the opposite side of the object.
     atlas[-tile:, -tile:] = [161, 154, 148]
@@ -403,7 +528,12 @@ def texture(views, K, xyz, faces, output):
         raise IOError("Cannot write texture atlas.")
     return (
         uv,
-        dict(rawSeams=before, seams=after, exposureGains=gains.tolist()),
+        dict(
+            residual=residual,
+            rawSeams=before,
+            seams=after,
+            exposureGains=gains.tolist(),
+        ),
         float(
             np.average(
                 best > 0,
@@ -421,7 +551,12 @@ def texture(views, K, xyz, faces, output):
 
 def run(files, output, background, detail="standard"):
     n = {"standard": 80, "fine": 128}[detail]
-    if not 8 <= len(files) <= 48 or background not in ("alpha", "white", "black"):
+    if not 8 <= len(files) <= 48 or background not in (
+        "alpha",
+        "white",
+        "black",
+        "auto",
+    ):
         raise ValueError("Choose 8–48 photographs and a supported background.")
     folder = output / "images"
     folder.mkdir()
@@ -460,6 +595,7 @@ def run(files, output, background, detail="standard"):
         )
     report = dict(
         blending=blending,
+        background=background,
         grid=n,
         imageSize=list(views[0][1].shape[1::-1]),
         cameras=cameras,

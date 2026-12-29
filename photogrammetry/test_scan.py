@@ -5,7 +5,7 @@ from pathlib import Path
 
 import cv2 as cv
 import numpy as np
-from scan import run, exposure_gains, coherent_labels
+from scan import run, exposure_gains, coherent_labels, auto_mask
 
 
 def fixture(root):
@@ -106,6 +106,34 @@ def verify(result, centers):
     )
 
 
+def add_backdrop(file):
+    rgba = cv.cvtColor(cv.imread(str(file), cv.IMREAD_UNCHANGED), cv.COLOR_BGRA2RGBA)
+    expected = rgba[:, :, 3] >= 128
+    assert np.array_equal(auto_mask(rgba), expected)
+    y, x = np.indices(expected.shape)
+    background = np.stack(
+        [80 + 10 * np.sin(x / 15), 120 + y * 0.07, 170 + x * 0.07], axis=2
+    )
+    rgba[~expected, :3] = background[~expected]
+    rgba[:, :, 3] = 255
+    assert cv.imwrite(str(file), cv.cvtColor(rgba, cv.COLOR_RGBA2BGR))
+    return expected
+
+
+def check_masks():
+    rgba = np.full((360, 360, 4), 255, np.uint8)
+    rgba[:, :, :3] = [140, 170, 210]
+    cv.circle(rgba, (180, 180), 126, (130, 20, 40, 255), -1)
+    cv.circle(rgba, (180, 180), 49, (140, 170, 210, 255), -1)
+    mask = auto_mask(rgba)
+    assert mask[180, 80] and not mask[180, 180]
+    try:
+        auto_mask(np.full_like(rgba, 255))
+    except ValueError:
+        return
+    raise AssertionError("Blank frame must fail")
+
+
 def check_blending():
     brightness = np.tile(np.array([[80.0], [100.0], [120.0]]), (1, 300))
     gains = exposure_gains(np.ones_like(brightness), brightness)
@@ -126,11 +154,26 @@ if __name__ == "__main__":
         root = Path(tmp)
         centers = fixture(root)
         files = sorted(root.glob("*.png"))
+        check_masks()
+        expected = [add_backdrop(file) for file in files]
         output = root / "reconstruction"
         output.mkdir()
-        result = run(files, output, "alpha", "fine")
+        result = run(files, output, "auto", "fine")
+        ious = []
+        for i, ref in enumerate(expected):
+            actual = cv.imread(str(output / f"{i:03}.png"), 0) > 127
+            ious.append((actual & ref).sum() / (actual | ref).sum())
+        print(
+            "Automatic foreground mean IoU",
+            float(np.mean(ious)),
+            "minimum",
+            float(min(ious)),
+        )
+        assert min(ious) > 0.98
         assert result["report"]["grid"] == 128
         stats = result["report"]["blending"]
         assert stats["seams"] < stats["rawSeams"]
+        assert stats["residual"]["samples"] > 0
+        assert stats["residual"]["after"] < stats["residual"]["before"]
         assert cv.imread(str(output / "atlas.jpg")) is not None
         verify(result, centers)

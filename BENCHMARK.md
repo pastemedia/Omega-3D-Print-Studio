@@ -868,3 +868,15 @@ The local comparison reused the same 32 synthetic camera poses, masks and depth 
 The neighbour selection pass reduced visible edges crossing camera boundaries from 12,952 to 8,832 in Fine and from 4,015 to 3,040 in Standard. This counts camera transitions and does not measure perceptual seam quality. Fine covered 83.7% of surface area with front-facing texture. The brightness test uses three overlapping views and checks that disjoint views retain unit gain.
 
 Subjective photogrammetry review against Metashape and RealityCapture workflows rose from 7/10 to 7.4/10. Improved detail and brightness consistency help on controlled objects. Exposure matching cannot remove all shadows and the workflow still needs real-world accuracy testing, automatic foreground extraction and finer control over texture seams.
+
+### Background removal, dimensional checks and texture blending in 1.66
+
+The photogrammetry workflow scored 7.4/10 before and 7.8/10 after this update in a subjective comparison with Metashape and RealityCapture. Automatic masking and colour blending improve controlled captures. Dense clutter, reflective objects, shadows, lens calibration and unobserved surfaces remain limitations.
+
+**Automatic masking.** The 32 synthetic camera images from the Fine test were composited against a coloured gradient with a sinusoidal variation. Transparency was discarded. The first GrabCut masks averaged 99.13% intersection over union but introduced a visible notch. A local backdrop colour check improved mean overlap to 99.92% and minimum overlap to 99.89%. This is a controlled test with a clear border.
+
+**Texture blending.** A fixed-geometry comparison used the 1.65 Fine test's 8,832 shared edges with different source cameras. Colour correction sampled 15%, 38%, 62% and 85% along each edge. A separate measurement after JPEG encoding sampled both projections at 25%, 50% and 75% using bilinear interpolation. Mean absolute channel difference fell from 13.47 to 7.78 on the 0–255 scale, a reduction of 42.3%. This metric does not guarantee invisible seams.
+
+**Real photographs.** The [independent checkerboard test](docs/measurement-validation.md) used nine calibration pairs and four held-out pairs. Across twelve physical target spans, mean absolute error was 0.334 mm and maximum absolute error was 0.736 mm against nominal dimensions. This separate test evaluates calibrated stereo triangulation. No physical part was printed or measured in this run.
+
+The final opaque-image run recovered all 32 views and generated 42,468 triangles. The 75 mm synthetic cube exported with a reconstructed Z span of 72.81 mm, a signed difference of −2.19 mm from the nominal 75 mm height. This result illustrates why a measurement on a separate axis matters.

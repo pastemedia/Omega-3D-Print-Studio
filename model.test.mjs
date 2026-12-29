@@ -1141,3 +1141,13 @@ test("scan sizing retains indexed geometry and per-corner texture seams in OBJ",
     [80, 160, 240],
   );
 });
+
+import { dimensionCheck } from "./scan-panel.mjs";
+test("caliper comparison distinguishes scale axis and signed measurement error", () => {
+  const dims = [100, 80, 50];
+  assert.ok(dimensionCheck(dims, 0, 100).scaleAxis);
+  assert.equal(dimensionCheck(dims, 1, 100).errorPercent, -20);
+  assert.equal(dimensionCheck(dims, 2, 49).errorMm, 1);
+  for (const x of [0, NaN, -1, Infinity])
+    assert.throws(() => dimensionCheck(dims, 1, x));
+});
