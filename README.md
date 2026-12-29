@@ -9,7 +9,7 @@ Standalone preview for Windows x64 with WebGL 2. The internal preview Omega3D-1.
 - In Sculpt, enable Dynamic topology and Follow brush radius to set local target detail to a quarter of the brush radius, clamped to 0.2–25 mm. The 100,000 triangle limit remains.
 - Standard mesh import fills isolated triangular gaps with all sides at most 1 mm. Inspect the repair count and geometry before printing. Larger openings still require repair.
 - In Calibration, compare three cooled cubes, inspect the reading ranges and choose Use median readings to update XYZ compensation.
-- In native FDM Production, expand Support geometry and tools to override grid, snug or organic support style, placement, automatic detection, angle, interface layers and tool routing. A second active tool reserves tower space. If no tool changes or purge are generated, review assignments and retry with the current tool.
+- In native FDM Production, expand Support geometry and tools to override grid, snug or organic support style, placement, automatic detection, angle, interface layers and tool routing. A second active tool reserves tower space. With a wipe tower, use 0 for both support selectors for ordinary supports. A dedicated tool requires an appropriate soluble-support profile with zero contact distance and synchronized layers. Omega preserves the supplied material and contact settings. If no tool changes or purge are generated, review assignments and retry with the current tool.
 - For native SL1 and SL1S export, enable branching supports and choose 50–200% support point density. Inspect the resulting layer masks and island report.
 
 ## Multi-tool offsets in 1.57
@@ -196,7 +196,7 @@ Open **Assemble**, enable **Block new or increased overlap**, then choose **Also
 
 ![Straight travel blocked by three other parts](docs/travel.png)
 
-**Limits.** This option blocks relative motion starting in penetration, even when the destination is clear. Use the endpoint option alone to resolve an existing overlap. Face contact is allowed. A possible crossing means the geometry check was inconclusive and the move was held. Very thin features can fall below the triangle mesh or numerical tolerance. The separate rotation option covers angular fields. Shape changes and mate changes retain the endpoint check. This feature does not simulate printer-head travel.
+**Limits.** This option blocks relative motion starting in penetration, even when the destination is clear. Use the endpoint option alone to resolve an existing overlap. Face contact is allowed. A possible crossing means the geometry check was inconclusive and the move was held. Very thin features can fall below the triangle mesh or numerical tolerance. The separate rotation option covers angular fields. Shape changes retain the endpoint check. From 1.58, straight travel also checks translations caused by mate and loop edits. It holds mate rotations because their swept paths are unresolved. This feature does not simulate printer-head travel.
 
 ## Block overlapping edits in 1.36
 
@@ -585,7 +585,7 @@ Choose **Import model**. Start with **New** for an empty plate. Imported geometr
 | STEP / STP | Local Open Cascade tessellation in millimetres with 0.08 mm linear deflection. Mesh colours are used where available. Conversion times out after 60 seconds. |
 | 3MF | Single Core model, build items, component transforms, units and object-level base colours. Per-face paints, textures, multi-file assemblies and vendor print settings are unsupported. |
 
-The standard repair path welds vertices on a 0.001 mm grid, removes repeated and collapsed triangles, reconciles neighbouring face orientation and reverses overall negative volume. It rejects unresolved open or non-manifold edges. Check small features and nested shells after import. Limits include a 24 MB file, 100,000 triangles, 50 bodies and 50,000 unique vertices per body. Multiple imported parts retain their relative placement and are centred as a group. Check for overlap with existing parts.
+The standard repair path welds vertices on a 0.001 mm grid, removes repeated and collapsed triangles, patches isolated three-edge gaps with sides up to 1 mm, reconciles neighbouring face orientation and reverses overall negative volume. It rejects unresolved open or non-manifold edges. Check small features and nested shells after import. Limits include a 24 MB file, 100,000 triangles, 50 bodies and 50,000 unique vertices per body. Multiple imported parts retain their relative placement and are centred as a group. Check for overlap with existing parts.
 
 ### Dense binary STL in 1.2
 

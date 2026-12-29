@@ -783,3 +783,21 @@ The probe reads the live WebGL 2 canvas and Chromium's graphics diagnostics befo
 Run `python -m unittest test_graphics_probe` to check the classification rules. In Chromium 156 on Linux, SwiftShader reported WebGL enabled in the software control. The visible hardware trial also selected SwiftShader and was correctly rejected.
 
 All eight sculpt tools passed the software control with matching committed geometry and undo checks. No physical GPU result was obtained.
+
+### Design and slicing workflow checks in 1.58
+
+The previous build supported one edge relationship at a time. Equal + parallel and Equal + perpendicular now follow a reference length and direction together. The solver tests check two independent constraints, anti-parallel orientation and rejection of a self-reference. In the browser, the travel fixture blocked a Below mate through a 1 mm plate and kept the original part at 60 mm. The three-cube test confirmed that 20.00, 19.90 and 19.80 mm yield 19.90 mm. These are software checks using synthetic readings.
+
+Run `node support-check.mjs "<path to prusa-slicer-console.exe>"` with the bundled PrusaSlicer 2.9.8. A 26 mm shelf with an 18 mm overhang produced the following annotated support sections under Wine. Counts describe G-code organization and do not measure surface quality.
+
+| Style | Current tool | Dedicated tool | Dedicated tool changes |
+| --- | ---: | ---: | ---: |
+| Grid | 34 | 50 | 50 |
+| Snug | 34 | 50 | 50 |
+| Organic | 49 | 50 | 50 |
+
+The dedicated tool cases require a wipe tower, positive purge and recorded support filament mass. Incompatible contact settings fail before export. For both SL1 and SL1S the slicer returned a 160-layer job at 125% relative support point density. The reader checked the density in the archive. All jobs are synthetic and unsuitable for printing.
+
+[Windows Server 2025 run 52425214417](https://github.com/pastemedia/Omega-3D-Print-Studio/actions/runs/52425214417) reproduced these support counts, passed 421 Node tests and 47 negative policy cases, upgraded 1.57.0 to 1.58.0, verified 1,193 installed files, loaded two parts offline, exported 24 triangles, previewed layers and passed installed native slicing. Both saved project copies survived removal. The separately packaged Linux-hosted Windows preview matched its own 1,195 staged files.
+
+My overall release readiness estimate remains 9.0/10 before and after this update. Test coverage rose from 413 to 421 automated Node cases. The test certificate, software renderer and synthetic jobs leave publisher trust, GPU performance and physical print quality unverified.
