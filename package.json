@@ -20,7 +20,8 @@
       "bundle.js",
       "slicer.js",
       "NOTICES.txt",
-      "MANIFOLD-LICENSE.txt"
+      "MANIFOLD-LICENSE.txt",
+      "studio.ico"
     ],
     "win": {
       "signAndEditExecutable": false,
@@ -32,6 +33,12 @@
       "allowElevation": false,
       "createDesktopShortcut": true
     }
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "overrides": {
+    "@electron/node-gyp": "10.2.0-electron.2"
   },
   "devDependencies": {
     "clipper-lib": "^6.4.2",

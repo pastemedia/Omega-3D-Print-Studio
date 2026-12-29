@@ -22,7 +22,8 @@ const scene = new T.Scene(),
 camera.up.set(0, 0, 1);
 const control = new OrbitControls(camera, renderer.domElement);
 const plate = new T.Group(),
-  objects = new T.Group();
+  objects = new T.Group(),
+  overlay = new T.Group();
 const sun = new T.DirectionalLight(0xfff6e8, 2.4),
   rim = new T.DirectionalLight(0xc2ecff, 2);
 sun.position.set(-120, -150, 240);
@@ -30,6 +31,7 @@ rim.position.set(60, 150, 70);
 scene.add(
   plate,
   objects,
+  overlay,
   sun,
   rim,
   new T.HemisphereLight(0xffffff, 0x9ab7db, 1.3),
@@ -45,6 +47,7 @@ new ResizeObserver(() => {
   draw();
 }).observe(main);
 let project = { version: 1, bed: "Prusa MK4S", parts: [part("Vase")] },
+  projectName = "Plate",
   selected = 0;
 let past: string[] = [],
   future: string[] = [];
@@ -102,28 +105,79 @@ function historyStep(from: string[], to: string[]) {
 }
 $("undo").onclick = () => historyStep(past, future);
 $("redo").onclick = () => historyStep(future, past);
+function halfExtent(p) {
+  const r = (p.angle * Math.PI) / 180,
+    c = Math.abs(Math.cos(r)),
+    s = Math.abs(Math.sin(r));
+  return [(p.w * c + p.d * s) / 2, (p.w * s + p.d * c) / 2];
+}
 function add(o) {
   if (project.parts.length >= 50)
     return alert("50 parts per plate in this preview.");
   edit(() => {
     const [w, d] = beds[project.bed];
-    const gap = Math.max(o.w, o.d) / 2 + 2;
-    let found = false;
-    if (project.parts.length)
-      for (let y = -d / 2 + gap; y <= d / 2 - gap && !found; y += 5)
-        for (let x = -w / 2 + gap; x <= w / 2 - gap; x += 5) {
+    const [hx, hy] = halfExtent(o);
+    const pad = 2,
+      margin = 0.5;
+    if (project.parts.length) {
+      let best = null,
+        bestDist = Infinity;
+      const minX = -w / 2 + hx + margin,
+        maxX = w / 2 - hx - margin;
+      const minY = -d / 2 + hy + margin,
+        maxY = d / 2 - hy - margin;
+      const existing = project.parts.map((a) => ({ a, h: halfExtent(a) }));
+      for (let y = minY; y <= maxY + 1e-6; y += 2) {
+        const cy = Math.min(y, maxY);
+        for (let x = minX; x <= maxX + 1e-6; x += 2) {
+          const cx = Math.min(x, maxX);
           if (
-            project.parts.every(
-              (a) =>
-                Math.max(Math.abs(a.x - x), Math.abs(a.y - y)) >
-                gap + Math.hypot(a.w, a.d) / 2,
+            existing.every(
+              ({ a, h: [ahx, ahy] }) =>
+                Math.abs(a.x - cx) >= hx + ahx + pad ||
+                Math.abs(a.y - cy) >= hy + ahy + pad,
             )
           ) {
-            Object.assign(o, { x, y });
-            found = true;
-            break;
+            const dist = Math.hypot(cx - o.x, cy - o.y);
+            if (dist < bestDist) {
+              bestDist = dist;
+              best = [cx, cy];
+            }
           }
         }
+      }
+      if (best) {
+        o.x = Math.round(best[0] * 100) / 100;
+        o.y = Math.round(best[1] * 100) / 100;
+      } else if (project.parts.length === 1) {
+        const a = project.parts[0];
+        const [ahx, ahy] = halfExtent(a);
+        const spanX = 2 * ahx + 2 * hx + pad;
+        const spanY = 2 * ahy + 2 * hy + pad;
+        if (spanX <= w - 2 * margin && Math.max(hy, ahy) <= d / 2 - margin) {
+          const left = -spanX / 2;
+          a.x = Math.round((left + ahx) * 100) / 100;
+          a.y = 0;
+          o.x = Math.round((left + 2 * ahx + pad + hx) * 100) / 100;
+          o.y = 0;
+        } else if (
+          spanY <= d - 2 * margin &&
+          Math.max(hx, ahx) <= w / 2 - margin
+        ) {
+          const bottom = -spanY / 2;
+          a.x = 0;
+          a.y = Math.round((bottom + ahy) * 100) / 100;
+          o.x = 0;
+          o.y = Math.round((bottom + 2 * ahy + pad + hy) * 100) / 100;
+        } else {
+          o.x = Math.min(maxX, Math.max(minX, o.x + 10));
+          o.y = Math.min(maxY, Math.max(minY, o.y + 10));
+        }
+      } else {
+        o.x = Math.min(maxX, Math.max(minX, o.x + 10));
+        o.y = Math.min(maxY, Math.max(minY, o.y + 10));
+      }
+    }
     selected = project.parts.push(o) - 1;
   });
 }
@@ -141,7 +195,7 @@ const paths = [
 shapes.forEach((kind, i) => {
   const b = document.createElement("button");
   b.innerHTML =
-    '<svg width="30" height="30"><path fill-rule="evenodd" d="' +
+    '<svg width="30" height="30" aria-hidden="true"><path fill-rule="evenodd" d="' +
     paths[i] +
     '"/></svg>' +
     kind;
@@ -160,10 +214,61 @@ function clear(group) {
   }
   group.clear();
 }
+function explainInvalid(o, k, v) {
+  if (k === "color") return "Enter a valid 6-digit hex colour (e.g. #47cdb6).";
+  if (!Number.isFinite(v)) return "Enter a valid number.";
+  if (["w", "d", "h"].includes(k))
+    return "Width, Depth and Height must be between 1 and 1000 mm.";
+  if (["x", "y", "z"].includes(k))
+    return "Position values must be between -1000 and 1000 mm.";
+  if (k === "angle" || k === "twist")
+    return "Rotation and twist must be between -1000 and 1000 degrees.";
+  if (k === "holes")
+    return "Hole count must be a whole number from 2 to 24 and holes must not touch.";
+  if (k === "bore")
+    return o.kind === "Plate"
+      ? "Hole Ø must be at least 0.2 mm and fit within the corner inset and part size."
+      : "Bore Ø must be at least 0.2 mm and smaller than the part width, depth and pitch circle.";
+  if (k === "inset")
+    return "Inset must be greater than half Hole Ø, at least Corner R, and fit inside the plate.";
+  if (k === "radius")
+    return "Corner R must be between 0 mm and the hole Inset.";
+  if (k === "pcd")
+    return "Pitch Ø must be larger than Bore Ø + Hole Ø and keep bolt holes inside the flange without touching.";
+  if (k === "bolt")
+    return "Bolt hole Ø must be at least 0.2 mm and fit around the pitch circle without touching.";
+  return "Value is out of range for this shape.";
+}
+let toolHighlight: T.BoxHelper | null = null;
+function updateToolHighlight() {
+  if (toolHighlight) {
+    overlay.remove(toolHighlight);
+    toolHighlight.geometry.dispose();
+    (toolHighlight.material as T.Material).dispose();
+    toolHighlight = null;
+  }
+  const el = $("tool");
+  if (!el) return;
+  const j = Number(el.value);
+  const target = objects.children[j];
+  if (target) {
+    toolHighlight = new T.BoxHelper(target, 0xffb458);
+    overlay.add(toolHighlight);
+  }
+  draw();
+}
 function refresh() {
+  const editor = $("editor");
+  const editorAside = editor.closest("aside");
+  const savedScroll = editorAside ? editorAside.scrollTop : 0;
+  const active = document.activeElement as HTMLElement | null;
+  const activeField =
+    active && editor.contains(active) ? active.dataset.field || active.id : "";
   selected = Math.max(0, Math.min(selected, project.parts.length - 1));
+  toolHighlight = null;
   clear(objects);
   clear(plate);
+  clear(overlay);
   const bed = beds[project.bed],
     [w, d, h, type] = bed;
   const base = new T.Mesh(
@@ -186,7 +291,20 @@ function refresh() {
   project.parts.forEach((o, i) => {
     const item = mesh(o);
     objects.add(item);
-    if (i === selected) item.material.emissive.set(0x091314);
+    const box = new T.Box3().setFromObject(item, true);
+    const outOfBounds =
+      box.min.x < -w / 2 - 0.001 ||
+      box.max.x > w / 2 + 0.001 ||
+      box.min.y < -d / 2 - 0.001 ||
+      box.max.y > d / 2 + 0.001 ||
+      box.min.z < -0.001 ||
+      box.max.z > h + 0.001;
+    if (i === selected) {
+      item.material.emissive.set(0x163330);
+      overlay.add(new T.BoxHelper(item, outOfBounds ? 0xff6b6b : 0x5ee0c5));
+    } else if (outOfBounds) {
+      overlay.add(new T.BoxHelper(item, 0xff6b6b));
+    }
     const b = document.createElement("button");
     b.innerHTML = "<i></i>" + o.kind + " " + (i + 1);
     b.firstChild!.style.background = o.color;
@@ -204,15 +322,26 @@ function refresh() {
   $("status").textContent = "●　" + status;
   $("status").style.color =
     status === "Within build volume" ? "#65e2bf" : "#ffc573";
-  $("exportBtn").disabled =
+  const exportBlocked =
     !objects.children.length || status === "Outside build volume";
+  $("exportBtn").disabled = exportBlocked;
+  $("exportBtn").title = exportBlocked ? status : "";
+  const sliceBlocked = status !== "Within build volume";
+  $("slice").disabled = sliceBlocked;
+  $("slice").title = sliceBlocked
+    ? status + " — resolve before slicing"
+    : "";
   $("undo").disabled = !past.length;
   $("redo").disabled = !future.length;
-  const o = project.parts[selected],
-    editor = $("editor");
+  const o = project.parts[selected];
   editor.replaceChildren();
   if (o) {
-    editor.innerHTML = "<h2>" + o.kind + " " + (selected + 1) + "</h2>";
+    editor.innerHTML =
+      "<h2>" +
+      o.kind +
+      " " +
+      (selected + 1) +
+      '</h2><p id="fieldError" role="alert"></p>';
     function fields(title, keys, labels) {
       const row = document.createElement("section");
       editor.insertAdjacentHTML("beforeend", "<h3>" + title + "</h3>");
@@ -222,19 +351,40 @@ function refresh() {
         label.textContent = labels[i];
         const input = document.createElement("input");
         input.type = k === "color" ? "color" : "number";
+        input.dataset.field = k;
         input.value = o[k];
-        input.step = "any";
+        if (k === "holes") {
+          input.step = "1";
+          input.min = "2";
+          input.max = "24";
+        } else if (["w", "d", "h"].includes(k)) {
+          input.step = "any";
+          input.min = "1";
+          input.max = "1000";
+        } else if (["x", "y", "z", "angle", "twist"].includes(k)) {
+          input.step = "any";
+          input.min = "-1000";
+          input.max = "1000";
+        } else if (["bore", "pcd", "bolt", "inset"].includes(k)) {
+          input.step = "any";
+          input.min = "0.2";
+        } else if (k === "radius") {
+          input.step = "any";
+          input.min = "0";
+        } else if (k !== "color") {
+          input.step = "any";
+        }
         input.onchange = () => {
           const v = k === "color" ? input.value : input.valueAsNumber;
           const test = structuredClone(project);
           test.parts[selected][k] = v;
           if (!valid(test)) {
             input.value = o[k];
-            alert(
-              "Check dimensions (1–1000 mm). Holes must fit without touching. Corner radius must not exceed inset.",
-            );
+            $("fieldError").textContent = explainInvalid(o, k, v);
+            input.focus();
             return;
           }
+          $("fieldError").textContent = "";
           edit(() => (o[k] = v));
         };
         label.append(input);
@@ -266,8 +416,10 @@ function refresh() {
     fields("Appearance", ["color"], ["Preview colour"]);
     editor.insertAdjacentHTML(
       "beforeend",
-      '<hr><section><button id="copy">Duplicate</button><button id="remove">Delete</button></section>',
+      '<hr><section><button id="copy">Duplicate</button><button id="drop">Drop to bed</button><button id="remove">Delete</button></section>',
     );
+    $("drop").disabled = Math.abs(o.z) < 0.0005;
+    $("drop").onclick = () => edit(() => (o.z = 0));
     if (project.parts.length > 1) {
       editor.insertAdjacentHTML(
         "beforeend",
@@ -277,6 +429,8 @@ function refresh() {
         if (i !== selected)
           $("tool").add(new Option(p.kind + " " + (i + 1), String(i)));
       });
+      $("tool").onchange = updateToolHighlight;
+      updateToolHighlight();
       $("apply").onclick = () => {
         try {
           if (!kernel)
@@ -291,12 +445,20 @@ function refresh() {
             if (j < selected) selected--;
           });
         } catch (e) {
-          alert(e.message || "Check the geometry and overlap.");
+          $("fieldError").textContent =
+            e.message || "Check the geometry and overlap.";
         }
       };
     }
-    $("copy").onclick = () => add({ ...o });
+    $("copy").onclick = () => add(structuredClone(o));
     $("remove").onclick = () => edit(() => project.parts.splice(selected, 1));
+  }
+  if (editorAside) editorAside.scrollTop = savedScroll;
+  if (activeField) {
+    const restore =
+      editor.querySelector(`[data-field="${activeField}"]`) ||
+      $(activeField);
+    if (restore && !restore.disabled) restore.focus({ preventScroll: true });
   }
   draw();
   try {
@@ -325,7 +487,7 @@ renderer.domElement.onclick = (e) => {
 };
 function download(ext, data) {
   const a = document.createElement("a");
-  a.download = "Plate." + ext;
+  a.download = projectName + "." + ext;
   a.href = URL.createObjectURL(
     new Blob([data], { type: "application/octet-stream" }),
   );
@@ -333,6 +495,7 @@ function download(ext, data) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 $("fresh").onclick = () => {
+  projectName = "Plate";
   edit(() => (project.parts = []));
   view();
 };
@@ -346,6 +509,7 @@ $("file").onchange = async (e) => {
     if (f.size > 32000000) throw Error();
     const data = JSON.parse(await f.text());
     if (!valid(data)) throw Error();
+    projectName = f.name.replace(/\.omega3d$/i, "") || "Plate";
     edit(() => {
       project = data;
       selected = 0;
@@ -368,11 +532,18 @@ refresh();
 view();
 window.addEventListener("keydown", (e) => {
   if ($("slicing").open) return;
-  if (e.target instanceof HTMLInputElement) return;
-  const action = e.ctrlKey
-    ? { s: "save", o: "open", z: "undo", y: "redo", d: "copy" }[
-        e.key.toLowerCase()
-      ]
+  if (
+    e.target instanceof HTMLInputElement ||
+    e.target instanceof HTMLSelectElement ||
+    e.target instanceof HTMLTextAreaElement
+  )
+    return;
+  const mod = e.ctrlKey || e.metaKey;
+  const key = e.key.toLowerCase();
+  const action = mod
+    ? key === "z" && e.shiftKey
+      ? "redo"
+      : { s: "save", o: "open", z: "undo", y: "redo", d: "copy" }[key]
     : e.key === "Delete"
       ? "remove"
       : null;
@@ -381,10 +552,18 @@ window.addEventListener("keydown", (e) => {
     $(action)?.click();
   }
 });
-let worker: Worker;
+let worker: Worker | null = null,
+  reqId = 0,
+  lastStep = 0,
+  exporting = false;
 const dialog = $("slicing");
 $("closeSlice").onclick = () => dialog.close();
-dialog.onclose = () => worker?.terminate();
+dialog.onclose = () => {
+  worker?.terminate();
+  worker = null;
+  lastStep = 0;
+  exporting = false;
+};
 $("slice").onclick = () => {
   const bed = beds[project.bed],
     resin = bed[3] === "Resin";
@@ -406,49 +585,114 @@ $("slice").onclick = () => {
   const canvas = $("preview"),
     ctx = canvas.getContext("2d");
   const slider = $("layer");
-  function request(exportAll = false) {
-    worker?.terminate();
+  const controlIds = [
+    "height",
+    "infill",
+    "layer",
+    "normal",
+    "bottom",
+    "base",
+    "supports",
+    "fitPreview",
+  ];
+  let lastData = null;
+  function setControlsDisabled(disabled) {
+    for (const id of controlIds) $(id).disabled = disabled;
+  }
+  function renderPreview(data) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const pad = 28;
+    const cw = canvas.width - pad * 2,
+      ch = canvas.height - pad * 2;
+    let cx = 0,
+      cy = 0,
+      scale = Math.min(cw / bed[0], ch / bed[1]);
+    if ($("fitPreview").checked && data.bounds) {
+      const [bx0, by0, bx1, by1] = data.bounds;
+      const bw = Math.max(2, bx1 - bx0),
+        bh = Math.max(2, by1 - by0);
+      cx = (bx0 + bx1) / 2;
+      cy = (by0 + by1) / 2;
+      scale = Math.min(cw / bw, ch / bh) * 0.92;
+    }
+    const tx = (x) => canvas.width / 2 + (x - cx) * scale;
+    const ty = (y) => canvas.height / 2 - (y - cy) * scale;
+    // Draw build plate outline and subtle 10 mm grid reference
+    ctx.save();
+    ctx.strokeStyle = "#222c38";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = -Math.floor(bed[0] / 20) * 10; x <= bed[0] / 2; x += 10) {
+      ctx.moveTo(tx(x), ty(-bed[1] / 2));
+      ctx.lineTo(tx(x), ty(bed[1] / 2));
+    }
+    for (let y = -Math.floor(bed[1] / 20) * 10; y <= bed[1] / 2; y += 10) {
+      ctx.moveTo(tx(-bed[0] / 2), ty(y));
+      ctx.lineTo(tx(bed[0] / 2), ty(y));
+    }
+    ctx.stroke();
+    ctx.strokeStyle = "#4f6073";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(
+      tx(-bed[0] / 2),
+      ty(bed[1] / 2),
+      bed[0] * scale,
+      bed[1] * scale,
+    );
+    ctx.fillStyle = "#8a9bb0";
+    ctx.font = '11px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(
+      bed[0] + " × " + bed[1] + " mm",
+      12,
+      canvas.height - 10,
+    );
+    ctx.restore();
+    ctx.beginPath();
+    for (const path of data.paths) {
+      path.forEach(([x, y], i) => ctx[i ? "lineTo" : "moveTo"](tx(x), ty(y)));
+      if (resin) ctx.closePath();
+    }
+    ctx.fillStyle = "white";
+    ctx.strokeStyle = "#54dfc2";
+    ctx.lineWidth = Math.max(0.75, 0.38 * scale);
+    if (resin) ctx.fill("evenodd");
+    else ctx.stroke();
+    ctx.beginPath();
+    for (const path of data.supports)
+      path.forEach(([x, y], i) => ctx[i ? "lineTo" : "moveTo"](tx(x), ty(y)));
+    ctx.fillStyle = ctx.strokeStyle = "#ffb458";
+    if (resin) ctx.fill();
+    else ctx.stroke();
+  }
+  function attachWorker() {
     worker = new Worker("slicer.js");
-    $("generate").disabled = true;
-    $("progress").textContent = exportAll ? "Generating…" : "Calculating…";
-    if (!exportAll) {
-      $("summary").textContent = "";
-      ctx.clearRect(0, 0, 720, 600);
-      $("layerInfo").textContent = "";
-    }
-    for (const id of [
-      "height",
-      "infill",
-      "layer",
-      "normal",
-      "bottom",
-      "base",
-      "supports",
-    ])
-      $(id).disabled = exportAll;
-    function finish(message) {
-      $("progress").textContent = message;
-      for (const id of [
-        "height",
-        "infill",
-        "layer",
-        "normal",
-        "bottom",
-        "base",
-        "supports",
-      ])
-        $(id).disabled = false;
-    }
-    worker.onerror = () => finish("Slicing worker unavailable.");
+    lastStep = 0;
+    worker.onerror = () => {
+      exporting = false;
+      setControlsDisabled(false);
+      $("progress").textContent = "Slicing worker unavailable.";
+    };
     worker.onmessage = ({ data }) => {
-      if (data.error) return finish(data.error);
+      if (data.reqId !== reqId) return;
+      if (data.error) {
+        exporting = false;
+        lastStep = 0;
+        setControlsDisabled(false);
+        $("summary").textContent = "";
+        $("layerInfo").textContent = "";
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        $("progress").textContent = data.error;
+        return;
+      }
       if (data.progress) {
         $("progress").textContent =
           "Layer " + data.progress + " / " + slider.max;
         return;
       }
+      exporting = false;
       $("generate").disabled = false;
-      finish("");
+      setControlsDisabled(false);
+      $("progress").textContent = "";
       if (data.result) {
         download(
           resin
@@ -458,6 +702,7 @@ $("slice").onclick = () => {
         );
         return;
       }
+      lastData = data;
       $("summary").textContent =
         data.posts +
         " support posts" +
@@ -481,35 +726,26 @@ $("slice").onclick = () => {
               : data.timing.normal) +
             " s exposure"
           : "");
-      const points = data.paths.concat(data.supports).flat();
-      let extent = 1;
-      for (const [x, y] of points)
-        extent = Math.max(extent, Math.abs(x), Math.abs(y));
-      const scale = 272 / extent;
-      ctx.beginPath();
-      for (const path of data.paths) {
-        path.forEach(([x, y], i) =>
-          ctx[i ? "lineTo" : "moveTo"](360 + x * scale, 300 - y * scale),
-        );
-        if (resin) ctx.closePath();
-      }
-      ctx.fillStyle = "white";
-      ctx.strokeStyle = "#54dfc2";
-      ctx.lineWidth = Math.max(0.75, 0.38 * scale);
-      if (resin) ctx.fill("evenodd");
-      else ctx.stroke();
-      ctx.beginPath();
-      for (const path of data.supports)
-        path.forEach(([x, y], i) =>
-          ctx[i ? "lineTo" : "moveTo"](360 + x * scale, 300 - y * scale),
-        );
-      ctx.fillStyle = ctx.strokeStyle = "#ffb458";
-      if (resin) ctx.fill();
-      else ctx.stroke();
+      renderPreview(data);
     };
-    worker.postMessage({
-      project,
-      step: +$("height").value,
+  }
+  function request(exportAll = false) {
+    if (!worker || exporting) {
+      worker?.terminate();
+      attachWorker();
+    }
+    const id = ++reqId;
+    const step = +$("height").value;
+    const needProject = !lastStep || lastStep !== step;
+    if (needProject) lastStep = step;
+    exporting = exportAll;
+    $("generate").disabled = true;
+    $("progress").textContent = exportAll ? "Generating…" : "Calculating…";
+    if (exportAll) setControlsDisabled(true);
+    worker!.postMessage({
+      reqId: id,
+      project: needProject ? project : undefined,
+      step,
       index: +slider.value - 1,
       infill: +$("infill").value,
       settings: {
@@ -521,6 +757,10 @@ $("slice").onclick = () => {
       exportAll,
     });
   }
+  $("fitPreview").checked = false;
+  $("fitPreview").onchange = () => {
+    if (lastData) renderPreview(lastData);
+  };
   for (const id of ["supports", "normal", "bottom", "base"])
     $(id).onchange = () => request();
   slider.value = 1;

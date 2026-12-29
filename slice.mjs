@@ -14,14 +14,34 @@ export function prepare(project, step) {
   const objects = project.parts.map(mesh);
   const status = check(objects, bed);
   if (status !== "Within build volume") throw Error(status);
-  const count = Math.round(Math.max(...project.parts.map((o) => o.h)) / step);
-  if (count * step > bed[2] + 1e-6) throw Error("Last layer exceeds Z limit");
+  const maxLayers = Math.floor((bed[2] + 1e-6) / step);
+  const layersFor = (topZ) =>
+    Math.min(maxLayers, Math.max(1, Math.ceil(topZ / step - 0.5 - 1e-9)));
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
   const triangles = objects.map((obj, index) => {
     const g = obj.geometry.applyMatrix4(obj.matrixWorld);
+    g.computeBoundingBox();
+    const bb = g.boundingBox;
+    minX = Math.min(minX, bb.min.x);
+    minY = Math.min(minY, bb.min.y);
+    maxX = Math.max(maxX, bb.max.x);
+    maxY = Math.max(maxY, bb.max.y);
     const a = (g.index ? g.toNonIndexed() : g).attributes.position.array;
-    return { a, layers: Math.round(project.parts[index].h / step) };
+    const o = project.parts[index];
+    return { a, layers: layersFor(Math.min(bed[2], Math.max(0, o.z) + o.h)) };
   });
-  return { bed, resin, step, count, triangles };
+  const count = Math.max(...triangles.map((t) => t.layers));
+  return {
+    bed,
+    resin,
+    step,
+    count,
+    triangles,
+    bounds: [minX, minY, maxX, maxY],
+  };
 }
 // Intersect the actual transformed triangles, sampling halfway through each layer.
 function section(a, z) {
@@ -124,12 +144,14 @@ export function layer(job, i, infill = 20) {
     const walls = [...inset(contours, 0.2), ...inset(contours, 0.6)].map(
       (path) => mm([...path, path[0]]),
     );
-    if (!walls.length) throw Error("No printable walls at layer " + (i + 1));
+    const finalWalls = walls.length
+      ? walls
+      : contours.map((path) => mm([...path, path[0]]));
     const density = i < 3 || i >= layers - 3 ? 100 : infill;
     const fill = density
       ? hatch(inset(contours, 0.96), (S * 40) / density, i % 2)
       : [];
-    return walls.concat(fill.map(mm));
+    return finalWalls.concat(fill.map(mm));
   });
 }
 export function gcode(job, i, paths) {
@@ -138,9 +160,15 @@ export function gcode(job, i, paths) {
   const lines = [";LAYER:" + i, "G0 Z" + f((i + 1) * job.step) + " F480"];
   for (const path of paths) {
     path.forEach(([x, y], j) => {
-      if (!Number.isFinite(x + y) || Math.abs(x) > w / 2 || Math.abs(y) > d / 2)
+      if (
+        !Number.isFinite(x + y) ||
+        Math.abs(x) > w / 2 + 0.001 ||
+        Math.abs(y) > d / 2 + 0.001
+      )
         throw Error("Invalid toolpath");
-      const move = " X" + f(x + w / 2) + " Y" + f(y + d / 2);
+      const cx = Math.min(w, Math.max(0, x + w / 2)),
+        cy = Math.min(d, Math.max(0, y + d / 2));
+      const move = " X" + f(cx) + " Y" + f(cy);
       if (!j) lines.push("G0" + move + " F4200");
       else {
         const length = Math.hypot(x - path[j - 1][0], y - path[j - 1][1]);

@@ -180,3 +180,62 @@ test("exposure validation and base-layer clamping", () => {
   );
   assert.throws(() => exposure({ normal: 3, bottom: 2, base: 4 }, 10));
 });
+test("default Cone slices all 180 FDM layers and emits valid G-code", () => {
+  const job = prepare(plate(part("Cone")), 0.2);
+  assert.equal(job.count, 180);
+  for (let i = 0; i < job.count; i++) {
+    const paths = layer(job, i, 20);
+    assert.ok(paths.length > 0);
+    const code = gcode(job, i, paths);
+    assert.ok(code.includes(";LAYER:" + i) && !code.includes("NaN"));
+  }
+});
+test("half-step heights slice cleanly without empty final layer", () => {
+  for (const [bed, h, step] of [
+    ["Prusa MK4S", 36.1, 0.2],
+    ["Mars 5 Ultra", 5.025, 0.05],
+  ]) {
+    const job = prepare({ ...plate({ ...part("Box"), h }), bed }, step);
+    for (let i = 0; i < job.count; i++) assert.ok(layer(job, i, 20).length > 0);
+  }
+});
+test("exact bed-height parts slice cleanly within Z limit", () => {
+  for (const [bed, h, step] of [
+    ["Prusa MK4S", 220, 0.15],
+    ["Ender-3 V3 SE", 250, 0.15],
+  ]) {
+    const job = prepare({ ...plate({ ...part("Box"), h }), bed }, step);
+    assert.ok(job.count * step <= beds[bed][2] + 1e-6);
+    assert.ok(layer(job, job.count - 1, 20).length > 0);
+  }
+});
+test("thin-wall Bushing slices cleanly on FDM", () => {
+  const bushing = { ...part("Bushing"), w: 36, d: 36, bore: 35.8 };
+  assert.equal(valid(plate(bushing)), true);
+  const job = prepare(plate(bushing), 0.2);
+  assert.ok(layer(job, 0, 20).length > 0);
+});
+test("default Ring has natural height and slices cleanly on FDM and Resin", () => {
+  const ring = part("Ring");
+  assert.equal(ring.h, 10);
+  for (const [bed, step] of [
+    ["Prusa MK4S", 0.2],
+    ["Mars 5 Ultra", 0.05],
+  ]) {
+    const job = prepare({ ...plate(ring), bed }, step);
+    for (let i = 0; i < job.count; i++) assert.ok(layer(job, i, 20).length > 0);
+  }
+});
+test("Boolean Solid rounds position and dimensions to 3 decimals", async () => {
+  const kernel = await Module();
+  kernel.setup();
+  const out = combine(
+    kernel,
+    part("Sphere"),
+    { ...part("Box"), x: 12 },
+    "subtract",
+  );
+  for (const k of ["x", "y", "z", "w", "d", "h"])
+    assert.equal(out[k], Math.round(out[k] * 1000) / 1000);
+  assert.ok(valid(plate(out)));
+});

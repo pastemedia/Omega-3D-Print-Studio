@@ -34,15 +34,16 @@ export function combine(kernel, left, right, op) {
     const bounds = new Box3().setFromArray(vertProperties);
     const center = bounds.getCenter(new Vector3()),
       size = bounds.getSize(new Vector3());
+    const round = (n) => Math.round(n * 1000) / 1000 || 0;
     const out = {
       ...part("Solid"),
       color: left.color,
-      x: center.x,
-      y: center.y,
-      z: bounds.min.z,
-      w: size.x,
-      d: size.y,
-      h: size.z,
+      x: round(center.x),
+      y: round(center.y),
+      z: round(bounds.min.z),
+      w: round(size.x),
+      d: round(size.y),
+      h: round(size.z),
       vertices: Array.from(vertProperties),
       faces: Array.from(triVerts),
     };

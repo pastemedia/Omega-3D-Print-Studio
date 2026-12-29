@@ -25,7 +25,7 @@ export function part(kind) {
     z: 0,
     w: kind === "Vase" ? 84 : 36,
     d: kind === "Vase" ? 84 : 36,
-    h: kind === "Vase" ? 112 : 36,
+    h: kind === "Vase" ? 112 : kind === "Ring" ? 10 : 36,
     ...(kind === "Flange"
       ? { w: 60, d: 60, h: 6, bore: 12, pcd: 30, bolt: 4, holes: 6 }
       : kind === "Plate"

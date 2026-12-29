@@ -1,35 +1,44 @@
 import { prepare, layer, gcode } from "./slice.mjs";
 import { zipSync, strToU8 } from "fflate";
 import { pillars, supportLayer, exposure, header, footer } from "./process.mjs";
-let job;
+let job,
+  posts = null,
+  bedName = null;
 onmessage = async ({
-  data: { project, step, index, infill, settings, exportAll },
+  data: { reqId, project, step, index, infill, settings, exportAll },
 }) => {
   try {
-    if (project) job = prepare(project, step);
-    const posts = settings.supports ? pillars(job) : [];
+    if (project || !job || job.step !== step) {
+      job = prepare(project, step);
+      posts = null;
+      bedName = project.bed;
+    }
+    if (settings.supports && posts === null) posts = pillars(job);
+    const activePosts = settings.supports ? posts : [];
     const timing = job.resin ? exposure(settings, job.count) : null;
     if (!exportAll) {
       const i = Math.min(index, job.count - 1);
       postMessage({
+        reqId,
         paths: layer(job, i, infill),
-        supports: supportLayer(job, i, posts),
-        posts: posts.length,
+        supports: supportLayer(job, i, activePosts),
+        posts: activePosts.length,
         timing,
         index: i,
         count: job.count,
+        bounds: job.bounds,
       });
       return;
     }
     const { resin, count, bed } = job;
     const files = {},
-      chunks = job.resin ? [] : [header(project.bed)];
+      chunks = job.resin ? [] : [header(project?.bed || bedName)];
     const canvas = resin ? new OffscreenCanvas(bed[0] * 10, bed[1] * 10) : null;
     const ctx = canvas?.getContext("2d");
     let bytes = 0;
     for (let i = 0; i < count; i++) {
       const paths = layer(job, i, infill),
-        supports = supportLayer(job, i, posts);
+        supports = supportLayer(job, i, activePosts);
       if (resin) {
         ctx.fillStyle = "black";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -68,7 +77,7 @@ onmessage = async ({
         throw Error(
           "Output exceeds preview memory limit. Reduce the job size.",
         );
-      if (i % 10 === 0) postMessage({ progress: i + 1 });
+      if (i % 10 === 0) postMessage({ reqId, progress: i + 1 });
     }
     if (resin)
       files["exposure.csv"] = strToU8(
@@ -84,9 +93,9 @@ onmessage = async ({
       files["manifest.json"] = strToU8(
         JSON.stringify({
           layers: count,
-          printer: project.bed,
+          printer: project?.bed || bedName,
           exposureSeconds: timing,
-          supportPosts: posts.length,
+          supportPosts: activePosts.length,
           layerHeightMm: job.step,
           pixelMm: 0.1,
           bed,
@@ -95,11 +104,12 @@ onmessage = async ({
         }),
       );
     postMessage({
+      reqId,
       result: resin
         ? zipSync(files, { level: 0 })
         : chunks.join("") + footer(job),
     });
   } catch (e) {
-    postMessage({ error: e.message });
+    postMessage({ reqId, error: e.message });
   }
 };
